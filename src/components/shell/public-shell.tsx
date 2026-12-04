@@ -36,7 +36,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
         <div className="mx-auto grid max-w-[1200px] gap-8 px-6 py-10 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
           <div><p className="text-[16px] font-bold text-paper">School Pay</p><p className="mt-2">Admissions, fees, attendance and family portal for schools in Pakistan.</p></div>
           <div><p className="font-bold text-paper">Product</p><ul className="mt-2 space-y-1"><li><Link href="/features">Features</Link></li><li><Link href="/pricing">Pricing</Link></li><li><Link href="/demo">Book a demo</Link></li></ul></div>
-          <div><p className="font-bold text-paper">Company</p><ul className="mt-2 space-y-1"><li><Link href="/about">About</Link></li><li><Link href="/contact">Contact</Link></li><li><Link href="/help">Help centre & FAQ</Link></li></ul></div>
+          <div><p className="font-bold text-paper">Company</p><ul className="mt-2 space-y-1"><li><Link href="/about">About</Link></li><li><Link href="/contact">Contact</Link></li><li><Link href="/help">Help centre</Link></li><li><Link href="/faq">FAQ</Link></li></ul></div>
           <div><p className="font-bold text-paper">Legal</p><ul className="mt-2 space-y-1"><li><Link href="/privacy">Privacy policy</Link></li><li><Link href="/terms">Terms of service</Link></li><li><Link href="/check">Verify a certificate</Link></li></ul></div>
         </div>
         <p className="border-t border-white/10 py-4 text-center text-[11px]">© {new Date().getFullYear()} School Pay. All rights reserved.</p>

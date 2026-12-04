@@ -8,6 +8,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Field, FieldGrid } from "@/components/ui/field";
 import { Notice, Textarea } from "@/components/ui/form";
 import { requireSchoolUser } from "@/lib/auth";
+import { sql } from "@/lib/db";
 import { date, dateTime, dayMonth } from "@/lib/format";
 import { getApplication } from "@/lib/queries/admissions";
 import { approveApplication, rejectApplication, reopenApplication, requestChanges, toggleCheck } from "../actions";
@@ -23,6 +24,7 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
   const data = await getApplication(user.schoolId, ref);
   if (!data) notFound();
   const { app, checks, possibleDuplicates } = data;
+  const files = await sql<{ id: number; name: string; size: number }[]>`select f.id, f.name, f.size from application_files f join applications a on a.id = f.application_id where a.ref_no = ${ref} and a.school_id = ${user.schoolId} order by f.id`;
   const done = checks.filter((c) => c.done).length;
   const ready = done === checks.length && checks.length > 0;
   const open = ["submitted", "under_review"].includes(app.status);
@@ -129,6 +131,12 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
             {app.placement_score !== null && <li><Badge tone="blue">Placement {app.placement_score}%</Badge></li>}
             {app.interview_passed !== null && <li><Badge tone={app.interview_passed ? "mint" : "coral"}>{app.interview_passed ? "Interview passed" : "Interview not passed"}</Badge></li>}
           </ul>
+          <CardTitle className="mt-[30px]">Uploaded documents</CardTitle>
+          {files.length === 0 ? <p className="mt-3 text-[12px] text-muted">No documents were uploaded with this application.</p> : (
+            <ul className="mt-3 space-y-2 text-[12px]">
+              {files.map((f) => <li key={f.id}><a className="font-bold text-brand hover:underline" href={`/admin/admissions/${ref}/files/${f.id}`}>{f.name}</a> <span className="text-muted">· {Math.ceil(f.size / 1024)} KB</span></li>)}
+            </ul>
+          )}
         </Card>
 
         <Card className="px-[19px] pt-[17px] pb-[19px]">

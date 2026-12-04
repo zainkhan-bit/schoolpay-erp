@@ -80,6 +80,6 @@ export async function childrenSnapshot(ids: number[]) {
 /** Notices for families, newest first (pinned first). */
 export async function familyNotices(schoolId: number, audience: "parents" | "students", limit = 5) {
   return sql<{ id: number; title: string; body: string; pinned: boolean; published_at: string }[]>`
-    select id, title, body, pinned, published_at from notices where school_id = ${schoolId} and audience in ('all', ${audience}) and published_at <= now()
+    select id, title, body, pinned, published_at from notices where school_id = ${schoolId} and audience in ('all', ${audience}) and status <> 'draft' and published_at <= now()
     order by pinned desc, published_at desc limit ${limit}`;
 }

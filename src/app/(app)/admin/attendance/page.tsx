@@ -25,6 +25,7 @@ export default async function AdminAttendancePage({ searchParams }: PageProps<"/
       <ButtonLink href="/admin/attendance" variant="secondary" size="sm">All sections</ButtonLink>
       <ButtonLink href="/admin/attendance/exceptions" variant="secondary" size="sm">Sync & exceptions</ButtonLink>
       <ButtonLink href="/admin/devices" variant="secondary" size="sm">Biometric devices</ButtonLink>
+      <ButtonLink href="/hr/attendance/qr" variant="secondary" size="sm">Staff QR attendance</ButtonLink>
     </>
   );
 

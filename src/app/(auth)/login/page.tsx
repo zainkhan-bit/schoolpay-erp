@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/shell/auth-shell";
 import { Notice } from "@/components/ui/form";
 import { getUser } from "@/lib/auth";
+import { sql } from "@/lib/db";
 import { roleConfig } from "@/lib/roles";
 import { LoginForm } from "./login-form";
 
@@ -15,10 +16,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if (user) redirect(roleConfig[user.role].home);
   const error = sp.error as string | undefined;
   const left = sp.left as string | undefined;
+  const [school] = typeof sp.school === "string" ? await sql<{ name: string; city: string }[]>`select name, city from schools where slug = ${sp.school} and status <> 'suspended'` : [];
 
   return (
     <AuthShell title="Sign in" subtitle="Use the email and password your school gave you." active="/login">
       <div className="mb-5 flex flex-col gap-3">
+        {school && <Notice tone="blue">Signing in to {school.name}, {school.city}. <Link href="/find-school" className="underline">Not your school?</Link></Notice>}
         {error === "invalid" && (
           <Notice tone="coral">
             Check your sign-in details. We could not sign you in with that email and password.
@@ -33,6 +36,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       <LoginForm next={sp.next as string | undefined} showDemo={process.env.SHOW_DEMO_ACCOUNTS !== "false"} />
       <div className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] font-bold">
         <Link href="/forgot-password" className="text-brand hover:underline">Forgot password?</Link>
+        <Link href="/find-school" className="text-brand hover:underline">Find your school</Link>
         <Link href="/register" className="text-brand hover:underline">Register a new school</Link>
       </div>
     </AuthShell>

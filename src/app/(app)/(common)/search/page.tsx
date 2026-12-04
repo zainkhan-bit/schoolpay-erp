@@ -57,7 +57,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
       groups.push({ title: "Library books", hits: b.map((r) => ({ href: user.role === "librarian" || user.role === "school_admin" ? `/library/catalog/${r.id}` : "#", title: r.title, detail: r.author })) });
     }
     if (!staff) {
-      const n = await sql<{ id: number; title: string; body: string }[]>`select id, title, body from notices where school_id = ${user.schoolId} and (title ilike ${like} or body ilike ${like}) order by published_at desc limit 6`;
+      const n = await sql<{ id: number; title: string; body: string }[]>`select id, title, body from notices where school_id = ${user.schoolId} and status <> 'draft' and published_at <= now() and (title ilike ${like} or body ilike ${like}) order by published_at desc limit 6`;
       groups.push({ title: "Notices", hits: n.map((r) => ({ href: "/inbox", title: r.title, detail: r.body.slice(0, 80) })) });
     }
   }

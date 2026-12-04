@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
     },
   },
   serverExternalPackages: ["postgres"],
+  // Online admission and support forms accept up to 3 documents of 2 MB each.
+  experimental: { serverActions: { bodySizeLimit: "7mb" } },
 };
 
 export default nextConfig;

@@ -33,6 +33,7 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
       <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" />
       {sp.reconciled && <div className="mb-4"><Notice>{sp.reconciled} payment(s) marked as matched with the provider statement.</Notice></div>}
       {sp.error === "select" && <div className="mb-4"><Notice tone="coral">Select at least one transaction.</Notice></div>}
+      {sp.error === "own_refund" && <div className="mb-4"><Notice tone="coral">You requested this refund, so another accountant or the administrator must approve it.</Notice></div>}
       {sp.refund && <div className="mb-4"><Notice>Refund {sp.refund === "approved" ? "approved and posted" : "rejected"}.</Notice></div>}
       <form method="get" action="/accountant/reconciliation" className="mb-6">
         <Card className="p-6">
@@ -77,7 +78,7 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
           {refunds.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-[13px]">
               <div><p className="font-bold text-ink">{pkr(r.amount)} · {r.full_name}</p><p className="text-[12px] text-muted">{r.receipt_no} · {r.reason}</p></div>
-              <div className="flex gap-2"><form action={decideRefund.bind(null, r.id, "approved")}><Button size="sm">Approve</Button></form><form action={decideRefund.bind(null, r.id, "rejected")}><Button size="sm" variant="secondary">Reject</Button></form></div>
+              <div className="flex gap-2"><form action={decideRefund.bind(null, r.id, "approved", "/accountant/reconciliation")}><Button size="sm">Approve</Button></form><form action={decideRefund.bind(null, r.id, "rejected", "/accountant/reconciliation")}><Button size="sm" variant="secondary">Reject</Button></form></div>
             </li>
           ))}
         </ul>

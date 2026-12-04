@@ -58,7 +58,7 @@ export default async function TimetablePage({ searchParams }: PageProps<"/admin/
       <PageHeader
         title="Timetable builder"
         subtitle={k.published_at ? `Last published ${dateTime(k.published_at)}` : "Draft schedule · not yet published"}
-        actions={<ButtonLink href="/admin/academics" variant="secondary" size="sm">Academic structure</ButtonLink>}
+        actions={<><ButtonLink href="/admin/timetable/wizard" size="sm">Setup wizard</ButtonLink><ButtonLink href="/admin/timetable/allocation" variant="secondary" size="sm">Allocation</ButtonLink><ButtonLink href="/admin/timetable/conflicts" variant="secondary" size="sm">Conflicts</ButtonLink><ButtonLink href="/admin/academics" variant="ghost" size="sm">Academic structure</ButtonLink></>}
       />
       {sp.saved && <div className="mb-4"><Notice>Period saved.</Notice></div>}
       {sp.published && <div className="mb-4"><Notice>Timetable published. Teachers and students have been notified.</Notice></div>}

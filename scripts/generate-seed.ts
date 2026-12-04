@@ -152,8 +152,8 @@ insert("signup_requests", [
 // ── Cedar School (school 1) is the fully populated demo tenant ─────────
 const S = 1;
 insert("campuses", [
-  { id: 1, school_id: S, name: "Main Campus", address: "12 Canal Road, Gulberg III, Lahore", is_main: true },
-  { id: 2, school_id: S, name: "Junior Campus", address: "45 Main Boulevard, Johar Town, Lahore", is_main: false },
+  { id: 1, school_id: S, name: "Main Campus", address: "12 Canal Road, Gulberg III, Lahore", is_main: true, code: "CDR-MAIN", phone: "+92 42 3571 0001" },
+  { id: 2, school_id: S, name: "Junior Campus", address: "45 Main Boulevard, Johar Town, Lahore", is_main: false, code: "CDR-JR", phone: "+92 42 3571 0002" },
 ]);
 insert("academic_years", [
   { school_id: S, name: "2025–26", starts_on: raw("(current_date - 460)"), ends_on: raw("(current_date - 100)"), current_term: "Term 3", is_current: false },
@@ -174,6 +174,7 @@ const users: U[] = [
   { id: 9, school_id: S, name: "Omar Malik", email: "parent@cedar.edu.pk", phone: "+92 300 9876543", role: "parent" },
   { id: 10, school_id: S, name: "Ayesha Malik", email: "student@cedar.edu.pk", phone: "", role: "student" },
   { id: 11, school_id: 2, name: "Shahid Latif", email: "admin@beacon.edu.pk", phone: "+92 300 5550001", role: "school_admin" },
+  { id: 12, school_id: S, name: "Hina Qureshi", email: "coordinator@cedar.edu.pk", phone: "+92 306 8889900", role: "coordinator" },
 ];
 let nextUserId = 12;
 
@@ -883,11 +884,52 @@ const usersSql = out.pop()!;
 const schoolsIdx = out.findIndex((s) => s.startsWith("insert into academic_years"));
 out.splice(schoolsIdx + 1, 0, usersSql);
 
+// ── workflow screens added later in the design ─────────────────────────
+out.push(`update users set onboarded_at = created_at;
+update campuses set head_user_id = 2 where id = 1;
+update campuses set head_user_id = 3 where id = 2;
+update schools set board = 'BISE Lahore', setup_completed_at = now() - interval '200 days' where id = ${S};
+update students set campus_id = case when section_id in (select s.id from sections s join classes c on c.id = s.class_id where c.grade_level <= 5) then 2 else 1 end where school_id = ${S};
+update support_tickets set category = case id when 1 then 'payments' when 2 then 'feature' else 'reports' end;`);
+insert("coordinator_grants", [{ user_id: 12, school_id: S, campus_id: 1, students: true, staff: true, finance: false, credentials: false, updated_by: 2 }]);
+insert("support_replies", [
+  { ticket_id: 1, user_id: 1, body: "Thanks Kashif. We have asked JazzCash for the settlement file and will update you within 24 hours.", created_at: tsAgo(0, 11) },
+  { ticket_id: 2, user_id: 1, body: "Urdu labels are planned. Could you share which report card fields matter most to parents?", created_at: tsAgo(5, 10) },
+  { ticket_id: 2, user_id: 2, body: "Subject names, grade and teacher remarks.", created_at: tsAgo(4, 9) },
+  { ticket_id: 3, user_id: 1, body: "Gradebook export is now available from Reports > Gradebook.", created_at: tsAgo(12, 15) },
+]);
+insert("complaints", [
+  { school_id: S, kind: "teacher", category: "Facilities", subject: "Projector in S-6A not working", body: "The projector has not turned on since Monday, lessons are affected.", status: "open", raised_by: 4, created_at: tsAgo(1, 10) },
+  { school_id: S, kind: "student", category: "Timetable", subject: "Two tests on the same day", body: "Grade 9 has Physics and Maths tests on Thursday.", status: "in_review", raised_by: 10, assigned_to: 12, created_at: tsAgo(3, 12) },
+  { school_id: S, kind: "teacher", category: "Attendance", subject: "Check-in time recorded wrongly", body: "My check-in shows 08:22 but I arrived at 08:02.", status: "resolved", resolution: "Corrected after reviewing gate log.", raised_by: 4, assigned_to: 6, created_at: tsAgo(6, 9), resolved_at: tsAgo(5, 14) },
+  { school_id: S, kind: "parent", category: "Transport", subject: "Bus arrives late at Model Town stop", body: "Route 2 has been 15 minutes late this week.", status: "open", raised_by: 9, created_at: tsAgo(2, 8) },
+]);
+insert("course_content", [
+  { school_id: S, section_id: 16, subject_id: 1, teacher_id: 1, topic: "Fractions and decimals", kind: "notes", body: "Summary notes with worked examples on converting fractions to decimals.", status: "published", created_at: tsAgo(10) },
+  { school_id: S, section_id: 16, subject_id: 1, teacher_id: 1, topic: "Ratio practice worksheet", kind: "worksheet", body: "Twenty practice questions on ratio and proportion. Answers on the last page.", status: "published", created_at: tsAgo(4) },
+  { school_id: S, section_id: 17, subject_id: 1, teacher_id: 1, topic: "Algebra basics video", kind: "video", body: "Short video on expressions and like terms.", url: "https://www.khanacademy.org/math/algebra-basics", status: "published", created_at: tsAgo(3) },
+  { school_id: S, section_id: 19, subject_id: 1, teacher_id: 1, topic: "Linear equations slides", kind: "slides", body: "Slides for next week’s lesson.", status: "draft", created_at: tsAgo(1) },
+]);
+out.push(`insert into qr_sessions (school_id, campus_id, code, mode, scan_out_required, expires_at, status, scans, created_by, created_at) values
+(${S}, 1, 'demo-qr-active', 'both', true, now() + interval '45 minutes', 'active', 18, 6, now() - interval '75 minutes'),
+(${S}, 1, 'demo-qr-expired', 'check_in', true, now() - interval '1 day' + interval '2 hours', 'expired', 24, 6, now() - interval '1 day'),
+(${S}, 2, 'demo-qr-invalid', 'check_in', false, now() - interval '2 days' + interval '2 hours', 'invalidated', 0, 2, now() - interval '2 days');`);
+insert("attendance_corrections", [
+  { school_id: S, employee_id: 1, on_date: daysAgo(5), field: "check_in", old_value: "08:22", new_value: "08:02", reason: "Gate log shows arrival at 08:02; device clock was ahead.", actor_id: 6, created_at: tsAgo(5, 14) },
+  { school_id: S, employee_id: 2, on_date: daysAgo(6), field: "status", old_value: "absent", new_value: "present", reason: "Was on exam duty at Junior Campus.", actor_id: 6, created_at: tsAgo(6, 15) },
+  { school_id: S, employee_id: 3, on_date: daysAgo(7), field: "check_out", old_value: "", new_value: "15:10", reason: "Forgot to scan out; confirmed by vice principal.", actor_id: 2, created_at: tsAgo(7, 16) },
+]);
+out.push(`insert into exam_schedule (exam_id, class_id, subject_id, on_date, starts_at, duration_min, room)
+select 3, c.id, sub.subject_id, (select starts_on from exams where id = 3) + ((sub.rn - 1) * 2)::int, '09:00', 120, 'Exam Hall'
+from classes c
+join lateral (select ss.subject_id, row_number() over (order by ss.subject_id) as rn from (select distinct ss.subject_id from section_subjects ss join sections se on se.id = ss.section_id where se.class_id = c.id) ss) sub on true
+where c.school_id = ${S} and c.grade_level between 6 and 10;`);
+
 // reset sequences
-const tables = ["subscription_plans", "schools", "subscriptions", "platform_invoices", "signup_requests", "campuses", "academic_years", "users", "employees", "classes", "sections", "subjects", "section_subjects", "guardians", "students", "timetable_slots", "calendar_events", "applications", "application_checks", "attendance", "staff_attendance", "biometric_devices", "attendance_exceptions", "exams", "exam_marks", "homework", "homework_submissions", "fee_structures", "concessions", "invoices", "invoice_lines", "payments", "refunds", "expenses", "cash_book", "payment_gateways", "leave_requests", "payroll_runs", "payslips", "books", "book_loans", "routes", "route_stops", "vehicles", "transport_assignments", "trips", "trip_boardings", "trip_incidents", "documents", "document_templates", "notices", "messages", "notifications", "notification_templates", "audit_log", "support_tickets"];
+const tables = ["subscription_plans", "schools", "subscriptions", "platform_invoices", "signup_requests", "campuses", "academic_years", "users", "employees", "classes", "sections", "subjects", "section_subjects", "guardians", "students", "timetable_slots", "calendar_events", "applications", "application_checks", "attendance", "staff_attendance", "biometric_devices", "attendance_exceptions", "exams", "exam_marks", "homework", "homework_submissions", "fee_structures", "concessions", "invoices", "invoice_lines", "payments", "refunds", "expenses", "cash_book", "payment_gateways", "leave_requests", "payroll_runs", "payslips", "books", "book_loans", "routes", "route_stops", "vehicles", "transport_assignments", "trips", "trip_boardings", "trip_incidents", "documents", "document_templates", "notices", "messages", "notifications", "notification_templates", "audit_log", "support_tickets", "support_replies", "complaints", "course_content", "qr_sessions", "attendance_corrections", "exam_schedule"];
 const reset = tables.map((t) => `select setval(pg_get_serial_sequence('${t}','id'), coalesce((select max(id) from ${t}), 1));`).join("\n");
 
-const truncate = `truncate ${[...tables, "sessions", "auth_tokens", "cover_assignments", "notification_jobs", "school_settings", "role_permissions", "ai_messages", "contact_requests"].join(", ")} restart identity cascade;`;
+const truncate = `truncate ${[...tables, "sessions", "auth_tokens", "cover_assignments", "notification_jobs", "school_settings", "role_permissions", "ai_messages", "contact_requests", "coordinator_grants", "student_transfers", "restore_requests", "application_files"].join(", ")} restart identity cascade;`;
 
 const sql = `-- Generated by scripts/generate-seed.ts. Do not edit by hand.\nbegin;\n${truncate}\n${out.join("\n\n")}\n${reset}\ncommit;\n`;
 const target = join(process.cwd(), "db", "seed.sql");

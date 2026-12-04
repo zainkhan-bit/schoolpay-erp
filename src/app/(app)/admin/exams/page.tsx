@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice } from "@/components/ui/form";
 import { ActionList, RecordList, RecordRow } from "@/components/ui/list";
@@ -42,7 +42,7 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
 
   return (
     <>
-      <PageHeader title="Exams & results" subtitle={exam ? `${exam.name} · ${exam.term} · ${date(exam.starts_on)} – ${date(exam.ends_on)}` : "No exams yet"} />
+      <PageHeader title="Exams & results" subtitle={exam ? `${exam.name} · ${exam.term} · ${date(exam.starts_on)} – ${date(exam.ends_on)}` : "No exams yet"} actions={<ButtonLink href={`/admin/exams/date-sheet?exam=${exam?.id ?? ""}`} variant="secondary" size="sm">Date sheet</ButtonLink>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{errors[sp.error] ?? "Something went wrong."}</Notice></div>}
       {sp.published && <div className="mb-4"><Notice>Results published. Parents and students have been notified.</Notice></div>}
       {sp.created && <div className="mb-4"><Notice>Exam created with blank mark sheets for every class.</Notice></div>}

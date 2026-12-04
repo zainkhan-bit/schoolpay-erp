@@ -155,8 +155,34 @@ export async function reconcilePayments(form: FormData) {
   redirect(`${back}${back.includes("?") ? "&" : "?"}reconciled=${rows.length}`);
 }
 
-export async function decideRefund(id: number, decision: "approved" | "rejected") {
+export async function requestRefund(form: FormData) {
   const user = await fin();
+  const d = z.object({
+    receipt: z.string().trim().min(4).max(40),
+    amount: z.coerce.number().positive().max(10_000_000),
+    reason: z.string().trim().min(10).max(500),
+  }).safeParse(Object.fromEntries(form));
+  if (!d.success) redirect(`/accountant/refunds?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
+  const receipt = d.data.receipt.split(" ")[0].toUpperCase();
+  const [p] = await sql<{ id: number; amount: number; status: string; refunded: number }[]>`
+    select p.id, p.amount::float, p.status, coalesce((select sum(amount) from refunds r where r.payment_id = p.id and r.status in ('pending','approved','paid')), 0)::float as refunded
+    from payments p where p.school_id = ${user.schoolId} and p.receipt_no = ${receipt}`;
+  if (!p) redirect("/accountant/refunds?error=receipt");
+  if (p.status !== "completed") redirect("/accountant/refunds?error=status");
+  if (d.data.amount > p.amount - p.refunded) redirect(`/accountant/refunds?error=amount&max=${p.amount - p.refunded}`);
+  const [r] = await sql<{ id: number }[]>`insert into refunds (school_id, payment_id, amount, reason, status, requested_by) values (${user.schoolId}, ${p.id}, ${d.data.amount}, ${d.data.reason}, 'pending', ${user.id}) returning id`;
+  await sql`insert into notifications (user_id, title, body, link) select id, 'Refund needs approval', ${`${receipt}: ${d.data.reason}`}, '/accountant/refunds' from users where school_id = ${user.schoolId} and role = 'school_admin' and status = 'active'`;
+  await audit(user, "refund.requested", "refund", r.id, { receipt, amount: d.data.amount }, "warning");
+  redirect(`/accountant/refunds?requested=${r.id}`);
+}
+
+export async function decideRefund(id: number, decision: "approved" | "rejected", back: string) {
+  const user = await fin();
+  const target = back === "/accountant/refunds" ? back : "/accountant/reconciliation";
+  if (user.role !== "school_admin") {
+    const [own] = await sql`select 1 from refunds where id = ${id} and requested_by = ${user.id}`;
+    if (own) redirect(`${target}?error=own_refund`);
+  }
   const r = await sql.begin(async (tx) => {
     const [rf] = await tx<{ payment_id: number; amount: number }[]>`update refunds set status = ${decision === "approved" ? "paid" : "rejected"}, decided_by = ${user.id}
       where id = ${id} and school_id = ${user.schoolId} and status = 'pending' returning payment_id, amount::float`;
@@ -167,7 +193,7 @@ export async function decideRefund(id: number, decision: "approved" | "rejected"
     return rf;
   });
   if (r) await audit(user, `refund.${decision}`, "refund", id, { amount: r.amount }, "warning");
-  redirect(`/accountant/reconciliation?refund=${decision}`);
+  redirect(`${target}?refund=${decision}`);
 }
 
 // ── Gateways ────────────────────────────────────────────────────────────

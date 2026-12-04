@@ -50,13 +50,26 @@ export async function PageHeader({
               </svg>
               {!!unread?.notifications && <span className="absolute top-[10px] right-[11px] size-2 rounded-full bg-coral" />}
             </Link>
-            <Link href="/account" className="flex h-[44px] items-center gap-2 rounded-12 border border-line bg-paper pr-4 pl-[8px] shadow-card hover:border-brand">
-              <Avatar name={user.name} size={28} />
-              <span className="leading-tight">
-                <span className="block text-[12px] font-bold text-ink">{user.name}</span>
-                <span className="block text-[10px] text-muted">{cfg.label}</span>
-              </span>
-            </Link>
+            <details className="relative">
+              <summary aria-label="Your account" className="flex h-[44px] cursor-pointer list-none items-center gap-2 rounded-12 border border-line bg-paper pr-4 pl-[8px] shadow-card hover:border-brand [&::-webkit-details-marker]:hidden">
+                <Avatar name={user.name} size={28} />
+                <span className="leading-tight">
+                  <span className="block text-[12px] font-bold text-ink">{user.name}</span>
+                  <span className="block text-[10px] text-muted">{cfg.label}</span>
+                </span>
+                <span aria-hidden className="ml-1 text-[10px] text-muted">▾</span>
+              </summary>
+              <div className="absolute right-0 z-40 mt-2 w-[240px] rounded-16 border border-line bg-paper p-3 shadow-card">
+                <p className="px-2 text-[12px] font-bold text-ink">Your account</p>
+                <p className="px-2 text-[11px] text-muted">Manage your account and preferences.</p>
+                <ul className="mt-2 text-[12px] font-bold">
+                  {[["My profile", "/account"], ["Change password", "/account#password"], ["Language preferences", "/account/language"], ...(user.schoolId && user.role !== "parent" && user.role !== "student" ? [["Switch campus", "/account/campus"]] : []), ["Help & support", "/support"]].map(([label, href]) => (
+                    <li key={href}><Link href={href} className="block rounded-12 px-2 py-2 text-ink hover:bg-canvas">{label}</Link></li>
+                  ))}
+                  <li className="mt-1 border-t border-line pt-1"><Link href="/sign-out" prefetch={false} className="block rounded-12 px-2 py-2 text-[#a23b22] hover:bg-coral-soft">Sign out</Link></li>
+                </ul>
+              </div>
+            </details>
           </div>
         )}
       </div>

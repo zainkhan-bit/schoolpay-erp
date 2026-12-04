@@ -169,6 +169,11 @@ export async function saveStaffAttendance(onDate: string, form: FormData) {
   for (const [k, v] of form.entries()) {
     if (!k.startsWith("st_") || !v) continue;
     const empId = Number(k.slice(3));
+    const [old] = await sql<{ status: string }[]>`select status from staff_attendance where employee_id = ${empId} and on_date = ${onDate} and school_id = ${user.schoolId}`;
+    if (old && old.status !== String(v)) {
+      await sql`insert into attendance_corrections (school_id, employee_id, on_date, field, old_value, new_value, reason, actor_id)
+        values (${user.schoolId}, ${empId}, ${onDate}, 'status', ${old.status}, ${String(v)}, 'Manual override in the staff register', ${user.id})`;
+    }
     await sql`
       insert into staff_attendance (school_id, employee_id, on_date, status, check_in, source)
       select ${user.schoolId}, id, ${onDate}, ${String(v)}, case when ${String(v)} in ('present','late') then localtime(0) end, 'manual' from employees where id = ${empId} and school_id = ${user.schoolId}

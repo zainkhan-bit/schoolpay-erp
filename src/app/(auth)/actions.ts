@@ -33,8 +33,9 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { email, password, next } = parsed.data;
 
-  const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null }[]>`
-    select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash,
+  const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean }[]>`
+    select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash, u.onboarded_at is not null as onboarded,
+      coalesce(u.access_expires_on < current_date, false) as expired,
       (u.mfa_enabled or coalesce(ss.value->'mfaRequiredRoles' ? u.role::text, false)) as mfa_enabled, s.status as school_status
     from users u left join schools s on s.id = u.school_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
@@ -45,7 +46,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
     redirect("/login?error=invalid");
   }
   if (user.status === "locked") redirect("/account-locked");
-  if (user.status !== "active") redirect("/login?error=invalid");
+  if (user.status !== "active" || user.expired) redirect("/login?error=invalid");
 
   if (!(await verifyPassword(password, user.password_hash))) {
     const [{ failed_logins }] = await sql<{ failed_logins: number }[]>`
@@ -58,7 +59,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   }
   if (user.school_status === "suspended") redirect("/login?error=suspended");
 
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : roleConfig[user.role].home;
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : user.onboarded ? roleConfig[user.role].home : "/welcome";
 
   if (user.mfa_enabled) {
     const code = await createToken(user.id, "otp", 10);

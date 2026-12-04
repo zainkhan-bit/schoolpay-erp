@@ -23,14 +23,16 @@ test("super admin provisions, suspends and reactivates a school", async ({ brows
   await principal.click("button[type=submit]");
   await principal.waitForTimeout(1000);
   await signIn(principal, `principal${stamp}@e2e.test`, "E2ePrincipal#2026");
-  expect(new URL(principal.url()).pathname).toBe("/admin");
+  // first sign-in shows the onboarding welcome, then the workspace
+  expect(new URL(principal.url()).pathname).toBe("/welcome");
+  await Promise.all([principal.waitForURL((u) => u.pathname === "/admin"), principal.click("button:has-text('Go to my workspace')")]);
 
   await admin.click('summary:has-text("Suspend")');
   await admin.fill("#reason", "End-to-end test");
   await admin.fill("#confirm", name);
   await Promise.all([admin.waitForURL(/status=suspended/), admin.click('button:has-text("Suspend school")')]);
   await principal.goto("/admin");
-  expect(principal.url()).toContain("/login");
+  expect(principal.url()).toMatch(/\/(login|session-expired)/);
 
   await Promise.all([admin.waitForURL(/status=active/), admin.click('button:has-text("Reactivate school")')]);
 });

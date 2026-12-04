@@ -42,7 +42,7 @@ export default async function VehiclesPage({ searchParams }: PageProps<"/transpo
         <BuilderLayout
           summary={[["Vehicle", v?.reg_no ?? "New vehicle"], ["Driver", v?.driver_name || "Assigned driver"], ["Capacity", v?.capacity ?? 32], ["Inspection due", v?.fitness_due ? date(v.fitness_due) : "—"]]}
           steps={[{ label: "License expiry", done: flag(v?.license_expiry ?? null) === "mint" }, { label: "Insurance", done: flag(v?.insurance_due ?? null) === "mint" }, { label: "Emergency contact", done: Boolean(v?.emergency_contact) }, { label: "Maintenance history", done: history.length > 0 }]}
-          actions={<><ButtonLink href="/transport" variant="secondary">Cancel</ButtonLink><Button>Save vehicle</Button></>}
+          actions={<><ButtonLink href="/transport" variant="secondary">Cancel</ButtonLink>{v && <ButtonLink href={`/transport/vehicles/${v.id}/tracker`} variant="secondary">Tracker setup</ButtonLink>}<Button>Save vehicle</Button></>}
         >
           <Card className="p-6">
             <CardHeader title={v ? `Edit ${v.reg_no}` : "Add vehicle"} subtitle="Review the information before saving." />

@@ -9,6 +9,7 @@ import { saveStaffAttendance } from "@/lib/actions/hr";
 import { requireSchoolUser } from "@/lib/auth";
 import { longDate, todayISO } from "@/lib/format";
 import { getStaffRegister } from "@/lib/queries/hr";
+import { StaffAttendanceTabs } from "./tabs";
 
 export const metadata: Metadata = { title: "Staff attendance · School Pay" };
 const STATUSES = ["present", "late", "absent", "leave"] as const;
@@ -21,7 +22,8 @@ export default async function StaffAttendancePage({ searchParams }: PageProps<"/
   const count = (s: string) => rows.filter((r) => r.status === s).length;
   return (
     <>
-      <PageHeader title="Staff attendance" subtitle={`${longDate(day)} · biometric entries with manual overrides`} />
+      <PageHeader title="Staff attendance" subtitle={`${longDate(day)} · biometric and QR entries with manual overrides`} />
+      <StaffAttendanceTabs current="register" />
       {sp.saved && <div className="mb-4"><Notice>Staff register saved.</Notice></div>}
       <StatGrid>
         <StatCard label="Present" value={count("present")} note={`${count("late")} late`} />

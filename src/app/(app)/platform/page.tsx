@@ -63,12 +63,12 @@ export default async function PlatformOverview({ searchParams }: PageProps<"/pla
             </dl>
           </Card>
           <Card className="p-6">
-            <CardHeader title="Support tickets" subtitle={`${tickets.length} open`} />
+            <CardHeader title="Support tickets" subtitle={`${tickets.length} open`} action={<Link href="/support" className="text-[11px] font-bold text-brand">All tickets →</Link>} />
             <ul className="mt-3 divide-y divide-line">
               {tickets.length === 0 && <li className="py-2 text-[12px] text-muted">No open tickets.</li>}
               {tickets.map((t) => (
                 <li key={t.id} className="flex items-start justify-between gap-2 py-3 text-[12px]">
-                  <div><p className="font-bold text-ink">{t.subject}</p><p className="text-muted">{t.school} · {ago(t.created_at)} <Badge tone={t.priority === "high" ? "coral" : "gray"}>{t.priority}</Badge></p></div>
+                  <div><a href={`/support/${t.id}`} className="font-bold text-ink hover:text-brand">{t.subject}</a><p className="text-muted">{t.school} · {ago(t.created_at)} <Badge tone={t.priority === "high" ? "coral" : "gray"}>{t.priority}</Badge></p></div>
                   <form action={resolveTicket.bind(null, t.id)}><Button size="sm" variant="secondary">Resolve</Button></form>
                 </li>
               ))}

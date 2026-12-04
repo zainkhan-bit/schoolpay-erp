@@ -41,6 +41,8 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
       {sp.saved && <div className="mb-4"><Notice>Student record saved.</Notice></div>}
       {sp.archived && <div className="mb-4"><Notice>Student record archived. You can restore it at any time.</Notice></div>}
       {sp.restored && <div className="mb-4"><Notice>Student record restored.</Notice></div>}
+      {sp.transfer && <div className="mb-4"><Notice>Campus transfer recorded. Academic history is unchanged.</Notice></div>}
+      {sp.withdrawal && <div className="mb-4"><Notice>Withdrawal recorded. The student is now marked as transferred out; history is kept.</Notice></div>}
       {s.archived_at && <div className="mb-4"><Notice tone="amber">Archived {date(s.archived_at)}: {s.archive_reason} <form action={restoreStudent.bind(null, s.id)} className="inline"><button className="ml-2 font-bold underline">Restore</button></form></Notice></div>}
 
       <Card className="flex flex-wrap items-center gap-6 p-6">
@@ -61,6 +63,7 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
         <div className="flex flex-col gap-2">
           <ButtonLink href={`/admin/students/${s.id}/edit`} variant="secondary">Edit profile</ButtonLink>
           <ButtonLink href={`/admin/documents?student=${s.id}`} variant="ghost">Issue document</ButtonLink>
+          {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/transfer`} variant="ghost">Transfer or withdraw</ButtonLink>}
           {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/archive`} variant="ghost" className="text-[#a23b22]">Archive record</ButtonLink>}
         </div>
       </Card>

@@ -31,6 +31,7 @@ export default async function ProviderPage({ params, searchParams }: PageProps<"
             <form action={completeCheckout.bind(null, pi.id, "succeeded")}><Button className="w-full">Approve payment</Button></form>
             <form action={completeCheckout.bind(null, pi.id, "failed")}><Button variant="secondary" className="w-full">Simulate a declined payment</Button></form>
             <form action={completeCheckout.bind(null, pi.id, "cancelled")}><Button variant="ghost" className="w-full">Cancel and return to school</Button></form>
+            <a href={`/parent/fees/pay/${invoice}/pending?intent=${pi.id}`} className="mt-1 text-center text-[11px] font-bold text-muted underline">Simulate leaving before the bank confirms</a>
           </div>
         )}
       </Card>
