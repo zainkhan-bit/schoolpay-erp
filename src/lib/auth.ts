@@ -68,7 +68,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     join users u on u.id = se.user_id
     left join schools s on s.id = u.school_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
-    where se.id = ${id} and se.expires_at > now() and u.status = 'active'
+    where se.id = ${id} and se.expires_at > now() and u.status = 'active' and coalesce(s.status, 'active') <> 'suspended'
       and (ss.value->>'sessionTimeoutMinutes' is null or se.last_seen_at > now() - make_interval(mins => (ss.value->>'sessionTimeoutMinutes')::int))`;
   if (!row) return null;
   // touch at most once a minute
