@@ -16,7 +16,7 @@ export function TimetableGrid({
 }) {
   const at = new Map(slots.map((s) => [`${s.day}:${s.period}`, s]));
   return (
-    <div className="mt-4 overflow-x-auto">
+    <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Weekly timetable, scroll sideways for more days">
       <table className="w-full min-w-[720px] border-separate border-spacing-1 text-[11px]">
         <thead>
           <tr>

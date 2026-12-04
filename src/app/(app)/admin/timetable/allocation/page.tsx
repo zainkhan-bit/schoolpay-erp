@@ -56,7 +56,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/admin
                   <tr key={r.subject_id} className="border-b border-line">
                     <td className="py-2 font-bold">{r.name}</td>
                     <td><Badge tone={TONE[r.difficulty]}>{r.difficulty}</Badge></td>
-                    <td>{r.teacher ?? <span className="text-coral">Unassigned</span>}</td>
+                    <td>{r.teacher ?? <span className="text-coral-ink">Unassigned</span>}</td>
                     <td className="text-muted">{BOUNDS[r.difficulty][0]}–{BOUNDS[r.difficulty][1]}</td>
                     <td className="py-1"><Input aria-label={`${r.name} periods`} name={`p_${r.subject_id}`} type="number" min={BOUNDS[r.difficulty][0]} max={BOUNDS[r.difficulty][1]} defaultValue={r.periods} /></td>
                   </tr>

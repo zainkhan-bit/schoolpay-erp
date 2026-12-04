@@ -9,8 +9,8 @@ export function RecordList({ head = ["Item", "Detail", "Status", "Action"], chil
   return (
     <div className="mt-4 overflow-x-auto">
       <div className="min-w-[560px]">
-        <div className={`grid ${cols} rounded-12 bg-canvas px-4 py-[10px] text-[10px] font-bold text-muted uppercase`} role="row">
-          {head.map((h) => <span key={h} role="columnheader">{h}</span>)}
+        <div className={`grid ${cols} rounded-12 bg-canvas px-4 py-[10px] text-[10px] font-bold text-muted uppercase`}>
+          {head.map((h) => <span key={h}>{h}</span>)}
         </div>
         <ul>{hasChildren ? children : <li className="px-4 py-10 text-center text-[12px] text-muted">{empty ?? "Nothing here yet."}</li>}</ul>
       </div>

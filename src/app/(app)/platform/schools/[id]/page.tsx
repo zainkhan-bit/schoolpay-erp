@@ -96,7 +96,7 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
               <form action={setSchoolStatus.bind(null, id, "active")} className="mt-4"><Button className="w-full">Reactivate school</Button></form>
             ) : (
               <details className="mt-4 rounded-12 border border-line p-3">
-                <summary className="cursor-pointer text-[12px] font-bold text-coral">Suspend school…</summary>
+                <summary className="cursor-pointer text-[12px] font-bold text-coral-ink">Suspend school…</summary>
                 <form action={setSchoolStatus.bind(null, id, "suspended")} className="mt-3 grid gap-3">
                   <p className="text-[11px] text-muted">Everyone at this school is signed out and cannot sign in until it is reactivated. Records are kept.</p>
                   <FormField label="Reason" name="reason"><Input id="reason" name="reason" required minLength={5} placeholder="e.g. 3 invoices overdue" /></FormField>

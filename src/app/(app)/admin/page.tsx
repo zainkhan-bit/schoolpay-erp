@@ -179,7 +179,7 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
               format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
             />
           </div>
-          <p className="mt-2 text-[11px] font-bold text-coral">{num(k.absent_today)} students absent today</p>
+          <p className="mt-2 text-[11px] font-bold text-coral-ink">{num(k.absent_today)} students absent today</p>
         </Card>
 
         <Card className="p-5">

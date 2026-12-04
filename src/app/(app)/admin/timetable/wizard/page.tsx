@@ -124,7 +124,7 @@ export default async function WizardPage({ searchParams }: PageProps<"/admin/tim
             <div className="mt-4"><DataTable rows={lessons} rowKey={(r) => r.subject} empty="No subjects are allocated to this section." columns={[
               { key: "s", header: "Subject", cell: (r) => <span className="font-bold">{r.subject}</span> },
               { key: "d", header: "Difficulty", cell: (r) => <Badge tone={r.difficulty === "heavy" ? "coral" : r.difficulty === "medium" ? "amber" : "blue"}>{r.difficulty}</Badge> },
-              { key: "t", header: "Teacher", cell: (r) => r.teacher ?? <span className="text-coral">Unassigned</span> },
+              { key: "t", header: "Teacher", cell: (r) => r.teacher ?? <span className="text-coral-ink">Unassigned</span> },
               { key: "p", header: "Periods / week", cell: (r) => r.periods, align: "right" },
             ]} /></div>
             <p className="mt-3 text-[12px] text-muted">{total} of {cfg.days * cfg.periods} weekly slots used.</p>

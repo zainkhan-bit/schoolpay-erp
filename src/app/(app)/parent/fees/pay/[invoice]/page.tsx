@@ -65,7 +65,7 @@ export default async function Checkout({ params, searchParams }: PageProps<"/par
             <dl className="mt-4 space-y-2 text-[13px]">
               {lines.map((l, i) => <div key={i} className="flex justify-between"><dt className="text-muted">{l.description}</dt><dd className="text-ink">{pkr(l.amount)}</dd></div>)}
               {inv.discount > 0 && <div className="flex justify-between"><dt className="text-muted">Discount</dt><dd className="text-brand">−{pkr(inv.discount)}</dd></div>}
-              {inv.fine > 0 && <div className="flex justify-between"><dt className="text-muted">Late fine</dt><dd className="text-coral">{pkr(inv.fine)}</dd></div>}
+              {inv.fine > 0 && <div className="flex justify-between"><dt className="text-muted">Late fine</dt><dd className="text-coral-ink">{pkr(inv.fine)}</dd></div>}
               {inv.paid > 0 && <div className="flex justify-between"><dt className="text-muted">Already paid</dt><dd className="text-ink">−{pkr(inv.paid)}</dd></div>}
               <div className="flex justify-between border-t border-line pt-2 font-bold"><dt>Balance</dt><dd>{pkr(inv.balance)}</dd></div>
             </dl>

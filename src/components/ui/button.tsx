@@ -8,7 +8,7 @@ const variants: Record<Variant, string> = {
   primary: "border-brand bg-brand text-paper hover:bg-brand-dark",
   secondary: "border-line bg-paper text-ink hover:bg-canvas",
   ghost: "border-transparent bg-transparent text-brand hover:bg-mint",
-  danger: "border-[#c9523a] bg-[#c9523a] text-paper hover:bg-[#a8432f]",
+  danger: "border-[#b3412a] bg-[#b3412a] text-paper hover:bg-[#953622]",
 };
 const sizes: Record<Size, string> = { md: "h-[42px] px-4 text-[12px]", sm: "h-8 px-3 text-[11px]" };
 

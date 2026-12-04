@@ -31,10 +31,10 @@ export function Bars({
 }
 
 /** Horizontal meter bar. */
-export function Meter({ value, tone = "brand" }: { value: number; tone?: "brand" | "amber" | "coral" }) {
+export function Meter({ value, tone = "brand", label }: { value: number; tone?: "brand" | "amber" | "coral"; label?: string }) {
   const color = { brand: "bg-brand", amber: "bg-amber", coral: "bg-coral" }[tone];
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-canvas" role="meter" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
+    <div className="h-2 w-full overflow-hidden rounded-full bg-canvas" role="meter" aria-label={label ?? `${Math.round(value)} percent`} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
       <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </div>
   );
