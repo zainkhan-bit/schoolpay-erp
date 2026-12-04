@@ -1,0 +1,2 @@
+export const TICKET_CATEGORIES = { general: "General question", account: "Sign-in and accounts", payments: "Fees and online payments", billing: "Subscription and billing", data: "Data, imports and backups", reports: "Reports and exports", feature: "Feature request", bug: "Something isn’t working" } as const;
+export const COMPLAINT_CATEGORIES = ["Academics", "Attendance", "Timetable", "Facilities", "Transport", "Fees", "Conduct", "Other"] as const;

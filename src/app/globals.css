@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens from the Figma file
+ * "School Pay ERP · Admissions, fees and family portal".
+ * Names mirror the Figma variables (color/*, radius/*).
+ */
+@theme {
+  --color-canvas: #f4f7f6;
+  --color-paper: #ffffff;
+  --color-line: #dde7e4;
+  --color-muted: #52646b; /* at least 4.5:1 on canvas and the soft tints (WCAG AA) */
+  --color-ink: #172b33;
+  --color-brand: #0d5f59;
+  --color-mint: #ddf2ea;
+  --color-blue: #8cb8f2;
+  --color-coral: #ef8e77;
+  --color-amber: #f3b967;
+  --color-brand-dark: #103b3a;
+  --color-amber-soft: #fde9cc;
+  --color-coral-soft: #fbe1da;
+  --color-coral-ink: #b3412a; /* coral for text: 5.2:1 on white */
+  --color-blue-soft: #e3eefc;
+
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+
+  --shadow-card: 0px 4px 16px 0px rgba(12, 41, 38, 0.07);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+@layer base {
+  button:not(:disabled), [role="button"]:not(:disabled), summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  aside, header[data-app-header] { display: none !important; }
+  main { padding: 0 !important; }
+  body { background: white; }
+}
+
+/* Grid items default to min-width:auto, so one wide table would stretch the whole column on phones.
+   Letting them shrink keeps wide content inside its own horizontal scroller. */
+@layer base {
+  .grid > * { min-width: 0; }
+  /* Keep visually-hidden radios inside table scrollers from widening the page. */
+  .overflow-x-auto { position: relative; }
+}

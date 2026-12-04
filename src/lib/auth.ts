@@ -1,0 +1,166 @@
+import "server-only";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import { sql } from "./db";
+import { roleConfig, type Role } from "./roles";
+
+export const SESSION_COOKIE = "sp_session";
+const SESSION_DAYS = 7;
+export const MAX_FAILED_LOGINS = 5;
+
+export type SessionUser = {
+  id: number;
+  name: string;
+  email: string;
+  role: Role;
+  schoolId: number | null;
+  schoolName: string | null;
+  sessionId: string;
+  /** Interface language and the school's subscription status, read with the session to save round trips. */
+  locale: string;
+  subscription: string | null;
+};
+
+const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+
+export async function hashPassword(pw: string) {
+  return bcrypt.hash(pw, 10);
+}
+export async function verifyPassword(pw: string, hash: string) {
+  return bcrypt.compare(pw, hash);
+}
+
+async function requestMeta() {
+  const h = await headers();
+  return {
+    ua: h.get("user-agent")?.slice(0, 200) ?? "",
+    ip: (h.get("x-forwarded-for") ?? "").split(",")[0]!.trim(),
+  };
+}
+
+export async function createSession(userId: number) {
+  const token = randomBytes(32).toString("hex");
+  const { ua, ip } = await requestMeta();
+  await sql`
+    insert into sessions (id, user_id, user_agent, ip, expires_at)
+    values (${hashToken(token)}, ${userId}, ${ua}, ${ip}, now() + ${SESSION_DAYS + " days"}::interval)`;
+  await sql`update users set last_login_at = now(), failed_logins = 0 where id = ${userId}`;
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_DAYS * 86400,
+  });
+}
+
+/** Current signed-in user, or null. Cached for the duration of a request. */
+export const getUser = cache(async (): Promise<SessionUser | null> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const id = hashToken(token);
+  const [row] = await sql<
+    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; stale: boolean }[]
+  >`
+    select u.id, u.name, u.email, u.role, u.school_id, s.name as school_name, u.locale,
+      (select sub.status from subscriptions sub where sub.school_id = u.school_id limit 1) as subscription,
+      se.last_seen_at < now() - interval '1 minute' as stale
+    from sessions se
+    join users u on u.id = se.user_id
+    left join schools s on s.id = u.school_id
+    left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
+    where se.id = ${id} and se.expires_at > now() and u.status = 'active' and (u.access_expires_on is null or u.access_expires_on >= current_date) and coalesce(s.status, 'active') <> 'suspended'
+      and (ss.value->>'sessionTimeoutMinutes' is null or se.last_seen_at > now() - make_interval(mins => (ss.value->>'sessionTimeoutMinutes')::int))`;
+  if (!row) return null;
+  // touch at most once a minute, and only spend the round trip when it is due
+  if (row.stale) await sql`update sessions set last_seen_at = now() where id = ${id}`;
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    schoolId: row.school_id,
+    schoolName: row.school_name,
+    sessionId: id,
+    locale: row.locale,
+    subscription: row.subscription,
+  };
+});
+
+/** Require a signed-in user with one of `roles`; otherwise redirect. */
+export async function requireUser(roles?: Role[]): Promise<SessionUser> {
+  const user = await getUser();
+  if (!user) redirect((await cookies()).get(SESSION_COOKIE) ? "/session-expired" : "/login");
+  if (roles && !roles.includes(user.role)) redirect("/forbidden");
+  return user;
+}
+
+/** Same as requireUser but also guarantees a school tenant. */
+export async function requireSchoolUser(roles?: Role[]) {
+  const user = await requireUser(roles);
+  if (!user.schoolId) redirect(roleConfig[user.role].home);
+  return user as SessionUser & { schoolId: number };
+}
+
+export async function destroySession() {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) await sql`delete from sessions where id = ${hashToken(token)}`;
+  jar.delete(SESSION_COOKIE);
+}
+
+export async function createToken(userId: number, kind: "reset" | "verify" | "otp", minutes: number) {
+  const token = kind === "otp" ? String(randomInt(100000, 999999)) : randomBytes(24).toString("hex");
+  await sql`update auth_tokens set used_at = now() where user_id = ${userId} and kind = ${kind} and used_at is null`;
+  await sql`
+    insert into auth_tokens (user_id, kind, token, expires_at)
+    values (${userId}, ${kind}, ${hashToken(token)}, now() + ${minutes + " minutes"}::interval)`;
+  return token;
+}
+
+export type TokenCheck = { ok: true; userId: number; tokenId: number } | { ok: false; reason: "invalid" | "expired" | "used" | "too_many" };
+
+export async function checkToken(kind: "reset" | "verify" | "otp", token: string, userId?: number): Promise<TokenCheck> {
+  const rows = await sql<{ id: number; user_id: number; expires_at: Date; used_at: Date | null; attempts: number }[]>`
+    select id, user_id, expires_at, used_at, attempts from auth_tokens
+    where kind = ${kind} and token = ${hashToken(token)} ${userId ? sql`and user_id = ${userId}` : sql``}
+    order by id desc limit 1`;
+  const t = rows[0];
+  if (!t) {
+    if (userId && kind === "otp") {
+      const [latest] = await sql<{ id: number; attempts: number }[]>`
+        update auth_tokens set attempts = attempts + 1
+        where id = (select id from auth_tokens where user_id = ${userId} and kind = 'otp' and used_at is null order by id desc limit 1)
+        returning id, attempts`;
+      if (latest && latest.attempts >= 5) return { ok: false, reason: "too_many" };
+    }
+    return { ok: false, reason: "invalid" };
+  }
+  if (t.used_at) return { ok: false, reason: "used" };
+  if (t.expires_at < new Date()) return { ok: false, reason: "expired" };
+  if (t.attempts >= 5) return { ok: false, reason: "too_many" };
+  return { ok: true, userId: t.user_id, tokenId: t.id };
+}
+
+export async function consumeToken(tokenId: number) {
+  await sql`update auth_tokens set used_at = now() where id = ${tokenId}`;
+}
+
+/** Write an audit-log entry for the current user. */
+export async function audit(
+  user: { id: number | null; schoolId: number | null } | null,
+  action: string,
+  entity = "",
+  entityId: string | number = "",
+  details: Record<string, unknown> = {},
+  severity: "info" | "warning" | "critical" = "info",
+) {
+  const { ip } = await requestMeta().catch(() => ({ ip: "" }));
+  await sql`
+    insert into audit_log (school_id, user_id, action, entity, entity_id, details, severity, ip)
+    values (${user?.schoolId ?? null}, ${user?.id ?? null}, ${action}, ${entity}, ${String(entityId)}, ${sql.json(details as never)}, ${severity}, ${ip})`;
+}

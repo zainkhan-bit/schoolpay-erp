@@ -1,0 +1,45 @@
+/**
+ * Apply migrations or the seed to DATABASE_URL.
+ *   npm run db:migrate   – runs every file in db/migrations in order (idempotent)
+ *   npm run db:seed      – regenerates db/seed.sql and loads it (wipes demo data)
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import postgres from "postgres";
+
+const url = process.env.DATABASE_URL;
+if (!url) {
+  console.error("DATABASE_URL is not set. Copy .env.example to .env.local and fill it in.");
+  process.exit(1);
+}
+const schema = process.env.DB_SCHEMA;
+if (schema && !/^[a-z_][a-z0-9_]*$/.test(schema)) {
+  console.error("DB_SCHEMA must be a plain lowercase identifier.");
+  process.exit(1);
+}
+const sql = postgres(url, {
+  max: 1,
+  onnotice: () => {},
+  ssl: url.includes("supabase") ? "require" : undefined,
+  connection: schema ? { search_path: `${schema},public,extensions` } : {},
+});
+
+async function main() {
+  const cmd = process.argv[2];
+  const files =
+    cmd === "seed"
+      ? [join("db", "seed.sql")]
+      : readdirSync(join("db", "migrations")).filter((f) => f.endsWith(".sql")).sort().map((f) => join("db", "migrations", f));
+  if (schema) await sql.unsafe(`create schema if not exists ${schema}`);
+  for (const f of files) {
+    process.stdout.write(`→ ${f} … `);
+    await sql.unsafe(readFileSync(f, "utf8"));
+    console.log("ok");
+  }
+  await sql.end();
+}
+main().catch(async (e) => {
+  console.error(e);
+  await sql.end();
+  process.exit(1);
+});

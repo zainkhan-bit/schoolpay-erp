@@ -1,0 +1,98 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { audit, requireSchoolUser } from "@/lib/auth";
+import { sql } from "@/lib/db";
+
+async function load(schoolId: number, ref: string) {
+  const [a] = await sql<{ id: number; status: string; student_name: string; gender: string; date_of_birth: Date | null; applying_class_id: number; applying_section: string; guardian_name: string; guardian_relationship: string; guardian_phone: string; guardian_email: string; guardian_cnic: string; address: string; needs_transport: boolean }[]>`
+    select * from applications where school_id = ${schoolId} and ref_no = ${ref}`;
+  return a;
+}
+
+export async function toggleCheck(ref: string, form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const checkId = Number(form.get("check_id"));
+  const a = await load(user.schoolId, ref);
+  if (!a || !["submitted", "under_review", "changes_requested"].includes(a.status)) return;
+  await sql`
+    update application_checks set done = not done,
+      result = case when done then 'Pending' when label = 'Duplicate check' then 'Clear' else 'Verified' end
+    where id = ${checkId} and application_id = ${a.id}`;
+  await sql`update applications set status = 'under_review', reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status = 'submitted'`;
+  await audit(user, "admission.check_toggled", "application", ref, { check_id: checkId });
+  revalidatePath(`/admin/admissions/${ref}`);
+}
+
+export async function approveApplication(ref: string) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const a = await load(user.schoolId, ref);
+  if (!a || !["submitted", "under_review"].includes(a.status)) redirect(`/admin/admissions/${ref}`);
+  const [pending] = await sql<{ n: number }[]>`select count(*)::int as n from application_checks where application_id = ${a.id} and not done`;
+  if (pending.n > 0) redirect(`/admin/admissions/${ref}?error=checks`);
+
+  const studentId = await sql.begin(async (tx) => {
+    const [section] = await tx<{ id: number }[]>`
+      select se.id from sections se where se.class_id = ${a.applying_class_id}
+      order by (se.name = ${a.applying_section}) desc, (select count(*) from students s where s.section_id = se.id), se.name limit 1`;
+    const [g] = await tx<{ id: number }[]>`select id from guardians where school_id = ${user.schoolId} and replace(phone, ' ', '') = ${a.guardian_phone.replace(/ /g, "")} limit 1`;
+    const guardianId =
+      g?.id ??
+      (await tx<{ id: number }[]>`
+        insert into guardians (school_id, name, relationship, phone, email, cnic, address)
+        values (${user.schoolId}, ${a.guardian_name}, ${a.guardian_relationship}, ${a.guardian_phone}, ${a.guardian_email}, ${a.guardian_cnic}, ${a.address}) returning id`)[0].id;
+    const [{ n }] = await tx<{ n: number }[]>`
+      select coalesce(max(nullif(regexp_replace(admission_no, '\\D', '', 'g'), '')::int), 1000) + 1 as n from students where school_id = ${user.schoolId}`;
+    const [st] = await tx<{ id: number }[]>`
+      insert into students (school_id, admission_no, roll_no, full_name, gender, date_of_birth, section_id, guardian_id, address)
+      values (${user.schoolId}, ${"ADM-" + n}, (select coalesce(max(roll_no), 0) + 1 from students where section_id = ${section?.id ?? null}),
+        ${a.student_name}, ${a.gender}, ${a.date_of_birth}, ${section?.id ?? null}, ${guardianId}, ${a.address}) returning id`;
+    await tx`update applications set status = 'approved', reviewed_by = ${user.id}, reviewed_at = now(), student_id = ${st.id} where id = ${a.id}`;
+    // first fee invoice: this month's tuition from the fee structure
+    const lines = await tx<{ name: string; amount: number }[]>`
+      select name, amount from fee_structures where school_id = ${user.schoolId} and class_id = ${a.applying_class_id} and frequency in ('monthly','once','yearly')`;
+    const total = lines.reduce((s, l) => s + Number(l.amount), 0);
+    if (total > 0) {
+      const [inv] = await tx<{ id: number }[]>`
+        insert into invoices (school_id, student_id, invoice_no, period, issued_on, due_on, amount, status)
+        values (${user.schoolId}, ${st.id}, 'INV-' || lpad(nextval(pg_get_serial_sequence('invoices','id'))::text, 6, '0'),
+          to_char(current_date, 'FMMonth YYYY'), current_date, current_date + 10, ${total}, 'unpaid') returning id`;
+      for (const l of lines) await tx`insert into invoice_lines (invoice_id, description, amount) values (${inv.id}, ${l.name}, ${l.amount})`;
+    }
+    return st.id;
+  });
+  await audit(user, "admission.approved", "application", ref, { student_id: studentId });
+  revalidatePath("/admin/admissions");
+  redirect(`/admin/admissions/${ref}?approved=1`);
+}
+
+export async function requestChanges(ref: string, form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const note = String(form.get("note") ?? "").trim().slice(0, 500);
+  if (!note) redirect(`/admin/admissions/${ref}?error=note`);
+  const a = await load(user.schoolId, ref);
+  if (!a) return;
+  await sql`update applications set status = 'changes_requested', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id}`;
+  await audit(user, "admission.changes_requested", "application", ref, { note });
+  revalidatePath("/admin/admissions");
+  redirect(`/admin/admissions/${ref}`);
+}
+
+export async function rejectApplication(ref: string, form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const note = String(form.get("note") ?? "").trim().slice(0, 500);
+  const a = await load(user.schoolId, ref);
+  if (!a) return;
+  await sql`update applications set status = 'rejected', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id}`;
+  await audit(user, "admission.rejected", "application", ref, { note }, "warning");
+  revalidatePath("/admin/admissions");
+  redirect(`/admin/admissions/${ref}`);
+}
+
+export async function reopenApplication(ref: string) {
+  const user = await requireSchoolUser(["school_admin"]);
+  await sql`update applications set status = 'under_review', decision_note = '' where school_id = ${user.schoolId} and ref_no = ${ref} and status in ('changes_requested','rejected')`;
+  await audit(user, "admission.reopened", "application", ref);
+  revalidatePath(`/admin/admissions/${ref}`);
+}

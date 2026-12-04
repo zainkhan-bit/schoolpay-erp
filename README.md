@@ -26,7 +26,80 @@ A multi-tenant school ERP platform where each school runs its own workspace for 
 - AI assistant, roles & permissions, localization
 
 ## Tech stack
-_TBD_
+- **Next.js 16** (App Router, server components and server actions) with **React 19** and **TypeScript**
+- **Tailwind CSS v4** design tokens taken from the Figma file
+- **PostgreSQL** (local or Supabase) through `postgres`; every school-owned row carries `school_id`, and Row Level Security is on for every table with no public policies
+- **zod** validation on every form, **bcrypt** passwords, hashed session and reset tokens, account lockout, optional two-step sign-in, idle timeout and a full audit log
+- **Claude** (`claude-opus-5-5`) for the optional AI assistant; it falls back to built-in drafts when no API key is set
+- **Vitest** unit tests and **Playwright** end-to-end tests
+
+## Getting started
+```bash
+npm install
+cp .env.example .env.local        # set DATABASE_URL (and optionally DB_SCHEMA, ANTHROPIC_API_KEY)
+npm run db:reset                  # create tables and load the demo school
+npm run dev                       # http://localhost:3000
+```
+
+### Demo accounts
+All demo accounts use the password `SchoolPay#2026`.
+
+| Role | Email |
+|---|---|
+| Super Admin (asks for a demo one-time code shown on screen) | super@schoolpay.pk |
+| School Admin | admin@cedar.edu.pk |
+| Accountant | accounts@cedar.edu.pk |
+| Teacher (class teacher of 6A) | teacher@cedar.edu.pk |
+| HR Officer | hr@cedar.edu.pk |
+| Librarian | library@cedar.edu.pk |
+| Transport Manager | transport@cedar.edu.pk |
+| Parent (two children) | parent@cedar.edu.pk |
+| Student | student@cedar.edu.pk |
+
+### Supabase
+The Supabase project keeps School Pay in its own `schoolpay` schema, so it does not touch other tables in `public`.
+Use the **Session pooler** connection string (port 5432) and set:
+```bash
+DATABASE_URL=postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+DB_SCHEMA=schoolpay
+npm run db:reset    # only if you want to reload the demo data
+```
+
+## Tests
+```bash
+npm run typecheck && npm run lint
+npm test                          # unit tests
+npm run test:e2e -- --trace off   # end-to-end, needs the demo data loaded
+```
+
+## Running in production
+```bash
+npm run build
+npm run start:cluster             # one server process per CPU core on $PORT (default 3000)
+npm run load-test -- http://localhost:3000 50 15   # 50 simultaneous users for 15 seconds
+```
+On Vercel the platform scales instances automatically; with Supabase use the transaction pooler URL (port 6543).
+
+Measured on a 4-core machine with the demo data: about 170 pages per second with 50 simultaneous users (typical page 230 ms), and 200 simultaneous users served with no errors. Single page renders take 8 to 30 ms on the server.
+
+## Project layout
+| Path | What lives there |
+|---|---|
+| `src/app/(site)` | Public website, contact and demo forms |
+| `src/app/(auth)` | Sign in, registration, password reset, verification |
+| `src/app/(app)/<role>` | One workspace per role (admin, accountant, teacher, hr, library, transport, parent, student, platform) |
+| `src/app/(app)/(common)` | Inbox, notifications, search, account, receipts, invoices, documents, report cards |
+| `src/lib/actions` | Server actions (all writes are validated, permission-checked and audited) |
+| `src/lib/queries` | Read queries shared by pages |
+| `db/migrations` | SQL schema, applied in order by `npm run db:migrate` |
+| `scripts/generate-seed.ts` | Builds the demo school (1,248 students, 80 staff, fees, exams, transport) |
+
+## Demo integrations
+No real money moves and no messages leave the system in the demo:
+- **Online payments** open a stand-in provider page where you approve, decline or cancel. A live integration would confirm payments with the provider's signed webhook.
+- **SMS / WhatsApp / email** are recorded as delivered notification jobs.
+- **Two-step codes and password reset links** are shown on screen instead of being sent.
+- **Bus GPS** is simulated from the trip's start time along the route's stops.
 
 ## Team
 - M. Zain Khan (66157)
