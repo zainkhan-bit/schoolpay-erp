@@ -27,7 +27,7 @@ export default async function TeacherHomework({ searchParams }: PageProps<"/teac
     select count(*) filter (where x.submitted_at > now() - interval '7 days')::int as n, min(x.submitted_at) filter (where x.status in ('submitted','late'))::text as oldest
     from homework_submissions x join homework h on h.id = x.homework_id where h.teacher_id = ${t.employeeId}`;
   const toMark = list.reduce((a, h) => a + h.to_mark, 0);
-  const oldestDays = week.oldest ? Math.max(0, Math.round((Date.now() - new Date(week.oldest).getTime()) / 864e5)) : 0;
+  const oldestDays = week.oldest ? Math.max(0, Math.round((Date.parse(todayISO()) - new Date(week.oldest).getTime()) / 864e5)) : 0;
   const dueToday = list.filter((h) => h.due_on === today);
   return (
     <>

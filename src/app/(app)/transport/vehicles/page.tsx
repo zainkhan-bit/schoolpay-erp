@@ -8,7 +8,7 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { logMaintenance, saveVehicle } from "@/lib/actions/transport";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ago, date, todayISO } from "@/lib/format";
+import { ago, date, todayISO, nowMs } from "@/lib/format";
 import { isOnline, listVehicles } from "@/lib/queries/transport";
 
 export const metadata: Metadata = { title: "Vehicles & drivers · School Pay" };
@@ -21,7 +21,7 @@ export default async function VehiclesPage({ searchParams }: PageProps<"/transpo
   const v = sp.new ? undefined : vehicles.find((x) => x.id === Number(sp.vehicle)) ?? vehicles[0];
   const today = todayISO();
   const history = v ? await sql<{ details: { note: string }; created_at: string }[]>`select details, created_at::text from audit_log where school_id = ${user.schoolId} and action = 'vehicle.maintenance' and entity_id = ${String(v.id)} order by created_at desc limit 6` : [];
-  const flag = (d: string | null) => (d ? (d < today ? "coral" : d < new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) ? "amber" : "mint") : "gray") as "coral" | "amber" | "mint" | "gray";
+  const flag = (d: string | null) => (d ? (d < today ? "coral" : d < new Date(nowMs() + 30 * 864e5).toISOString().slice(0, 10) ? "amber" : "mint") : "gray") as "coral" | "amber" | "mint" | "gray";
   return (
     <>
       <PageHeader title="Vehicles & drivers" subtitle={`${vehicles.length} vehicles · ${vehicles.filter((x) => x.status === "active").length} active`} actions={<ButtonLink href="/transport/vehicles?new=1" size="sm" variant="secondary">Add vehicle</ButtonLink>} />

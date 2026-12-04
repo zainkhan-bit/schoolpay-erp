@@ -82,3 +82,6 @@ export function hm(d: D) {
   const x = toDate(d);
   return x ? x.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TZ }) : "—";
 }
+
+/** Current time in ms. Server components render once per request, so this is stable for a render. */
+export const nowMs = () => Date.now();

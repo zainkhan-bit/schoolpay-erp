@@ -7,7 +7,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Notice } from "@/components/ui/form";
 import { requireSchoolUser } from "@/lib/auth";
-import { ago, time, todayISO } from "@/lib/format";
+import { ago, time, todayISO, nowMs } from "@/lib/format";
 import { isOnline, listRoutes, listVehicles, simulateGps, tripsOn } from "@/lib/queries/transport";
 
 export const metadata: Metadata = { title: "GPS live tracking · School Pay" };
@@ -36,7 +36,7 @@ export default async function Tracking({ searchParams }: PageProps<"/transport/t
       <BuilderLayout
         summary={[["Vehicle", v.reg_no], ["Route", route ? `${route.code} · ${route.name}` : "—"], ["Last update", v.last_ping_at ? time(v.last_ping_at) : "—"], ["Tracking status", online ? "Online" : "Offline"]]}
         steps={[{ label: "Location consent", done: true }, { label: "Route progress", done: trip?.status === "completed" }, { label: "Delayed vehicle alerts", done: delayed.length === 0 }, { label: "Last known position", done: Boolean(v.last_ping_at) }]}
-        actions={<><ButtonLink href="/transport" variant="secondary">Cancel</ButtonLink><ButtonLink href={`/transport/tracking?vehicle=${v.id}&t=${Date.now()}`}>Refresh tracking</ButtonLink></>}
+        actions={<><ButtonLink href="/transport" variant="secondary">Cancel</ButtonLink><ButtonLink href={`/transport/tracking?vehicle=${v.id}&t=${nowMs()}`}>Refresh tracking</ButtonLink></>}
       >
         <Card className="p-6">
           <CardHeader title={`Vehicle ${v.reg_no}`} subtitle={`${online ? "Online" : "Offline"} · updated ${v.last_ping_at ? time(v.last_ping_at) : "never"}${trip ? ` · ${trip.direction === "pickup" ? "School-bound" : "Home-bound"}` : ""}`} action={<Badge tone={online ? "mint" : "gray"}>{online ? `${v.last_speed ?? 0} km/h` : "Offline"}</Badge>} />

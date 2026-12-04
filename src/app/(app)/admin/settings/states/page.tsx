@@ -5,7 +5,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ago } from "@/lib/format";
+import { ago, nowMs } from "@/lib/format";
 import { SettingsTabs } from "../tabs";
 
 export const metadata: Metadata = { title: "System states · School Pay" };
@@ -14,14 +14,14 @@ export const metadata: Metadata = { title: "System states · School Pay" };
 export default async function StatesPage({ searchParams }: PageProps<"/admin/settings/states">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
-  const t0 = Date.now();
+  const t0 = nowMs();
   const [h] = await sql<{ devices_down: number; last_sync: string | null; jobs: number; failed_payments: number; pending_gateways: number }[]>`
     select (select count(*) from biometric_devices where school_id = ${user.schoolId} and status <> 'online')::int as devices_down,
       (select max(last_sync_at)::text from biometric_devices where school_id = ${user.schoolId}) as last_sync,
       (select count(*) from notification_jobs where school_id = ${user.schoolId} and status = 'scheduled')::int as jobs,
       (select count(*) from payments where school_id = ${user.schoolId} and status = 'failed' and received_at > now() - interval '7 days')::int as failed_payments,
       (select count(*) from payment_gateways where school_id = ${user.schoolId} and status = 'error')::int as pending_gateways`;
-  const dbMs = Date.now() - t0;
+  const dbMs = nowMs() - t0;
   const retried = Boolean(sp.retry);
   const states = [
     { name: "Database", state: "success", detail: `Responded in ${dbMs} ms`, fix: null },

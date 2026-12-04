@@ -7,7 +7,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ago, date, todayISO } from "@/lib/format";
+import { ago, date, todayISO, nowMs } from "@/lib/format";
 import { isOnline, listRoutes, listVehicles, simulateGps, tripsOn } from "@/lib/queries/transport";
 
 export const metadata: Metadata = { title: "Transport · School Pay" };
@@ -19,7 +19,7 @@ export default async function TransportHome() {
   const [routes, vehicles, trips] = await Promise.all([listRoutes(user.schoolId), listVehicles(user.schoolId), tripsOn(user.schoolId, today)]);
   const incidents = await sql<{ id: number; trip_id: number | null; description: string; severity: string; reported_at: string; reg_no: string | null }[]>`
     select i.id, i.trip_id, i.description, i.severity, i.reported_at::text, v.reg_no from trip_incidents i left join vehicles v on v.id = i.vehicle_id where i.school_id = ${user.schoolId} and i.status = 'open' order by i.reported_at desc limit 5`;
-  const soon = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  const soon = new Date(nowMs() + 30 * 864e5).toISOString().slice(0, 10);
   const compliance = vehicles.flatMap((v) => ([["Fitness", v.fitness_due], ["Insurance", v.insurance_due], ["Driver licence", v.license_expiry]] as const).filter(([, d]) => d && d <= soon).map(([k, d]) => ({ v: v.reg_no, k, d: d!, expired: d! < today })));
   const riders = routes.reduce((a, r) => a + r.students, 0), seats = routes.reduce((a, r) => a + r.capacity, 0);
   const online = vehicles.filter(isOnline).length;
