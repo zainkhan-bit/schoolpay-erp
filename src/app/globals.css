@@ -46,3 +46,11 @@ body {
   main { padding: 0 !important; }
   body { background: white; }
 }
+
+/* Grid items default to min-width:auto, so one wide table would stretch the whole column on phones.
+   Letting them shrink keeps wide content inside its own horizontal scroller. */
+@layer base {
+  .grid > * { min-width: 0; }
+  /* Keep visually-hidden radios inside table scrollers from widening the page. */
+  .overflow-x-auto { position: relative; }
+}

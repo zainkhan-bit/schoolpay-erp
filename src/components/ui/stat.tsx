@@ -16,7 +16,7 @@ export function StatCard({
 }) {
   const rule = { brand: "bg-brand", amber: "bg-amber", coral: "bg-coral", blue: "bg-blue" }[tone];
   return (
-    <div className="relative overflow-hidden rounded-16 border border-line bg-paper px-5 py-4 shadow-card">
+    <div className="relative overflow-hidden rounded-16 border border-line bg-paper px-4 py-4 shadow-card sm:px-5">
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${rule}`} />
       <div className="flex items-center justify-between gap-2">
         <p className="text-[12px] font-bold text-muted">{label}</p>
@@ -24,12 +24,12 @@ export function StatCard({
           <span className="rounded-full bg-mint px-2 py-[3px] text-[9px] font-bold text-brand">LIVE</span>
         )}
       </div>
-      <p className="mt-2 text-[26px] leading-tight font-bold text-ink">{value}</p>
+      <p className="mt-2 text-[19px] leading-tight font-bold break-words text-ink sm:text-[26px]">{value}</p>
       {note && <p className="mt-2 text-[11px] text-muted">{note}</p>}
     </div>
   );
 }
 
 export function StatGrid({ children }: { children: ReactNode }) {
-  return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
+  return <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{children}</div>;
 }

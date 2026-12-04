@@ -15,7 +15,7 @@ export function FamilyPage({ stats, title, subtitle = "Verified school records",
 }) {
   return (
     <>
-      <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">{stats.map((s) => <StatCard key={s.label} {...s} />)}</div>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{stats.map((s) => <StatCard key={s.label} {...s} />)}</div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-6">
           <Card className="p-6"><CardHeader title={title} subtitle={subtitle} /><div className="mt-4">{table}</div></Card>

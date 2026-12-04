@@ -1,25 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signIn, trackErrors } from "./helpers";
+import { EXTRA, signIn, trackErrors } from "./helpers";
 
-/** Every role: open each sidebar link plus the deeper workflow pages and check they render without server errors. */
-const EXTRA: Record<string, string[]> = {
-  "admin@cedar.edu.pk": [
-    "/admin/setup", "/admin/setup?step=campus", "/admin/setup?step=year", "/admin/setup?step=invite", "/admin/campuses", "/admin/users", "/admin/users/new", "/admin/users/invite",
-    "/admin/coordinators", "/admin/settings/branding", "/admin/settings/backup", "/admin/billing", "/admin/billing/expired", "/admin/announcements", "/admin/complaints",
-    "/admin/timetable/wizard", "/admin/timetable/wizard?step=2", "/admin/timetable/wizard?step=3", "/admin/timetable/wizard?step=4", "/admin/timetable/allocation",
-    "/admin/timetable/conflicts", "/admin/timetable/conflicts?show=unallocated", "/admin/exams/date-sheet", "/hr/attendance/qr", "/hr/attendance/geofence", "/hr/attendance/corrections",
-    "/support", "/support/new", "/complaints", "/my-attendance", "/account/language", "/account/campus", "/welcome",
-  ],
-  "accounts@cedar.edu.pk": ["/accountant/refunds", "/support", "/complaints", "/my-attendance"],
-  "teacher@cedar.edu.pk": ["/teacher/content", "/my-attendance", "/my-attendance/scan", "/complaints"],
-  "hr@cedar.edu.pk": ["/hr/attendance", "/hr/attendance/qr", "/hr/attendance/geofence", "/hr/attendance/corrections"],
-  "library@cedar.edu.pk": [],
-  "transport@cedar.edu.pk": ["/transport/vehicles/1/tracker"],
-  "parent@cedar.edu.pk": ["/complaints", "/support"],
-  "student@cedar.edu.pk": ["/student/resources", "/complaints", "/support"],
-  "coordinator@cedar.edu.pk": ["/coordinator", "/coordinator/students", "/coordinator/qr", "/coordinator/complaints"],
-  "super@schoolpay.pk": ["/support"],
-};
 
 async function visit(page: Page, path: string) {
   page.removeAllListeners("console");
