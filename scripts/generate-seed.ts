@@ -604,8 +604,9 @@ select ${S}, i.id, i.student_id, 'RCPT-' || lpad((row_number() over (order by i.
   'completed',
   case when x.method = 'online' then case when i.id % 2 = 0 then 'JazzCash' else 'Easypaisa' end end,
   5,
-  least(now(), greatest(date_trunc('month', current_date) - make_interval(months => i.m) + interval '1 day',
-    current_date - greatest(i.m * 30 - (1 + abs(hashtext('pd' || i.id)) % 12), 0))
+  least(now() - interval '5 minutes', case when i.m = 0 then current_date - (abs(hashtext('pd' || i.id)) % extract(day from current_date)::int)
+    else greatest(date_trunc('month', current_date) - make_interval(months => i.m) + interval '1 day',
+    current_date - greatest(i.m * 30 - (1 + abs(hashtext('pd' || i.id)) % 12), 0)) end
     + make_interval(hours => 8 + abs(hashtext('ph' || i.id)) % 7, mins => abs(hashtext('pm' || i.id)) % 60)),
   i.m > 0
 from _inv i
