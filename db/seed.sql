@@ -617,8 +617,8 @@ update students st set
 insert into attendance (school_id, student_id, on_date, status, source, marked_by, marked_at)
 select 1, s.id, d::date,
   case
-    when s.id = 341 and (abs(hashtext(s.id::text || d::text)) % 100) < 3 then 'absent'
-    when s.id <> 341 and (abs(hashtext(s.id::text || d::text)) % 1000) < 52 then 'absent'
+    when s.id = 526 and (abs(hashtext(s.id::text || d::text)) % 100) < 3 then 'absent'
+    when s.id <> 526 and (abs(hashtext(s.id::text || d::text)) % 1000) < 52 then 'absent'
     when (abs(hashtext(s.id::text || d::text)) % 1000) < 68 then 'late'
     when (abs(hashtext(s.id::text || d::text)) % 1000) < 75 then 'leave'
     else 'present' end,
@@ -737,14 +737,14 @@ insert into exams (id,school_id,name,term,starts_on,ends_on,status,published_at)
 
 insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, entered_by)
 select 1, s.id, ss.subject_id,
-  least(100, greatest(28, 55 + (abs(hashtext(s.id::text || ss.subject_id::text || 'e1')) % 46) + case when s.id = 341 then 12 else 0 end)),
+  least(100, greatest(28, 55 + (abs(hashtext(s.id::text || ss.subject_id::text || 'e1')) % 46) + case when s.id = 526 then 12 else 0 end)),
   100, 4
 from students s join section_subjects ss on ss.section_id = s.section_id
 where s.school_id = 1;
 insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, entered_by)
 select 2, s.id, ss.subject_id,
   case when (abs(hashtext(s.id::text || ss.subject_id::text || 'e2')) % 10) < 7 then
-    least(100, greatest(30, 52 + (abs(hashtext(s.id::text || ss.subject_id::text || 'e2m')) % 48) + case when s.id = 341 then 14 else 0 end)) end,
+    least(100, greatest(30, 52 + (abs(hashtext(s.id::text || ss.subject_id::text || 'e2m')) % 48) + case when s.id = 526 then 14 else 0 end)) end,
   100, 4
 from students s join section_subjects ss on ss.section_id = s.section_id
 where s.school_id = 1 and ss.subject_id <> 1;
@@ -780,7 +780,7 @@ select h.id, s.id, 'Submitted work for ' || h.title,
   h.created_at + interval '1 day'
 from homework h join students s on s.section_id = h.section_id
 where (abs(hashtext(s.id::text || h.id::text || 'sub')) % 100) < case when h.due_on < current_date then 92 else 55 end
-  and not (s.id = 341 and h.id in (1, 3, 4));
+  and not (s.id = 526 and h.id in (1, 3, 4));
 
 
 insert into fee_structures (school_id,class_id,name,amount,frequency) values
@@ -851,8 +851,8 @@ alter table _inv add column amount numeric, add column paid numeric, add column 
 update _inv set amount = tuition + lab + case when m = 1 then 1500 else 0 end;
 update _inv set
   paid = case
-    when student_id in (341, 246) and m = 0 then 0
-    when student_id = 341 then amount - discount
+    when student_id in (526, 246) and m = 0 then 0
+    when student_id = 526 then amount - discount
     when m = 2 then case when h < 0.97 then amount - discount else 0 end
     when m = 1 then case when h < 0.93 then amount - discount when h < 0.96 then round((amount - discount) / 2) else 0 end
     else case when h < 0.74 then amount - discount when h < 0.80 then round((amount - discount) / 2) else 0 end end;
@@ -1251,7 +1251,7 @@ insert into books (id,school_id,title,author,isbn,category,shelf,copies,availabl
 (30,1,'Physics Matters','Charles Chew','978-2-433-80642-1','Textbook','TEX-1',2,2);
 
 insert into book_loans (school_id,book_id,student_id,issued_on,due_on,returned_on,fine,issued_by) values
-(1,1,341,(current_date - 20),(current_date - 6),(current_date - 15),0,7),
+(1,1,526,(current_date - 20),(current_date - 6),(current_date - 15),0,7),
 (1,12,166,(current_date - 19),(current_date - 5),(current_date - 12),0,7),
 (1,20,452,(current_date - 17),(current_date - 3),null,0,7),
 (1,28,1176,(current_date - 26),(current_date - 12),(current_date - 15),0,7),
@@ -1407,38 +1407,38 @@ insert into transport_assignments (student_id,route_id,stop_id,starts_on) values
 (325,4,16,(current_date - 90)),
 (331,1,2,(current_date - 90)),
 (337,2,7,(current_date - 90)),
-(341,1,4,(current_date - 90)),
-(343,4,16,(current_date - 90)),
-(349,1,1,(current_date - 90)),
-(355,2,7,(current_date - 90)),
-(361,3,12,(current_date - 90)),
-(367,4,16,(current_date - 90)),
-(373,1,5,(current_date - 90)),
-(379,2,7,(current_date - 90)),
-(385,3,10,(current_date - 90)),
-(391,4,16,(current_date - 90)),
-(397,1,4,(current_date - 90)),
-(403,2,7,(current_date - 90)),
-(409,3,11,(current_date - 90)),
-(415,4,16,(current_date - 90)),
-(421,1,3,(current_date - 90)),
-(427,2,7,(current_date - 90)),
-(433,3,12,(current_date - 90)),
-(439,4,16,(current_date - 90)),
-(445,1,2,(current_date - 90)),
-(451,2,7,(current_date - 90)),
-(457,3,10,(current_date - 90)),
-(463,4,16,(current_date - 90)),
-(469,1,1,(current_date - 90)),
-(475,2,7,(current_date - 90)),
-(481,3,11,(current_date - 90)),
-(487,4,16,(current_date - 90)),
-(493,1,5,(current_date - 90)),
-(499,2,7,(current_date - 90)),
-(505,3,12,(current_date - 90)),
-(511,4,16,(current_date - 90)),
-(517,1,4,(current_date - 90)),
-(523,2,7,(current_date - 90)),
+(343,3,11,(current_date - 90)),
+(349,4,16,(current_date - 90)),
+(355,1,1,(current_date - 90)),
+(361,2,7,(current_date - 90)),
+(367,3,12,(current_date - 90)),
+(373,4,16,(current_date - 90)),
+(379,1,5,(current_date - 90)),
+(385,2,7,(current_date - 90)),
+(391,3,10,(current_date - 90)),
+(397,4,16,(current_date - 90)),
+(403,1,4,(current_date - 90)),
+(409,2,7,(current_date - 90)),
+(415,3,11,(current_date - 90)),
+(421,4,16,(current_date - 90)),
+(427,1,3,(current_date - 90)),
+(433,2,7,(current_date - 90)),
+(439,3,12,(current_date - 90)),
+(445,4,16,(current_date - 90)),
+(451,1,2,(current_date - 90)),
+(457,2,7,(current_date - 90)),
+(463,3,10,(current_date - 90)),
+(469,4,16,(current_date - 90)),
+(475,1,1,(current_date - 90)),
+(481,2,7,(current_date - 90)),
+(487,3,11,(current_date - 90)),
+(493,4,16,(current_date - 90)),
+(499,1,5,(current_date - 90)),
+(505,2,7,(current_date - 90)),
+(511,3,12,(current_date - 90)),
+(517,4,16,(current_date - 90)),
+(523,1,4,(current_date - 90)),
+(526,1,4,(current_date - 90)),
 (529,3,10,(current_date - 90)),
 (535,4,16,(current_date - 90)),
 (541,1,3,(current_date - 90)),
@@ -1581,15 +1581,15 @@ insert into trip_incidents (school_id,trip_id,vehicle_id,severity,description,st
 (1,1,1,'low','Student boarded at wrong stop (Kalma Chowk).','resolved',((current_date - 5 + time '07:20') at time zone 'Asia/Karachi'));
 
 insert into documents (school_id,kind,serial_no,verify_code,student_id,employee_id,title,data,status,issued_by,issued_at) values
-(1,'character_certificate','CED-2026-0101','CDR27FN0',341,null,'Character certificate · Ayesha Malik','{}'::jsonb,'issued',3,((current_date - 20 + time '11:00') at time zone 'Asia/Karachi')),
-(1,'id_card','CED-2026-0102','CDR2DJM1',341,null,'Student ID card 2026–27 · Ayesha Malik','{}'::jsonb,'issued',3,((current_date - 90 + time '11:00') at time zone 'Asia/Karachi')),
+(1,'character_certificate','CED-2026-0101','CDR27FN0',526,null,'Character certificate · Ayesha Malik','{}'::jsonb,'issued',3,((current_date - 20 + time '11:00') at time zone 'Asia/Karachi')),
+(1,'id_card','CED-2026-0102','CDR2DJM1',526,null,'Student ID card 2026–27 · Ayesha Malik','{}'::jsonb,'issued',3,((current_date - 90 + time '11:00') at time zone 'Asia/Karachi')),
 (1,'completion_certificate','CED-2026-0103','CDR2JNL2',400,null,'Completion certificate · Grade 5','{}'::jsonb,'issued',3,((current_date - 140 + time '11:00') at time zone 'Asia/Karachi')),
 (1,'leaving_certificate','CED-2026-0104','CDR2PRK3',815,null,'School leaving certificate','{}'::jsonb,'issued',3,((current_date - 12 + time '11:00') at time zone 'Asia/Karachi')),
 (1,'offer_letter','CED-2026-0105','CDR2VVJ4',null,30,'Offer letter · Teacher (Chemistry)','{}'::jsonb,'issued',3,((current_date - 33 + time '11:00') at time zone 'Asia/Karachi')),
 (1,'appointment_letter','CED-2026-0106','CDR31ZI5',null,30,'Appointment letter · Teacher (Chemistry)','{}'::jsonb,'issued',3,((current_date - 25 + time '11:00') at time zone 'Asia/Karachi')),
 (1,'character_certificate','CED-2026-0107','CDR383H6',102,null,'Character certificate','{}'::jsonb,'issued',3,((current_date - 6 + time '11:00') at time zone 'Asia/Karachi')),
 (1,'id_card','CED-2026-0108','CDR3E7G7',246,null,'Student ID card 2026–27 · Hamza Malik','{}'::jsonb,'issued',3,((current_date - 90 + time '11:00') at time zone 'Asia/Karachi')),
-(1,'report_card','CED-2026-0109','CDR3KBF8',341,null,'First term report card','{}'::jsonb,'issued',3,((current_date - 40 + time '11:00') at time zone 'Asia/Karachi'));
+(1,'report_card','CED-2026-0109','CDR3KBF8',526,null,'First term report card','{}'::jsonb,'issued',3,((current_date - 40 + time '11:00') at time zone 'Asia/Karachi'));
 
 insert into document_templates (school_id,kind,name,body,settings) values
 (1,'completion_certificate','Completion certificate','This is to certify that {{student_name}}, son/daughter of {{guardian_name}}, has successfully completed {{class_name}} at {{school_name}} during the academic year {{academic_year}}.','{"border":"classic","signatories":["Principal","Registrar"]}'::jsonb),

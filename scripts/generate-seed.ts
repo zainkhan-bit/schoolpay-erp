@@ -383,8 +383,8 @@ update students st set
   biometric_id = 'BIO-' || lpad(st.id::text, 5, '0')
   from sections se join classes c on c.id = se.class_id
   where se.id = st.section_id and st.school_id = ${S};`);
-const ayesha = students.find((s) => s.name === "Ayesha Malik")!;
-const hamza = students.find((s) => s.name === "Hamza Malik")!;
+const ayesha = students.find((s) => s.admission_no === "ADM-0241")!;
+const hamza = students.find((s) => s.guardian_id === 1 && s.admission_no !== "ADM-0241")!;
 
 // ── attendance: last 30 school days via SQL (deterministic hash) ─────
 out.push(`
