@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens from the Figma file
+ * "School Pay ERP · Admissions, fees and family portal".
+ * Names mirror the Figma variables (color/*, radius/*).
+ */
+@theme {
+  --color-canvas: #f4f7f6;
+  --color-paper: #ffffff;
+  --color-line: #dde7e4;
+  --color-muted: #62757c;
+  --color-ink: #172b33;
+  --color-brand: #0d5f59;
+  --color-mint: #ddf2ea;
+  --color-blue: #8cb8f2;
+
+  --radius-12: 12px;
+  --radius-16: 16px;
+
+  --shadow-card: 0px 3px 14px 0px rgba(10, 38, 36, 0.05);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
