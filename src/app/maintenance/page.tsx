@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import { StatePage } from "@/components/shell/state-page";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { connection } from "next/server";
 import { sql } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Maintenance · School Pay" };
 
 /** Shown when the platform is in maintenance (MAINTENANCE_MODE=1) or the database can't be reached. */
 export default async function Maintenance() {
-  const up = await sql`select 1`.then(() => true, () => false);
+  await connection(); // live status, never prerendered at build time
+  const up = await (async () => sql`select 1`)().then(() => true, () => false);
   const planned = process.env.MAINTENANCE_MODE === "1";
   return (
     <StatePage eyebrow="Service status" title="We are performing maintenance" body="Some services are temporarily unavailable. Please try again later.">

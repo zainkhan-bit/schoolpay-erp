@@ -20,17 +20,17 @@ export type DocRecord = {
   school: string; school_city: string; school_address: string; school_phone: string;
 };
 
-const select = sql`
+const select = () => sql`
   select d.id, d.school_id, d.kind, d.serial_no, d.verify_code, d.title, d.status, d.issued_at::text, d.data, d.student_id, d.employee_id, u.name as issued_by,
     sc.name as school, sc.city as school_city, sc.address as school_address, sc.phone as school_phone
   from documents d join schools sc on sc.id = d.school_id left join users u on u.id = d.issued_by`;
 
 export async function getDocumentBySerial(serial: string) {
-  const [d] = await sql<DocRecord[]>`${select} where d.serial_no = ${serial}`;
+  const [d] = await sql<DocRecord[]>`${select()} where d.serial_no = ${serial}`;
   return d;
 }
 export async function getDocumentByCode(code: string) {
-  const [d] = await sql<DocRecord[]>`${select} where upper(d.verify_code) = upper(${code})`;
+  const [d] = await sql<DocRecord[]>`${select()} where upper(d.verify_code) = upper(${code})`;
   return d;
 }
 
