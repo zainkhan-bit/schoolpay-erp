@@ -25,7 +25,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
   return (
     <>
       <div className="no-print">
-        <PageHeader title={def.title} subtitle={`${def.detail} · ${date(f.from)} – ${date(f.to)}`} actions={<><ButtonLink href={`/reports/${def.key}/export?${qs}`} size="sm">Export CSV</ButtonLink><PrintButton>Print / PDF</PrintButton></>} />
+        <PageHeader title={def.title} subtitle={`${def.detail} · ${date(f.from)} – ${date(f.to)}`} actions={<><ButtonLink href={`/reports/${def.key}/pdf?${qs}`} size="sm">Download PDF</ButtonLink><ButtonLink href={`/reports/${def.key}/export?${qs}`} variant="secondary" size="sm">Export CSV</ButtonLink><PrintButton>Print</PrintButton></>} />
         <Card className="mb-6 p-5">
           <form className="flex flex-wrap items-end gap-3">
             <FormField label="From" name="from"><Input id="from" name="from" type="date" defaultValue={f.from} /></FormField>

@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { BOUNDS, getTimetableConfig, periodTimes, WEIGHT } from "@/lib/queries/planning";
+import { autoAllocate, BOUNDS, examDays, periodTimes, placeLessons, type Difficulty } from "@/lib/planning-core";
+import { getTimetableConfig } from "@/lib/queries/planning";
 import { saveSetting } from "@/lib/settings";
 
 const admin = () => requireSchoolUser(["school_admin"]);
@@ -48,39 +49,7 @@ export async function generateSectionTimetable(form: FormData) {
   const busy = await sql<{ teacher_id: number | null; room: string; day: number; period: number }[]>`
     select ts.teacher_id, ts.room, ts.day_of_week as day, ts.period from timetable_slots ts join sections s2 on s2.id = ts.section_id join classes c on c.id = s2.class_id
     where c.school_id = ${user.schoolId} and ts.section_id <> ${sectionId}`;
-  const teacherBusy = new Set(busy.filter((b) => b.teacher_id).map((b) => `${b.teacher_id}:${b.day}:${b.period}`));
-  const roomBusy = new Set(busy.filter((b) => b.room).map((b) => `${b.room}:${b.day}:${b.period}`));
-  const teacherDay = new Map<string, number>();
-  for (const b of busy) if (b.teacher_id) teacherDay.set(`${b.teacher_id}:${b.day}`, (teacherDay.get(`${b.teacher_id}:${b.day}`) ?? 0) + 1);
-
-  const grid = new Map<string, { subject_id: number; teacher_id: number | null }>();
-  let unplaced = 0;
-  for (const l of lessons) {
-    for (let n = 0; n < l.periods; n++) {
-      // try days in order of how few periods of this subject they already hold; heavy subjects prefer early periods
-      const perDay = (day: number) => [...grid.entries()].filter(([k, v]) => k.startsWith(`${day}:`) && v.subject_id === l.subject_id).length;
-      const days = Array.from({ length: cfg.days }, (_, i) => i + 1).sort((a, b) => perDay(a) - perDay(b) || a - b);
-      const periods = Array.from({ length: cfg.periods }, (_, i) => i + 1);
-      if (l.difficulty === "light") periods.reverse();
-      let placed = false;
-      for (const day of days) {
-        if (perDay(day) >= 2) continue;
-        if (l.teacher_id && (teacherDay.get(`${l.teacher_id}:${day}`) ?? 0) >= cfg.maxPerDay) continue;
-        for (const p of periods) {
-          const key = `${day}:${p}`;
-          if (grid.has(key)) continue;
-          if (l.teacher_id && teacherBusy.has(`${l.teacher_id}:${day}:${p}`)) continue;
-          if (se.room && roomBusy.has(`${se.room}:${day}:${p}`)) continue;
-          grid.set(key, { subject_id: l.subject_id, teacher_id: l.teacher_id });
-          if (l.teacher_id) teacherDay.set(`${l.teacher_id}:${day}`, (teacherDay.get(`${l.teacher_id}:${day}`) ?? 0) + 1);
-          placed = true;
-          break;
-        }
-        if (placed) break;
-      }
-      if (!placed) unplaced++;
-    }
-  }
+  const { grid, unplaced } = placeLessons(lessons, busy, se.room, cfg);
   await sql.begin(async (tx) => {
     await tx`delete from timetable_slots where section_id = ${sectionId}`;
     for (let day = 1; day <= cfg.days; day++) {
@@ -104,24 +73,11 @@ export async function saveAllocation(sectionId: number, form: FormData) {
   const [se] = await sql`select 1 from sections se join classes c on c.id = se.class_id where se.id = ${sectionId} and c.school_id = ${user.schoolId}`;
   if (!se) redirect("/admin/timetable/allocation?error=section");
   const cfg = await getTimetableConfig(user.schoolId);
-  const rows = await sql<{ subject_id: number; difficulty: keyof typeof BOUNDS }[]>`select ss.subject_id, su.difficulty from section_subjects ss join subjects su on su.id = ss.subject_id where ss.section_id = ${sectionId}`;
+  const rows = await sql<{ subject_id: number; difficulty: Difficulty }[]>`select ss.subject_id, su.difficulty from section_subjects ss join subjects su on su.id = ss.subject_id where ss.section_id = ${sectionId}`;
   const mode = form.get("mode");
   let plan: Record<number, number>;
   if (mode === "auto") {
-    // start at each subject's minimum, then hand out the remaining weekly slots by difficulty weight
-    const slots = cfg.days * cfg.periods;
-    plan = Object.fromEntries(rows.map((r) => [r.subject_id, BOUNDS[r.difficulty][0]]));
-    let left = slots - Object.values(plan).reduce((a, b) => a + b, 0);
-    const order = [...rows].sort((a, b) => WEIGHT[b.difficulty] - WEIGHT[a.difficulty]);
-    while (left > 0) {
-      let gave = false;
-      for (const r of order) {
-        for (let w = 0; w < WEIGHT[r.difficulty] && left > 0; w++) {
-          if (plan[r.subject_id] < BOUNDS[r.difficulty][1]) { plan[r.subject_id]++; left--; gave = true; }
-        }
-      }
-      if (!gave) break;
-    }
+    plan = autoAllocate(rows.map((r) => ({ id: r.subject_id, difficulty: r.difficulty })), cfg.days * cfg.periods);
   } else {
     plan = {};
     for (const r of rows) {
@@ -159,14 +115,7 @@ export async function generateDateSheet(form: FormData) {
   if (exam.status === "published") redirect(`${back}&error=published`);
   const classIds = form.getAll("classes").map(Number).filter(Boolean);
   if (!classIds.length) redirect(`${back}&error=classes`);
-  // exam days: skip Sundays (and Saturdays unless allowed), then keep `gap` rest days between papers
-  const days: string[] = [];
-  for (let t = new Date(`${d.data.starts_on}T00:00:00Z`); t <= new Date(`${d.data.ends_on}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + 1)) {
-    const wd = t.getUTCDay();
-    if (wd === 0 || (wd === 6 && !d.data.saturday)) continue;
-    days.push(t.toISOString().slice(0, 10));
-  }
-  const usable = days.filter((_, i) => i % (d.data.gap + 1) === 0);
+  const usable = examDays(d.data.starts_on, d.data.ends_on, Boolean(d.data.saturday), d.data.gap);
   const subjects = await sql<{ class_id: number; subject_id: number }[]>`
     select distinct se.class_id, ss.subject_id from section_subjects ss join sections se on se.id = ss.section_id join classes c on c.id = se.class_id
     where c.school_id = ${user.schoolId} and se.class_id in ${sql(classIds)} order by se.class_id, ss.subject_id`;

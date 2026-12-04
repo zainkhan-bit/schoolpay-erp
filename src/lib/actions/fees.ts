@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
+import { allocatePayment } from "../fees-core";
 
 export type PaymentState = { error?: string; fieldErrors?: Record<string, string[]> } | undefined;
 
@@ -34,32 +35,27 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
       select id, (amount - discount + fine - paid) as balance from invoices
       where student_id = ${d.student_id} and school_id = ${user.schoolId} and status in ('unpaid','partial','overdue')
       order by due_on, id for update`;
-    const due = open.reduce((s, i) => s + Number(i.balance), 0);
-    if (due <= 0) return { error: "This student has no outstanding balance." } as const;
-    if (d.amount > due + 0.001) return { error: `The amount is more than the balance of PKR ${due.toLocaleString()}.` } as const;
+    const plan = allocatePayment(open, d.amount);
+    if ("error" in plan) return plan;
 
     const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from payments`;
-    let remaining = d.amount;
     let first: string | null = null;
     let k = 0;
-    for (const inv of open) {
-      if (remaining <= 0) break;
-      const apply = Math.min(remaining, Number(inv.balance));
+    for (const { id: invoiceId, apply } of plan.lines) {
       const receiptNo = `RCPT-${String(n + k).padStart(6, "0")}`;
       k++;
       first ??= receiptNo;
       const [p] = await tx<{ id: number }[]>`
         insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, received_by)
-        values (${user.schoolId}, ${inv.id}, ${d.student_id}, ${receiptNo}, ${apply}, ${d.method}, ${d.reference}, 'completed', ${user.id})
+        values (${user.schoolId}, ${invoiceId}, ${d.student_id}, ${receiptNo}, ${apply}, ${d.method}, ${d.reference}, 'completed', ${user.id})
         returning id`;
       await tx`
         update invoices set paid = paid + ${apply},
           status = case when paid + ${apply} >= amount - discount + fine then 'paid' else 'partial' end
-        where id = ${inv.id}`;
+        where id = ${invoiceId}`;
       await tx`
         insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
         values (${user.schoolId}, current_date, ${"Fee receipt " + receiptNo}, 'in', ${apply}, ${d.method === "cash" ? "cash" : "bank"}, 'payment', ${p.id}, ${user.id})`;
-      remaining -= apply;
     }
     // notify the guardian if they have a portal account
     await tx`

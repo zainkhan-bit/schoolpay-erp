@@ -83,3 +83,17 @@ test("anyone can raise a support ticket and a complaint", async ({ page }) => {
   await page.locator("form:has([name=subject]) button[type=submit]").click();
   await expect(page).toHaveURL(/raised=1|saved=1|complaints/);
 });
+
+test("reports download as a real PDF", async ({ page }) => {
+  await signIn(page, "admin@cedar.edu.pk");
+  for (const key of ["attendance", "fees"]) {
+    await page.goto(`/reports/${key}`);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("a:has-text('Download PDF')")]);
+    expect(download.suggestedFilename()).toMatch(new RegExp(`^${key}-.*\\.pdf$`));
+    const buf = await (await import("node:fs/promises")).readFile((await download.path())!);
+    expect(buf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(buf.length).toBeGreaterThan(1500);
+  }
+  const r = await page.request.get("/reports/fees/pdf");
+  expect(r.headers()["content-type"]).toBe("application/pdf");
+});
