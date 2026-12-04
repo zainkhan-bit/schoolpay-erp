@@ -14,6 +14,8 @@ function create() {
     prepare: !url.includes("pooler.supabase.com:6543"), // transaction pooler can't use prepared statements
     ssl: /supabase\.(co|com)/.test(url) ? "require" : undefined,
     onnotice: () => {},
+    // Optional dedicated schema, e.g. DB_SCHEMA=schoolpay when sharing a Supabase project with other apps.
+    connection: process.env.DB_SCHEMA ? { search_path: `${process.env.DB_SCHEMA},public,extensions` } : {},
     transform: { undefined: null },
     types: {
       // return numerics and bigints as JS numbers (amounts here are well within range)

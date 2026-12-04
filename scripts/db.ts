@@ -12,7 +12,17 @@ if (!url) {
   console.error("DATABASE_URL is not set. Copy .env.example to .env.local and fill it in.");
   process.exit(1);
 }
-const sql = postgres(url, { max: 1, onnotice: () => {}, ssl: url.includes("supabase") ? "require" : undefined });
+const schema = process.env.DB_SCHEMA;
+if (schema && !/^[a-z_][a-z0-9_]*$/.test(schema)) {
+  console.error("DB_SCHEMA must be a plain lowercase identifier.");
+  process.exit(1);
+}
+const sql = postgres(url, {
+  max: 1,
+  onnotice: () => {},
+  ssl: url.includes("supabase") ? "require" : undefined,
+  connection: schema ? { search_path: `${schema},public,extensions` } : {},
+});
 
 async function main() {
   const cmd = process.argv[2];
@@ -20,6 +30,7 @@ async function main() {
     cmd === "seed"
       ? [join("db", "seed.sql")]
       : readdirSync(join("db", "migrations")).filter((f) => f.endsWith(".sql")).sort().map((f) => join("db", "migrations", f));
+  if (schema) await sql.unsafe(`create schema if not exists ${schema}`);
   for (const f of files) {
     process.stdout.write(`→ ${f} … `);
     await sql.unsafe(readFileSync(f, "utf8"));

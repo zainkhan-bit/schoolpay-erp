@@ -804,7 +804,7 @@ create table if not exists contact_requests (
 do $$
 declare t record;
 begin
-  for t in select tablename from pg_tables where schemaname = 'public' loop
-    execute format('alter table public.%I enable row level security', t.tablename);
+  for t in select tablename from pg_tables where schemaname = current_schema() loop
+    execute format('alter table %I.%I enable row level security', current_schema(), t.tablename);
   end loop;
 end $$;
