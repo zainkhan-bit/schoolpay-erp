@@ -41,7 +41,7 @@ export async function getStudentSummary(schoolId: number) {
 }
 
 export type StudentDetail = {
-  id: number; admission_no: string; full_name: string; roll_no: number | null; status: string; gender: string;
+  id: number; admission_no: string; full_name: string; roll_no: number | null; status: string; gender: string; archived_at: string | null; archive_reason: string;
   date_of_birth: Date | null; blood_group: string; address: string; joined_on: Date; biometric_id: string | null;
   section_id: number | null; class_id: number | null; class_label: string; class_teacher: string | null;
   guardian_id: number | null; guardian_name: string | null; guardian_relationship: string | null; guardian_phone: string | null;
@@ -53,7 +53,7 @@ export async function getStudent(schoolId: number, id: number) {
     select s.id, s.admission_no, s.full_name, s.roll_no, s.status, s.gender, s.date_of_birth, s.blood_group, s.address, s.joined_on, s.biometric_id,
       s.section_id, se.class_id, coalesce(c.name || se.name, '—') as class_label, ct.name as class_teacher,
       g.id as guardian_id, g.name as guardian_name, g.relationship as guardian_relationship, g.phone as guardian_phone,
-      g.email as guardian_email, g.cnic as guardian_cnic, g.occupation as guardian_occupation
+      g.email as guardian_email, g.cnic as guardian_cnic, g.occupation as guardian_occupation, s.archived_at::text, s.archive_reason
     from students s
     left join sections se on se.id = s.section_id
     left join classes c on c.id = se.class_id

@@ -14,6 +14,7 @@ import { date, dayMonth, pkr } from "@/lib/format";
 import {
   getSiblings, getStudent, getStudentActivity, getStudentAttendance, getStudentFees, getStudentSubjectAverages,
 } from "@/lib/queries/students";
+import { restoreStudent } from "./archive/actions";
 
 export async function generateMetadata({ params }: PageProps<"/admin/students/[id]">): Promise<Metadata> {
   return { title: `Student ${(await params).id} · School Pay` };
@@ -38,6 +39,9 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
     <>
       <PageHeader title="Student profile" subtitle={`${s.full_name} · ${s.admission_no} · ${s.class_label}`} />
       {sp.saved && <div className="mb-4"><Notice>Student record saved.</Notice></div>}
+      {sp.archived && <div className="mb-4"><Notice>Student record archived. You can restore it at any time.</Notice></div>}
+      {sp.restored && <div className="mb-4"><Notice>Student record restored.</Notice></div>}
+      {s.archived_at && <div className="mb-4"><Notice tone="amber">Archived {date(s.archived_at)}: {s.archive_reason} <form action={restoreStudent.bind(null, s.id)} className="inline"><button className="ml-2 font-bold underline">Restore</button></form></Notice></div>}
 
       <Card className="flex flex-wrap items-center gap-6 p-6">
         <Avatar name={s.full_name} size={96} tone="brand" />
@@ -57,6 +61,7 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
         <div className="flex flex-col gap-2">
           <ButtonLink href={`/admin/students/${s.id}/edit`} variant="secondary">Edit profile</ButtonLink>
           <ButtonLink href={`/admin/documents?student=${s.id}`} variant="ghost">Issue document</ButtonLink>
+          {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/archive`} variant="ghost" className="text-[#a23b22]">Archive record</ButtonLink>}
         </div>
       </Card>
 

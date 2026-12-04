@@ -34,8 +34,11 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const { email, password, next } = parsed.data;
 
   const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null }[]>`
-    select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash, u.mfa_enabled, s.status as school_status
-    from users u left join schools s on s.id = u.school_id where u.email = ${email}`;
+    select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash,
+      (u.mfa_enabled or coalesce(ss.value->'mfaRequiredRoles' ? u.role::text, false)) as mfa_enabled, s.status as school_status
+    from users u left join schools s on s.id = u.school_id
+    left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
+    where u.email = ${email}`;
 
   if (!user) {
     await audit(null, "auth.failed_login", "user", email, {}, "warning");
