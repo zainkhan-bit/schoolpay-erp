@@ -442,13 +442,22 @@ insert("biometric_devices", [
   { school_id: S, name: "Staff room", serial_no: "ZK-K40-1203", location: "Admin block", status: "online", enrolled_count: 80, last_sync_at: tsAgo(0, 8, 42) },
   { school_id: S, name: "Senior block west", serial_no: "ZK-F22-0950", location: "Senior block", status: "offline", enrolled_count: 318, last_sync_at: tsAgo(1, 15, 12) },
 ]);
-insert("attendance_exceptions", [
-  { school_id: S, device_id: 4, person_name: "Bilal Raza", person_kind: "student", on_date: daysAgo(0), issue: "Device offline · no punch received", status: "open" },
-  { school_id: S, device_id: 1, person_name: "Hira Qureshi", person_kind: "student", on_date: daysAgo(0), issue: "Fingerprint not recognised (3 attempts)", status: "open" },
-  { school_id: S, device_id: 3, person_name: "Usman Sheikh", person_kind: "staff", on_date: daysAgo(0), issue: "Check-in without check-out yesterday", status: "open" },
-  { school_id: S, device_id: 1, person_name: "Maham Abbasi", person_kind: "student", on_date: daysAgo(1), issue: "Duplicate punch within 2 minutes", status: "resolved", resolution: "Kept first punch" },
-  { school_id: S, device_id: 2, person_name: "Rayyan Butt", person_kind: "student", on_date: daysAgo(0), issue: "Unknown biometric ID BIO-99812", status: "open" },
-]);
+{
+  // exceptions point at real people so resolving them can write attendance
+  const pick = (i: number) => students[(i * 97) % students.length];
+  const ex = [
+    { device_id: 4, who: pick(3), on: daysAgo(0), issue: "Device offline · no punch received" },
+    { device_id: 1, who: pick(5), on: daysAgo(0), issue: "Fingerprint not recognised (3 attempts)" },
+    { device_id: 1, who: pick(8), on: daysAgo(1), issue: "Duplicate punch within 2 minutes", resolved: "Kept first punch" },
+    { device_id: 2, who: pick(11), on: daysAgo(0), issue: "Unknown biometric ID BIO-99812 · missing student mapping" },
+    { device_id: 2, who: pick(14), on: daysAgo(2), issue: "Unknown biometric ID BIO-99840 · missing student mapping" },
+    { device_id: 4, who: pick(17), on: daysAgo(1), issue: "Device offline · no punch received" },
+  ];
+  insert("attendance_exceptions", [
+    ...ex.map((e) => ({ school_id: S, device_id: e.device_id, person_name: e.who.name, person_kind: "student", student_id: e.who.id, on_date: e.on, issue: e.issue, status: e.resolved ? "resolved" : "open", resolution: e.resolved ?? "" })),
+    { school_id: S, device_id: 3, person_name: employees[20].name, person_kind: "staff", employee_id: employees[20].id, on_date: daysAgo(0), issue: "Check-in without check-out yesterday", status: "open" },
+  ]);
+}
 
 // ── admissions ────────────────────────────────────────────────────────
 const appDefs = [

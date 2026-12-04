@@ -653,12 +653,14 @@ insert into biometric_devices (school_id,name,serial_no,location,status,enrolled
 (1,'Staff room','ZK-K40-1203','Admin block','online',80,((current_date - 0 + time '08:42') at time zone 'Asia/Karachi')),
 (1,'Senior block west','ZK-F22-0950','Senior block','offline',318,((current_date - 1 + time '15:12') at time zone 'Asia/Karachi'));
 
-insert into attendance_exceptions (school_id,device_id,person_name,person_kind,on_date,issue,status,resolution) values
-(1,4,'Bilal Raza','student',(current_date - 0),'Device offline · no punch received','open',default),
-(1,1,'Hira Qureshi','student',(current_date - 0),'Fingerprint not recognised (3 attempts)','open',default),
-(1,3,'Usman Sheikh','staff',(current_date - 0),'Check-in without check-out yesterday','open',default),
-(1,1,'Maham Abbasi','student',(current_date - 1),'Duplicate punch within 2 minutes','resolved','Kept first punch'),
-(1,2,'Rayyan Butt','student',(current_date - 0),'Unknown biometric ID BIO-99812','open',default);
+insert into attendance_exceptions (school_id,device_id,person_name,person_kind,student_id,on_date,issue,status,resolution,employee_id) values
+(1,4,'Mariam Farooq','student',292,(current_date - 0),'Device offline · no punch received','open','',default),
+(1,1,'Aleena Shah','student',486,(current_date - 0),'Fingerprint not recognised (3 attempts)','open','',default),
+(1,1,'Ayaan Chaudhry','student',777,(current_date - 1),'Duplicate punch within 2 minutes','resolved','Kept first punch',default),
+(1,2,'Hira Siddiqui','student',1068,(current_date - 0),'Unknown biometric ID BIO-99812 · missing student mapping','open','',default),
+(1,2,'Ali Qureshi','student',111,(current_date - 2),'Unknown biometric ID BIO-99840 · missing student mapping','open','',default),
+(1,4,'Rida Raza','student',402,(current_date - 1),'Device offline · no punch received','open','',default),
+(1,3,'Bilal Raza','staff',default,(current_date - 0),'Check-in without check-out yesterday','open',default,21);
 
 insert into applications (id,school_id,ref_no,student_name,gender,date_of_birth,applying_class_id,applying_section,previous_school,guardian_name,guardian_relationship,guardian_phone,guardian_email,guardian_cnic,address,needs_transport,placement_score,interview_passed,notes,status,decision_note,reviewed_by,reviewed_at,source,submitted_at) values
 (1,1,'ADM-2026-084','Areeba Hassan','female',(current_date - 3764),5,'A','City Grammar School','Hassan Rauf','Father','+92 300 1234567','hassan@example.com','35202-1136621-9','House 176, Township, Lahore',true,82,true,'Placement score 82%. Interview passed. Guardian requested transport information.','under_review','',3,((current_date - 11 + time '09:18') at time zone 'Asia/Karachi'),'office',((current_date - 12 + time '10:30') at time zone 'Asia/Karachi'));
