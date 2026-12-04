@@ -24,7 +24,7 @@ export function Sidebar({ brandSubtitle, groups, home, footer }: Props) {
     href === home ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <aside className="shrink-0 bg-paper md:sticky md:top-0 md:h-screen md:w-[224px]">
+    <aside className="shrink-0 bg-paper md:sticky md:top-0 md:h-screen md:w-[224px] md:overflow-y-auto">
       <div className="flex items-center justify-between gap-3 px-6 pt-[26px] pb-4 md:pb-0">
         <Link href={home} className="flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-full bg-brand text-[14px] font-bold text-paper">
