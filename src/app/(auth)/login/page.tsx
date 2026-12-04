@@ -1,0 +1,40 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { AuthShell } from "@/components/shell/auth-shell";
+import { Notice } from "@/components/ui/form";
+import { getUser } from "@/lib/auth";
+import { roleConfig } from "@/lib/roles";
+import { LoginForm } from "./login-form";
+
+export const metadata: Metadata = { title: "Sign in · School Pay" };
+
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
+  const sp = await searchParams;
+  const user = await getUser();
+  if (user) redirect(roleConfig[user.role].home);
+  const error = sp.error as string | undefined;
+  const left = sp.left as string | undefined;
+
+  return (
+    <AuthShell title="Sign in" subtitle="Use the email and password your school gave you." active="/login">
+      <div className="mb-5 flex flex-col gap-3">
+        {error === "invalid" && (
+          <Notice tone="coral">
+            Check your sign-in details. We could not sign you in with that email and password.
+            {left && ` ${left} attempt${left === "1" ? "" : "s"} left before the account is locked.`}
+          </Notice>
+        )}
+        {error === "suspended" && <Notice tone="coral">This school&apos;s workspace is suspended. Contact School Pay support.</Notice>}
+        {sp.expired && <Notice tone="amber">Your session has expired. Sign in again to continue.</Notice>}
+        {sp.signedout && <Notice>You have signed out.</Notice>}
+        {sp.reset && <Notice>Your password has been changed. Sign in with the new password.</Notice>}
+      </div>
+      <LoginForm next={sp.next as string | undefined} showDemo={process.env.SHOW_DEMO_ACCOUNTS !== "false"} />
+      <div className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] font-bold">
+        <Link href="/forgot-password" className="text-brand hover:underline">Forgot password?</Link>
+        <Link href="/register" className="text-brand hover:underline">Register a new school</Link>
+      </div>
+    </AuthShell>
+  );
+}
