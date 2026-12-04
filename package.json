@@ -1,5 +1,6 @@
 {
   "name": "schoolpay-erp",
+  "author": "Muhammad Zain Khan",
   "version": "0.1.0",
   "private": true,
   "scripts": {

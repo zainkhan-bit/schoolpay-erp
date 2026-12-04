@@ -76,7 +76,10 @@ export function Sidebar({ brandSubtitle, groups, home, footer }: Props) {
             </nav>
           </div>
         ))}
-        <div className="mt-auto pt-8">{footer}</div>
+        <div className="mt-auto pt-8">
+          {footer}
+          <p className="mt-4 text-[10px] text-muted">Developed by Muhammad Zain Khan</p>
+        </div>
       </div>
     </aside>
   );

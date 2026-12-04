@@ -9,6 +9,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "School Pay ERP",
+  authors: [{ name: "Muhammad Zain Khan" }],
+  creator: "Muhammad Zain Khan",
   description:
     "Multi-tenant school ERP for admissions, fees, attendance, academics and family communication.",
 };
