@@ -279,24 +279,32 @@ for (const s of sectionRows) {
 }
 insert("section_subjects", sectionSubjects);
 
-// timetable: Mon–Sat, 7 periods
+// timetable: Mon–Sat, 7 periods (Sat 4). Greedy, clash-free: a teacher is never in two rooms at once.
 const periodTimes = [["08:00", "08:40"], ["08:40", "09:20"], ["09:20", "10:00"], ["10:20", "11:00"], ["11:00", "11:40"], ["11:40", "12:20"], ["12:30", "13:10"]];
-out.push(`
-insert into timetable_slots (section_id, day_of_week, period, starts_at, ends_at, subject_id, teacher_id, room)
-select se.id, d, p,
-  (array[${periodTimes.map((t) => q(t[0])).join(",")}])[p]::time,
-  (array[${periodTimes.map((t) => q(t[1])).join(",")}])[p]::time,
-  ss.subject_id, ss.teacher_id, se.room
-from sections se
-cross join generate_series(1, 6) d
-cross join generate_series(1, 7) p
-cross join lateral (
-  select x.subject_id, x.teacher_id from (
-    select subject_id, teacher_id, row_number() over (order by subject_id) - 1 as rn, count(*) over () as n
-    from section_subjects where section_id = se.id) x
-  where x.rn = (p + d * 2 + se.id) % x.n
-) ss
-where not (d = 6 and p > 4);`);
+const ttRows: unknown[][] = [];
+{
+  const left = new Map(sectionSubjects.map((x) => [`${x.section_id}:${x.subject_id}`, x.periods_per_week]));
+  const usedToday = new Set<string>();
+  for (let d = 1; d <= 6; d++) {
+    for (let p = 1; p <= (d === 6 ? 4 : 7); p++) {
+      const busy = new Set<number>();
+      // rotate section order so no section always picks last
+      const order = sectionRows.map((_, i) => sectionRows[(i + d * 5 + p * 3) % sectionRows.length]);
+      for (const se of order) {
+        const opts = sectionSubjects.filter((x) => x.section_id === se.id && !busy.has(x.teacher_id));
+        if (!opts.length) { ttRows.push([se.id, d, p, periodTimes[p - 1][0], periodTimes[p - 1][1], null, null, se.room]); continue; }
+        const score = (x: (typeof opts)[number]) =>
+          (left.get(`${se.id}:${x.subject_id}`) ?? 0) * 10 - (usedToday.has(`${d}:${se.id}:${x.subject_id}`) ? 25 : 0) + ((x.subject_id + p + d + se.id) % 7) / 10;
+        const pick = opts.reduce((a, b) => (score(b) > score(a) ? b : a));
+        busy.add(pick.teacher_id);
+        usedToday.add(`${d}:${se.id}:${pick.subject_id}`);
+        left.set(`${se.id}:${pick.subject_id}`, (left.get(`${se.id}:${pick.subject_id}`) ?? 0) - 1);
+        ttRows.push([se.id, d, p, periodTimes[p - 1][0], periodTimes[p - 1][1], pick.subject_id, pick.teacher_id, se.room]);
+      }
+    }
+  }
+}
+insertCols("timetable_slots", [["section_id", "int"], ["day_of_week", "int"], ["period", "int"], ["starts_at", "time"], ["ends_at", "time"], ["subject_id", "int"], ["teacher_id", "int"], ["room", "text"]], ttRows);
 
 insert("calendar_events", [
   { school_id: S, title: "Grade 8 mathematics assessment", owner: "Exam office", starts_at: tsAgo(0, 9, 30), kind: "exam" },
