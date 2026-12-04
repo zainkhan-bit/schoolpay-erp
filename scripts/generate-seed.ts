@@ -487,11 +487,18 @@ from students s join section_subjects ss on ss.section_id = s.section_id
 where s.school_id = ${S};
 insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, entered_by)
 select 2, s.id, ss.subject_id,
-  case when (abs(hashtext(s.id::text || ss.subject_id::text || 'e2')) % 10) < 7 then
-    least(100, greatest(30, 52 + (abs(hashtext(s.id::text || ss.subject_id::text || 'e2m')) % 48) + case when s.id = ${ayesha.id} then 14 else 0 end)) end,
-  100, 4
+  case
+    when ss.teacher_id = 1 then null  -- Farah's English sections: still to be entered in the gradebook
+    when abs(hashtext(ss.section_id::text || ss.subject_id::text || 'p')) % 25 = 0 and abs(hashtext(s.id::text || ss.subject_id::text)) % 12 < 2 then null  -- a few sheets with gaps
+    else least(100, greatest(30, 52 + (abs(hashtext(s.id::text || ss.subject_id::text || 'e2m')) % 48) + case when s.id = ${ayesha.id} then 14 else 0 end))
+  end,
+  100, case when ss.teacher_id = 1 then null else 4 end
 from students s join section_subjects ss on ss.section_id = s.section_id
-where s.school_id = ${S} and ss.subject_id <> 1;
+where s.school_id = ${S};
+-- three typing mistakes for the validation checker (marks above the maximum)
+update exam_marks set marks = 110 where id in (
+  select m.id from exam_marks m join students s on s.id = m.student_id join sections se on se.id = s.section_id
+  where m.exam_id = 2 and se.class_id = 7 and m.subject_id = 3 and m.marks is not null order by m.id limit 3);
 `);
 // Mid-term English for Farah's sections not yet entered (teacher gradebook work)
 
