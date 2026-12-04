@@ -6,7 +6,7 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
 import { registerSchool, type FormState } from "../actions";
 
-export function RegisterForm({ plans }: { plans: { id: number; name: string; price: number }[] }) {
+export function RegisterForm({ plans, defaultPlan }: { plans: { id: number; name: string; price: number }[]; defaultPlan?: number }) {
   const [state, action] = useActionState<FormState, FormData>(registerSchool, undefined);
   const e = state?.fieldErrors ?? {};
   return (
@@ -35,7 +35,7 @@ export function RegisterForm({ plans }: { plans: { id: number; name: string; pri
         <Input id="students_estimate" name="students_estimate" type="number" min={1} placeholder="750" required />
       </FormField>
       <FormField label="Plan" name="plan_id">
-        <Select id="plan_id" name="plan_id" defaultValue="2">
+        <Select id="plan_id" name="plan_id" defaultValue={defaultPlan}>
           {plans.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} · PKR {p.price.toLocaleString()}/month

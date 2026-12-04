@@ -8,7 +8,8 @@ import { RegisterForm } from "./register-form";
 export const metadata: Metadata = { title: "Register a school · School Pay" };
 
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {
-  const submitted = (await searchParams).submitted;
+  const sp = await searchParams;
+  const submitted = sp.submitted;
   const plans = await sql<{ id: number; name: string; price: number }[]>`
     select id, name, price_monthly as price from subscription_plans where is_active order by price_monthly`;
   return (
@@ -24,7 +25,7 @@ export default async function RegisterPage({ searchParams }: PageProps<"/registe
           <ButtonLink href="/" variant="secondary" className="w-fit">Back to the website</ButtonLink>
         </div>
       ) : (
-        <RegisterForm plans={plans} />
+        <RegisterForm plans={plans} defaultPlan={plans.find((p) => p.id === Number(sp.plan))?.id ?? plans[1]?.id ?? plans[0]?.id} />
       )}
     </AuthShell>
   );
