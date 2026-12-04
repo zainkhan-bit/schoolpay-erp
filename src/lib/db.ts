@@ -25,6 +25,24 @@ function create() {
   });
 }
 
-/** Shared connection pool (reused across hot reloads in dev). */
-export const sql: postgres.Sql = globalThis.__schoolpaySql ?? create();
-if (process.env.NODE_ENV !== "production") globalThis.__schoolpaySql = sql;
+let pool: postgres.Sql | undefined;
+function getPool(): postgres.Sql {
+  if (!pool) {
+    pool = globalThis.__schoolpaySql ?? create();
+    if (process.env.NODE_ENV !== "production") globalThis.__schoolpaySql = pool;
+  }
+  return pool;
+}
+
+/**
+ * Shared connection pool (reused across hot reloads in dev). It connects on first use, so
+ * `next build` can collect route configuration on hosts where DATABASE_URL is only set at runtime.
+ */
+export const sql = new Proxy(function () {} as unknown as postgres.Sql, {
+  apply: (_target, _this, args) => (getPool() as unknown as (...a: unknown[]) => unknown)(...args),
+  get: (_target, prop) => {
+    const real = getPool();
+    const value = Reflect.get(real, prop);
+    return typeof value === "function" ? value.bind(real) : value;
+  },
+});

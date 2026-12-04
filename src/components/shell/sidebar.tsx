@@ -48,7 +48,7 @@ export function Sidebar({ brandSubtitle, groups, home, footer }: Props) {
 
       <div
         id="primary-nav"
-        className={`${open ? "flex" : "hidden"} flex-col px-6 pb-6 md:flex md:h-[calc(100vh-92px)] md:overflow-y-auto`}
+        className={`${open ? "flex anim-fade-down" : "hidden"} flex-col px-6 pb-6 md:flex md:h-[calc(100vh-92px)] md:overflow-y-auto`}
       >
         {groups.map((g) => (
           <div key={g.heading}>
