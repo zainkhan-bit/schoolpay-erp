@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { audit, hashPassword, requireSchoolUser } from "@/lib/auth";
+import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
+import { randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
 
 const HR = ["school_admin", "hr_officer"] as const;
@@ -150,9 +151,12 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
     const [exists] = await sql`select 1 from users where email = ${v.email.toLowerCase()}`;
     if (exists) return { errors: { email: ["A login already uses this email."] }, message: "Employee saved, but the login could not be created." };
     const [u] = await sql<{ id: number }[]>`
-      insert into users (school_id, name, email, phone, password_hash, role, status) values (${user.schoolId}, ${v.name}, ${v.email.toLowerCase()}, ${v.phone}, ${await hashPassword("SchoolPay#2026")}, ${v.account_role}, 'invited') returning id`;
+      insert into users (school_id, name, email, phone, password_hash, role, status) values (${user.schoolId}, ${v.name}, ${v.email.toLowerCase()}, ${v.phone}, ${await hashPassword(randomBytes(18).toString("hex"))}, ${v.account_role}, 'invited') returning id`;
     await sql`update employees set user_id = ${u.id} where id = ${empId}`;
     await audit(user, "user.invited", "user", u.id, { role: v.account_role });
+    const token = await createToken(u.id, "reset", 60 * 24 * 7);
+    revalidatePath("/hr/employees");
+    redirect(`/hr/employees/${empId}?saved=1&invite=${token}`);
   }
   revalidatePath("/hr/employees");
   redirect(`/hr/employees/${empId}?saved=1`);

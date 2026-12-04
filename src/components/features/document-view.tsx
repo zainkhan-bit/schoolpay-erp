@@ -12,7 +12,7 @@ export async function DocumentView({ doc, verifyUrl }: { doc: DocRecord; verifyU
   const vars = await documentVars(doc);
   const tpl = await getTemplate(doc.school_id, doc.kind);
   const body = fillTemplate(doc.data?.body_override || tpl?.body || DEFAULT_BODY[doc.kind] || DEFAULT_BODY.other, vars);
-  const signatories = (tpl?.settings?.signatories as string[] | undefined) ?? ["Principal"];
+  const signatories = doc.data?.signatory ? [doc.data.signatory] : ((tpl?.settings?.signatories as string[] | undefined) ?? ["Principal"]);
   const revoked = doc.status === "revoked";
 
   if (doc.kind === "id_card") {
@@ -33,7 +33,7 @@ export async function DocumentView({ doc, verifyUrl }: { doc: DocRecord; verifyU
           </dl>
         </div>
         <div className="flex items-center justify-between border-t border-line px-5 py-3 text-[9px] text-muted">
-          <span>Serial {doc.serial_no}</span><span>Verify: {doc.verify_code}</span>
+          <span>Serial {doc.serial_no}{doc.data?.expiry ? ` · Valid to ${doc.data.expiry}` : ""}</span><span>Verify: {doc.verify_code}</span>
         </div>
         {revoked && <p className="bg-coral-soft py-1 text-center text-[11px] font-bold text-[#a23b22]">REVOKED</p>}
       </div>
@@ -43,6 +43,7 @@ export async function DocumentView({ doc, verifyUrl }: { doc: DocRecord; verifyU
   const letter = doc.kind === "offer_letter" || doc.kind === "appointment_letter";
   return (
     <article className={`relative mx-auto max-w-[760px] bg-paper p-10 text-ink shadow-card print:shadow-none ${letter ? "rounded-16 border border-line" : "rounded-16 border-[10px] border-double border-brand"}`}>
+      {revoked && doc.data?.revoke_reason && <p className="absolute bottom-3 left-10 text-[11px] font-bold text-[#a23b22]">Revoked: {doc.data.revoke_reason}</p>}
       {revoked && <p className="absolute top-6 right-6 rotate-6 rounded-8 border-2 border-[#a23b22] px-3 py-1 text-[14px] font-bold text-[#a23b22]">REVOKED</p>}
       <header className={letter ? "flex items-start justify-between border-b border-line pb-4" : "text-center"}>
         <div>
@@ -54,6 +55,13 @@ export async function DocumentView({ doc, verifyUrl }: { doc: DocRecord; verifyU
       {!letter && <h1 className="mt-8 text-center text-[28px] font-bold tracking-wide uppercase">{DOC_KINDS[doc.kind] ?? doc.title}</h1>}
       {letter && <h1 className="mt-6 text-[16px] font-bold">{DOC_KINDS[doc.kind]}</h1>}
       <div className={`mt-6 space-y-3 text-[14px] leading-7 whitespace-pre-line ${letter ? "" : "text-center"}`}>{body}</div>
+      {(doc.data?.enrollment_period || doc.data?.conduct || doc.data?.remarks) && (
+        <dl className="mx-auto mt-6 grid max-w-[520px] grid-cols-[140px_1fr] gap-y-1 text-[13px]">
+          {doc.data.enrollment_period && <><dt className="font-bold text-muted">Enrolment period</dt><dd>{doc.data.enrollment_period}</dd></>}
+          {doc.data.conduct && <><dt className="font-bold text-muted">Conduct</dt><dd>{doc.data.conduct}</dd></>}
+          {doc.data.remarks && <><dt className="font-bold text-muted">Remarks</dt><dd>{doc.data.remarks}</dd></>}
+        </dl>
+      )}
       <footer className="mt-14 flex flex-wrap items-end justify-between gap-6">
         <div className="text-[10px] text-muted">
           {!letter && <p>Serial {doc.serial_no} · Issued {longDate(doc.issued_at.slice(0, 10))}</p>}

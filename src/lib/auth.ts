@@ -143,7 +143,7 @@ export async function consumeToken(tokenId: number) {
 
 /** Write an audit-log entry for the current user. */
 export async function audit(
-  user: Pick<SessionUser, "id" | "schoolId"> | null,
+  user: { id: number | null; schoolId: number | null } | null,
   action: string,
   entity = "",
   entityId: string | number = "",

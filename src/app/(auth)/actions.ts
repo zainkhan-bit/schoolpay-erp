@@ -136,7 +136,7 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   const res = await checkToken("reset", parsed.data.token);
   if (!res.ok) redirect("/reset-password/expired");
   await consumeToken(res.tokenId);
-  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status = 'locked' then 'active' else status end, failed_logins = 0 where id = ${res.userId}`;
+  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end, failed_logins = 0 where id = ${res.userId}`;
   await sql`delete from sessions where user_id = ${res.userId}`;
   await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
   redirect("/login?reset=1");

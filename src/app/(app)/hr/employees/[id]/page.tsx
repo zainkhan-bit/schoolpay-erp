@@ -32,6 +32,7 @@ export default async function EmployeePage({ params, searchParams }: PageProps<"
     <>
       <PageHeader title="Employee profile" subtitle={`${e.name} · ${e.employee_no}`} actions={<><ButtonLink href={`/hr/employees/${e.id}/edit`} size="sm">Edit record</ButtonLink><ButtonLink href={`/hr/letters?employee=${e.id}`} variant="secondary" size="sm">Issue letter</ButtonLink></>} />
       {sp.saved && <div className="mb-4"><Notice>Employee record saved.</Notice></div>}
+      {typeof sp.invite === "string" && <div className="mb-4"><Notice tone="blue">Login created. Share this one-time link so they can set a password (valid 7 days): <span className="break-all underline">{`/reset-password?token=${sp.invite}`}</span></Notice></div>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-6">
           <Card className="p-6">
