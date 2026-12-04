@@ -29,7 +29,7 @@ export default async function SiteLayout({ children }: LayoutProps<"/">) {
           <div><p className="font-bold text-ink">Company</p><ul className="mt-2 space-y-1 text-muted"><li><Link href="/about">About</Link></li><li><Link href="/contact">Contact</Link></li><li><Link href="/help">Help centre</Link></li></ul></div>
           <div><p className="font-bold text-ink">Legal</p><ul className="mt-2 space-y-1 text-muted"><li><Link href="/privacy">Privacy</Link></li><li><Link href="/terms">Terms</Link></li><li><Link href="/check">Verify a document</Link></li></ul></div>
         </div>
-        <p className="border-t border-line py-4 text-center text-[11px] text-muted">© {new Date().getFullYear()} School Pay</p>
+        <p className="border-t border-line py-4 text-center text-[11px] text-muted">© {new Date().getFullYear()} School Pay · Developed by Muhammad Zain Khan</p>
       </footer>
     </div>
   );

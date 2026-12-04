@@ -3,6 +3,7 @@
 A multi-tenant school ERP platform where each school runs its own workspace for admissions, fees, attendance, academics and family communication, all managed under one Super Admin.
 
 > Semester project for Software Construction & Development (BSSE5-2), Riphah International University.
+> Developed by **Muhammad Zain Khan**.
 
 ## Roles
 | Role | Main modules |

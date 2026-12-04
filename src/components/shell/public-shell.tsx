@@ -39,7 +39,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
           <div><p className="font-bold text-paper">Company</p><ul className="mt-2 space-y-1"><li><Link href="/about">About</Link></li><li><Link href="/contact">Contact</Link></li><li><Link href="/help">Help centre</Link></li><li><Link href="/faq">FAQ</Link></li></ul></div>
           <div><p className="font-bold text-paper">Legal</p><ul className="mt-2 space-y-1"><li><Link href="/privacy">Privacy policy</Link></li><li><Link href="/terms">Terms of service</Link></li><li><Link href="/check">Verify a certificate</Link></li></ul></div>
         </div>
-        <p className="border-t border-white/10 py-4 text-center text-[11px]">© {new Date().getFullYear()} School Pay. All rights reserved.</p>
+        <p className="border-t border-white/10 py-4 text-center text-[11px]">© {new Date().getFullYear()} School Pay. All rights reserved. · Developed by Muhammad Zain Khan</p>
       </footer>
     </div>
   );
