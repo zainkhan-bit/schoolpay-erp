@@ -25,7 +25,7 @@ export async function PageHeader({
   const searchable = user && user.role !== "parent" && user.role !== "student";
 
   return (
-    <header className="mb-[25px] border-b border-line pb-[7px]">
+    <header data-app-header className="no-print mb-[25px] border-b border-line pb-[7px]">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 pt-[2px]">
           <p className="text-[11px] font-bold text-brand uppercase">{crumb}</p>
