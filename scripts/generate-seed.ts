@@ -718,17 +718,22 @@ routeDefs.forEach((r, i) => {
 });
 insert("route_stops", stopRows);
 insert("vehicles", [
-  { id: 1, school_id: S, reg_no: "LEA-21-4471", model: "Toyota Coaster 2021", capacity: 29, route_id: 1, driver_name: "Ghulam Rasool", driver_phone: "+92 300 4411223", driver_license: "LHR-DL-778812", gps_device_id: "GPS-TK-1001", status: "active", fitness_due: daysAhead(120), last_lat: 31.4952, last_lng: 74.3601, last_speed: 34, last_ping_at: raw("now() - interval '40 seconds'") },
-  { id: 2, school_id: S, reg_no: "LEB-19-8820", model: "Hino Poncho 2019", capacity: 35, route_id: 2, driver_name: "Muhammad Sharif", driver_phone: "+92 301 7788221", driver_license: "LHR-DL-662210", gps_device_id: "GPS-TK-1002", status: "active", fitness_due: daysAhead(45), last_lat: 31.4779, last_lng: 74.3001, last_speed: 0, last_ping_at: raw("now() - interval '2 minutes'") },
-  { id: 3, school_id: S, reg_no: "LEC-22-1093", model: "Toyota Hiace 2022", capacity: 15, route_id: 3, driver_name: "Abdul Ghaffar", driver_phone: "+92 302 6655443", driver_license: "LHR-DL-901233", gps_device_id: "GPS-TK-1003", status: "active", fitness_due: daysAhead(10), last_lat: 31.4500, last_lng: 74.2300, last_speed: 41, last_ping_at: raw("now() - interval '14 minutes'") },
-  { id: 4, school_id: S, reg_no: "LED-18-5560", model: "Isuzu Journey 2018", capacity: 30, route_id: 4, driver_name: "Rashid Mehmood", driver_phone: "+92 303 1122998", driver_license: "LHR-DL-441290", gps_device_id: "GPS-TK-1004", status: "maintenance", fitness_due: daysAgo(3), last_lat: 31.5204, last_lng: 74.3587, last_speed: 0, last_ping_at: raw("now() - interval '2 days'") },
+  { id: 1, school_id: S, reg_no: "LEA-21-4471", model: "Toyota Coaster 2021", capacity: 29, route_id: 1, driver_name: "Ghulam Rasool", driver_phone: "+92 300 4411223", driver_license: "LHR-DL-778812", gps_device_id: "GPS-TK-1001", status: "active", fitness_due: daysAhead(120), last_lat: 31.4952, last_lng: 74.3601, last_speed: 34, last_ping_at: raw("now() - interval '40 seconds'"), insurance_due: daysAhead(200), license_expiry: daysAhead(400), emergency_contact: "+92 42 3577 0001" },
+  { id: 2, school_id: S, reg_no: "LEB-19-8820", model: "Hino Poncho 2019", capacity: 35, route_id: 2, driver_name: "Muhammad Sharif", driver_phone: "+92 301 7788221", driver_license: "LHR-DL-662210", gps_device_id: "GPS-TK-1002", status: "active", fitness_due: daysAhead(45), last_lat: 31.4779, last_lng: 74.3001, last_speed: 0, last_ping_at: raw("now() - interval '2 minutes'"), insurance_due: daysAhead(90), license_expiry: daysAhead(60), emergency_contact: "+92 42 3577 0002" },
+  { id: 3, school_id: S, reg_no: "LEC-22-1093", model: "Toyota Hiace 2022", capacity: 15, route_id: 3, driver_name: "Abdul Ghaffar", driver_phone: "+92 302 6655443", driver_license: "LHR-DL-901233", gps_device_id: "GPS-TK-1003", status: "active", fitness_due: daysAhead(10), last_lat: 31.4500, last_lng: 74.2300, last_speed: 41, last_ping_at: raw("now() - interval '14 minutes'"), insurance_due: daysAhead(25), license_expiry: daysAhead(500), emergency_contact: "+92 42 3577 0003" },
+  { id: 4, school_id: S, reg_no: "LED-18-5560", model: "Isuzu Journey 2018", capacity: 30, route_id: 4, driver_name: "Rashid Mehmood", driver_phone: "+92 303 1122998", driver_license: "LHR-DL-441290", gps_device_id: "GPS-TK-1004", status: "maintenance", fitness_due: daysAgo(3), last_lat: 31.5204, last_lng: 74.3587, last_speed: 0, last_ping_at: raw("now() - interval '2 days'"), insurance_due: daysAhead(300), license_expiry: daysAhead(18), emergency_contact: "+92 42 3577 0004" },
 ]);
 const ta: Record<string, unknown>[] = [];
-const transportStudents = students.filter((s, i) => i % 6 === 0 || s.id === ayesha.id || s.id === hamza.id);
+const transportStudents = students.filter((s, i) => i % 13 === 0 || s.id === ayesha.id || s.id === hamza.id);
 const seen = new Set<number>();
+const seatsLeft = [25, 31, 13, 26]; // ~85% of each vehicle's capacity
+let rr = 0;
 transportStudents.forEach((s, i) => {
-  if (seen.has(s.id)) return; seen.add(s.id);
-  const r = s.id === ayesha.id || s.id === hamza.id ? 0 : i % 4;
+  if (seen.has(s.id)) return;
+  let r = s.id === ayesha.id || s.id === hamza.id ? 0 : -1;
+  for (let k = 0; r < 0 && k < 4; k++) { const c = (rr + k) % 4; if (seatsLeft[c] > 0) r = c; }
+  if (r < 0) return;
+  rr = (r + 1) % 4; seatsLeft[r]--; seen.add(s.id);
   const stops = stopIdsByRoute[r];
   ta.push({ student_id: s.id, route_id: r + 1, stop_id: s.id === ayesha.id || s.id === hamza.id ? stops[3] : stops[i % stops.length], starts_on: daysAgo(90) });
 });
