@@ -1,0 +1,22 @@
+import "server-only";
+import { sql } from "./db";
+
+export type AiPolicy = { enabled: boolean; allowStudentData: boolean; allowFinanceData: boolean; allowedRoles: string[]; retentionDays: number; approvalRequired: boolean; dataAccess?: string };
+export type Localization = { languages: string[]; default: string; alternate: string; direction: "auto" | "ltr" | "rtl"; timezone: string; currency: string; dateFormat: string; numberFormat: string; rtlForUrdu: boolean };
+export type Security = { mfaRequiredRoles: string[]; sessionTimeoutMinutes: number; passwordMinLength: number; ipAllowlist: string[]; retentionYears: number; schoolName?: string };
+
+export const DEFAULTS = {
+  ai: { enabled: true, allowStudentData: false, allowFinanceData: true, allowedRoles: ["school_admin"], retentionDays: 30, approvalRequired: true } as AiPolicy,
+  localization: { languages: ["en", "ur"], default: "en", alternate: "ur", direction: "auto", timezone: "Asia/Karachi", currency: "PKR", dateFormat: "DD MMM YYYY", numberFormat: "1,234,567.89", rtlForUrdu: true } as Localization,
+  security: { mfaRequiredRoles: ["school_admin"], sessionTimeoutMinutes: 30, passwordMinLength: 10, ipAllowlist: [], retentionYears: 7 } as Security,
+};
+
+export async function getSetting<K extends keyof typeof DEFAULTS>(schoolId: number, key: K): Promise<(typeof DEFAULTS)[K]> {
+  const [row] = await sql<{ value: Record<string, unknown> }[]>`select value from school_settings where school_id = ${schoolId} and key = ${key}`;
+  return { ...DEFAULTS[key], ...(row?.value ?? {}) } as (typeof DEFAULTS)[K];
+}
+
+export async function saveSetting(schoolId: number, key: string, value: object) {
+  await sql`insert into school_settings (school_id, key, value) values (${schoolId}, ${key}, ${sql.json(value as never)})
+    on conflict (school_id, key) do update set value = excluded.value, updated_at = now()`;
+}

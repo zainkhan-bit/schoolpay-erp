@@ -15,6 +15,7 @@
     "db:reset": "npm run db:migrate && npm run db:seed"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "bcryptjs": "^3.0.3",
     "next": "16.5.0",
     "postgres": "^4.2.0",
