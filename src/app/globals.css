@@ -55,3 +55,18 @@ body {
   /* Keep visually-hidden radios inside table scrollers from widening the page. */
   .overflow-x-auto { position: relative; }
 }
+
+/* Light motion: short, ease-out, only on things that appear or respond to a press. */
+:root { --ease-out-soft: cubic-bezier(0.23, 1, 0.32, 1); }
+@keyframes sp-pop { from { opacity: 0; transform: scale(0.97); } }
+@keyframes sp-fade-down { from { opacity: 0; transform: translateY(-4px); } }
+@layer utilities {
+  .anim-pop { animation: sp-pop 150ms var(--ease-out-soft); }
+  .anim-fade-down { animation: sp-fade-down 200ms var(--ease-out-soft); }
+  .press { transition: transform 150ms var(--ease-out-soft), background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+  .press:not(:disabled):active { transform: scale(0.97); }
+  details[open] > :not(summary) { animation: sp-fade-down 200ms var(--ease-out-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

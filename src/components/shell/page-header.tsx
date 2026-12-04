@@ -59,7 +59,7 @@ export async function PageHeader({
                 </span>
                 <span aria-hidden className="ml-1 text-[10px] text-muted">▾</span>
               </summary>
-              <div className="absolute right-0 z-40 mt-2 w-[240px] rounded-16 border border-line bg-paper p-3 shadow-card">
+              <div className="anim-pop origin-top-right absolute right-0 z-40 mt-2 w-[240px] rounded-16 border border-line bg-paper p-3 shadow-card">
                 <p className="px-2 text-[12px] font-bold text-ink">Your account</p>
                 <p className="px-2 text-[11px] text-muted">Manage your account and preferences.</p>
                 <ul className="mt-2 text-[12px] font-bold">

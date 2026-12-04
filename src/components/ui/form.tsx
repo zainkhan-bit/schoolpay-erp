@@ -57,7 +57,7 @@ export function FormField({
 export function Notice({ tone = "mint", children }: { tone?: "mint" | "amber" | "coral" | "blue"; children: ReactNode }) {
   const t = { mint: "bg-mint text-brand", amber: "bg-amber-soft text-[#8a5a12]", coral: "bg-coral-soft text-[#a23b22]", blue: "bg-blue-soft text-[#1d4f91]" }[tone];
   return (
-    <div role={tone === "coral" ? "alert" : "status"} className={`rounded-12 px-4 py-3 text-[12px] font-bold ${t}`}>
+    <div role={tone === "coral" ? "alert" : "status"} className={`anim-fade-down rounded-12 px-4 py-3 text-[12px] font-bold ${t}`}>
       {children}
     </div>
   );
