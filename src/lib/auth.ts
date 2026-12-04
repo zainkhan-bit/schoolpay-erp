@@ -19,6 +19,9 @@ export type SessionUser = {
   schoolId: number | null;
   schoolName: string | null;
   sessionId: string;
+  /** Interface language and the school's subscription status, read with the session to save round trips. */
+  locale: string;
+  subscription: string | null;
 };
 
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -61,9 +64,11 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   if (!token) return null;
   const id = hashToken(token);
   const [row] = await sql<
-    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null }[]
+    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; stale: boolean }[]
   >`
-    select u.id, u.name, u.email, u.role, u.school_id, s.name as school_name
+    select u.id, u.name, u.email, u.role, u.school_id, s.name as school_name, u.locale,
+      (select sub.status from subscriptions sub where sub.school_id = u.school_id limit 1) as subscription,
+      se.last_seen_at < now() - interval '1 minute' as stale
     from sessions se
     join users u on u.id = se.user_id
     left join schools s on s.id = u.school_id
@@ -71,8 +76,8 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     where se.id = ${id} and se.expires_at > now() and u.status = 'active' and (u.access_expires_on is null or u.access_expires_on >= current_date) and coalesce(s.status, 'active') <> 'suspended'
       and (ss.value->>'sessionTimeoutMinutes' is null or se.last_seen_at > now() - make_interval(mins => (ss.value->>'sessionTimeoutMinutes')::int))`;
   if (!row) return null;
-  // touch at most once a minute
-  await sql`update sessions set last_seen_at = now() where id = ${id} and last_seen_at < now() - interval '1 minute'`;
+  // touch at most once a minute, and only spend the round trip when it is due
+  if (row.stale) await sql`update sessions set last_seen_at = now() where id = ${id}`;
   return {
     id: row.id,
     name: row.name,
@@ -81,6 +86,8 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     schoolId: row.school_id,
     schoolName: row.school_name,
     sessionId: id,
+    locale: row.locale,
+    subscription: row.subscription,
   };
 });
 

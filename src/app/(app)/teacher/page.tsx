@@ -20,21 +20,22 @@ export default async function TeacherHome() {
   const dow = new Date(today + "T12:00:00").getDay();
   const [sections, week, homework] = await Promise.all([mySections(user.schoolId, t.employeeId), getTeacherWeek(user.schoolId, t.employeeId), myHomework(t.employeeId)]);
   const todays = week.filter((s) => s.day === dow).sort((a, b) => a.period - b.period);
-  const registers = await sql<{ id: number; marked: number; students: number }[]>`
+  const q0 = sql<{ id: number; marked: number; students: number }[]>`
     select se.id, (select count(*) from attendance a join students s on s.id = a.student_id where s.section_id = se.id and a.on_date = ${today})::int as marked,
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students
     from sections se where se.class_teacher_id = ${t.employeeId}`;
-  const pendingRegisters = registers.filter((r) => r.marked < r.students);
-  const [exam] = await sql<{ id: number; name: string; missing: number }[]>`
+  const q1 = sql<{ id: number; name: string; missing: number }[]>`
     select e.id, e.name, (select count(*) from section_subjects ss join students s on s.section_id = ss.section_id and s.status = 'active'
       left join exam_marks m on m.exam_id = e.id and m.student_id = s.id and m.subject_id = ss.subject_id
       where ss.teacher_id = ${t.employeeId} and m.marks is null)::int as missing
     from exams e where e.school_id = ${user.schoolId} and e.status in ('in_progress','marking') order by e.starts_on desc limit 1`;
-  const toMark = homework.reduce((a, h) => a + h.to_mark, 0);
-  const cover = await sql<{ section: string; period: number; subject: string | null }[]>`
+  const q2 = sql<{ section: string; period: number; subject: string | null }[]>`
     select c.name || se.name as section, ts.period, su.name as subject from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id
     join sections se on se.id = ts.section_id join classes c on c.id = se.class_id left join subjects su on su.id = ts.subject_id
     where ca.cover_teacher_id = ${t.employeeId} and ca.on_date = ${today}`;
+  const [registers, [exam], cover] = await Promise.all([q0, q1, q2]);
+  const pendingRegisters = registers.filter((r) => r.marked < r.students);
+  const toMark = homework.reduce((a, h) => a + h.to_mark, 0);
   return (
     <>
       <PageHeader title={`${greeting()}, ${t.name.split(" ")[0]}`} subtitle={`${DAY_NAMES[dow] ?? "Sunday"} · ${todays.length} lesson${todays.length === 1 ? "" : "s"} today · ${sections.length} classes`} />

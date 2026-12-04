@@ -20,26 +20,27 @@ export default async function CashBook({ searchParams }: PageProps<"/accountant/
   const sp = await searchParams;
   const today = todayISO();
   const day = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) && sp.date <= today ? sp.date : today;
-  const [t] = await sql<{ cash: number; cash_n: number; bank: number; bank_n: number; online: number; online_n: number; reversed: number; reversed_n: number; first: string | null; last: string | null }[]>`
+  const q0 = sql<{ cash: number; cash_n: number; bank: number; bank_n: number; online: number; online_n: number; reversed: number; reversed_n: number; first: string | null; last: string | null }[]>`
     select coalesce(sum(amount) filter (where method = 'cash' and status = 'completed'),0)::float as cash, count(*) filter (where method = 'cash' and status = 'completed')::int as cash_n,
       coalesce(sum(amount) filter (where method in ('bank','card','cheque') and status = 'completed'),0)::float as bank, count(*) filter (where method in ('bank','card','cheque') and status = 'completed')::int as bank_n,
       coalesce(sum(amount) filter (where method = 'online' and status = 'completed'),0)::float as online, count(*) filter (where method = 'online' and status = 'completed')::int as online_n,
       coalesce(sum(amount) filter (where status = 'reversed'),0)::float as reversed, count(*) filter (where status = 'reversed')::int as reversed_n,
       min(receipt_no) as first, max(receipt_no) as last
-    from payments where school_id = ${user.schoolId} and (received_at at time zone 'Asia/Karachi')::date = ${day}`;
-  const cashiers = await sql<{ id: number; name: string; expected: number; n: number; counted: number | null; note: string | null }[]>`
+    from payments where school_id = ${user.schoolId} and received_at >= (${day}::date::timestamp at time zone 'Asia/Karachi') and received_at < ((${day}::date + 1)::timestamp at time zone 'Asia/Karachi')`;
+  const q1 = sql<{ id: number; name: string; expected: number; n: number; counted: number | null; note: string | null }[]>`
     select u.id, u.name, coalesce(sum(p.amount),0)::float as expected, count(p.id)::int as n, h.counted::float, h.note
     from payments p join users u on u.id = p.received_by
     left join cash_handovers h on h.cashier_id = u.id and h.on_date = ${day} and h.school_id = ${user.schoolId}
-    where p.school_id = ${user.schoolId} and p.method = 'cash' and p.status = 'completed' and (p.received_at at time zone 'Asia/Karachi')::date = ${day}
+    where p.school_id = ${user.schoolId} and p.method = 'cash' and p.status = 'completed' and p.received_at >= (${day}::date::timestamp at time zone 'Asia/Karachi') and p.received_at < ((${day}::date + 1)::timestamp at time zone 'Asia/Karachi')
     group by u.id, u.name, h.counted, h.note order by u.name`;
+  const q2 = sql<{ id: number; description: string; direction: string; amount: number; account: string; ref_type: string; created_at: string }[]>`
+    select id, description, direction, amount::float, account, ref_type, created_at::text from cash_book where school_id = ${user.schoolId} and entry_date = ${day} and ref_type <> 'payment' order by id desc`;
+  const q3 = sql<{ id: number; receipt_no: string; full_name: string; amount: number; method: string; status: string; received_at: string }[]>`
+    select p.id, p.receipt_no, s.full_name, p.amount::float, p.method, p.status, p.received_at::text from payments p join students s on s.id = p.student_id
+    where p.school_id = ${user.schoolId} and p.received_at >= (${day}::date::timestamp at time zone 'Asia/Karachi') and p.received_at < ((${day}::date + 1)::timestamp at time zone 'Asia/Karachi') order by p.received_at desc limit 40`;
+  const [[t], cashiers, entries, receipts] = await Promise.all([q0, q1, q2, q3]);
   const diff = cashiers.reduce((a, c) => a + (c.counted === null ? 0 : c.counted - c.expected), 0);
   const open = cashiers.filter((c) => c.counted === null);
-  const entries = await sql<{ id: number; description: string; direction: string; amount: number; account: string; ref_type: string; created_at: string }[]>`
-    select id, description, direction, amount::float, account, ref_type, created_at::text from cash_book where school_id = ${user.schoolId} and entry_date = ${day} and ref_type <> 'payment' order by id desc`;
-  const receipts = await sql<{ id: number; receipt_no: string; full_name: string; amount: number; method: string; status: string; received_at: string }[]>`
-    select p.id, p.receipt_no, s.full_name, p.amount::float, p.method, p.status, p.received_at::text from payments p join students s on s.id = p.student_id
-    where p.school_id = ${user.schoolId} and (p.received_at at time zone 'Asia/Karachi')::date = ${day} order by p.received_at desc limit 40`;
   const reversing = Number(sp.reverse);
   const prev = new Date(new Date(day + "T12:00:00").getTime() - 864e5).toISOString().slice(0, 10);
   const next = new Date(new Date(day + "T12:00:00").getTime() + 864e5).toISOString().slice(0, 10);

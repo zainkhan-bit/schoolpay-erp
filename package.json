@@ -12,7 +12,9 @@
     "test:e2e": "playwright test",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/db.ts migrate",
     "db:seed": "tsx scripts/generate-seed.ts && tsx --env-file-if-exists=.env.local scripts/db.ts seed",
-    "db:reset": "npm run db:migrate && npm run db:seed"
+    "db:reset": "npm run db:migrate && npm run db:seed",
+    "start:cluster": "node --env-file-if-exists=.env.local scripts/start-cluster.mjs",
+    "load-test": "node scripts/load-test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -34,6 +36,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "autocannon": "^9.0.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",

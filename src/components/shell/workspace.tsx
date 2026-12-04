@@ -2,7 +2,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { getUser, requireUser } from "@/lib/auth";
 import { getSchoolContext, getUnreadCounts } from "@/lib/queries/context";
-import { sql } from "@/lib/db";
 import { translateNav } from "@/lib/i18n";
 import { roleConfig, type Role } from "@/lib/roles";
 import { redirect } from "next/navigation";
@@ -15,14 +14,9 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
   const user = (await getUser())!;
   if (process.env.MAINTENANCE_MODE === "1" && user.role !== "super_admin") redirect("/maintenance");
   const cfg = roleConfig[user.role];
-  const [ctx, unread, [pref], [sub]] = await Promise.all([
-    getSchoolContext(user.schoolId),
-    getUnreadCounts(user.id),
-    sql<{ locale: string }[]>`select locale from users where id = ${user.id}`,
-    user.schoolId ? sql<{ status: string }[]>`select status from subscriptions where school_id = ${user.schoolId}` : Promise.resolve([] as { status: string }[]),
-  ]);
-  const lapsed = sub && ["expired", "past_due", "cancelled"].includes(sub.status);
-  const locale = pref?.locale === "ur" ? "ur" : "en";
+  const [ctx, unread] = await Promise.all([getSchoolContext(user.schoolId), getUnreadCounts(user.id)]);
+  const lapsed = user.subscription && ["expired", "past_due", "cancelled"].includes(user.subscription);
+  const locale = user.locale === "ur" ? "ur" : "en";
 
   return (
     <>
@@ -59,7 +53,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
         <div className="mx-auto max-w-[1152px]">
           {lapsed && (
             <p role="status" className="no-print mb-4 rounded-12 bg-amber-soft px-4 py-3 text-[12px] font-bold text-[#8a5a12]">
-              Your school’s subscription is {sub.status.replace("_", " ")}. Some features may be limited.{" "}
+              Your school’s subscription is {user.subscription?.replace("_", " ")}. Some features may be limited.{" "}
               {user.role === "school_admin" ? <Link href="/admin/billing/expired" className="underline">Review renewal</Link> : "Please contact your school administrator."}
             </p>
           )}

@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
     },
   },
   serverExternalPackages: ["postgres"],
+  // Self-contained server bundle; `npm run start:cluster` runs one copy per CPU core behind a shared port.
+  output: "standalone",
+  poweredByHeader: false,
   // Online admission and support forms accept up to 3 documents of 2 MB each.
   experimental: { serverActions: { bodySizeLimit: "7mb" } },
 };

@@ -14,23 +14,31 @@ export const metadata: Metadata = { title: "Finance dashboard · School Pay" };
 export default async function FinanceHome() {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const [k] = await sql<{ today: number; today_n: number; month: number; billed: number; collected: number; outstanding: number; accounts: number; overdue: number; overdue_amt: number; expenses: number; pending_exp: number; unreconciled: number; refunds: number }[]>`
-    select
-      (select coalesce(sum(amount),0) from payments where school_id = ${user.schoolId} and status = 'completed' and (received_at at time zone 'Asia/Karachi')::date = (now() at time zone 'Asia/Karachi')::date)::float as today,
-      (select count(*) from payments where school_id = ${user.schoolId} and status = 'completed' and (received_at at time zone 'Asia/Karachi')::date = (now() at time zone 'Asia/Karachi')::date)::int as today_n,
-      (select coalesce(sum(amount),0) from payments where school_id = ${user.schoolId} and status = 'completed' and received_at >= date_trunc('month', now()))::float as month,
-      (select coalesce(sum(amount - discount + fine),0) from invoices where school_id = ${user.schoolId} and status <> 'void')::float as billed,
-      (select coalesce(sum(paid),0) from invoices where school_id = ${user.schoolId} and status <> 'void')::float as collected,
-      (select coalesce(sum(amount - discount + fine - paid),0) from invoices where school_id = ${user.schoolId} and status in ('unpaid','partial','overdue'))::float as outstanding,
-      (select count(distinct student_id) from invoices where school_id = ${user.schoolId} and status in ('unpaid','partial','overdue'))::int as accounts,
-      (select count(*) from invoices where school_id = ${user.schoolId} and status = 'overdue')::int as overdue,
-      (select coalesce(sum(amount - discount + fine - paid),0) from invoices where school_id = ${user.schoolId} and status = 'overdue')::float as overdue_amt,
+    with day as (select (date_trunc('day', now() at time zone 'Asia/Karachi') at time zone 'Asia/Karachi') as start),
+    pay as (
+      select coalesce(sum(amount) filter (where received_at >= (select start from day)), 0)::float as today,
+        count(*) filter (where received_at >= (select start from day))::int as today_n,
+        coalesce(sum(amount) filter (where received_at >= date_trunc('month', now())), 0)::float as month
+      from payments where school_id = ${user.schoolId} and status = 'completed' and received_at >= least(date_trunc('month', now()), (select start from day))),
+    inv as (
+      select coalesce(sum(amount - discount + fine) filter (where status <> 'void'), 0)::float as billed,
+        coalesce(sum(paid) filter (where status <> 'void'), 0)::float as collected,
+        coalesce(sum(amount - discount + fine - paid) filter (where status in ('unpaid','partial','overdue')), 0)::float as outstanding,
+        count(distinct student_id) filter (where status in ('unpaid','partial','overdue'))::int as accounts,
+        count(*) filter (where status = 'overdue')::int as overdue,
+        coalesce(sum(amount - discount + fine - paid) filter (where status = 'overdue'), 0)::float as overdue_amt
+      from invoices where school_id = ${user.schoolId})
+    select pay.*, inv.*,
       (select coalesce(sum(amount),0) from expenses where school_id = ${user.schoolId} and spent_on >= date_trunc('month', current_date) and status <> 'rejected')::float as expenses,
       (select count(*) from expenses where school_id = ${user.schoolId} and status = 'pending')::int as pending_exp,
       (select count(*) from payments where school_id = ${user.schoolId} and method = 'online' and status = 'completed' and not reconciled)::int as unreconciled,
-      (select count(*) from refunds where school_id = ${user.schoolId} and status = 'pending')::int as refunds`;
+      (select count(*) from refunds where school_id = ${user.schoolId} and status = 'pending')::int as refunds
+    from pay, inv`;
   const trend = await sql<{ label: string; value: number }[]>`
-    select to_char(m, 'Mon') as label, coalesce((select sum(amount) from payments where school_id = ${user.schoolId} and status = 'completed' and date_trunc('month', received_at) = m), 0)::float as value
-    from generate_series(date_trunc('month', now()) - interval '5 months', date_trunc('month', now()), interval '1 month') m order by m`;
+    with p as (select date_trunc('month', received_at) as m, sum(amount) as total from payments
+      where school_id = ${user.schoolId} and status = 'completed' and received_at >= date_trunc('month', now()) - interval '5 months' group by 1)
+    select to_char(m, 'Mon') as label, coalesce((select total from p where p.m = g.m), 0)::float as value
+    from generate_series(date_trunc('month', now()) - interval '5 months', date_trunc('month', now()), interval '1 month') g(m) order by g.m`;
   const recent = await sql<{ receipt_no: string; full_name: string; amount: number; method: string; received_at: string }[]>`
     select p.receipt_no, s.full_name, p.amount::float, p.method, p.received_at::text from payments p join students s on s.id = p.student_id
     where p.school_id = ${user.schoolId} and p.status = 'completed' order by p.received_at desc limit 6`;

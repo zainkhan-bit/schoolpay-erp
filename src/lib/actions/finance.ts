@@ -18,7 +18,7 @@ export async function closeHandover(cashierId: number, onDate: string, form: For
   const note = String(form.get("note") ?? "").trim().slice(0, 200);
   const back = `/accountant/cash-book?date=${onDate}`;
   if (!Number.isFinite(counted) || counted < 0) redirect(`${back}&error=counted`);
-  const [e] = await sql<{ expected: number }[]>`select coalesce(sum(amount),0)::float as expected from payments where school_id = ${user.schoolId} and received_by = ${cashierId} and method = 'cash' and status = 'completed' and (received_at at time zone 'Asia/Karachi')::date = ${onDate}`;
+  const [e] = await sql<{ expected: number }[]>`select coalesce(sum(amount),0)::float as expected from payments where school_id = ${user.schoolId} and received_by = ${cashierId} and method = 'cash' and status = 'completed' and received_at >= (${onDate}::date::timestamp at time zone 'Asia/Karachi') and received_at < ((${onDate}::date + 1)::timestamp at time zone 'Asia/Karachi')`;
   const diff = counted - e.expected;
   if (Math.abs(diff) > 0.5 && note.length < 5) redirect(`${back}&error=note&cashier=${cashierId}`);
   await sql`insert into cash_handovers (school_id, cashier_id, on_date, expected, counted, note, closed_by) values (${user.schoolId}, ${cashierId}, ${onDate}, ${e.expected}, ${counted}, ${note}, ${user.id})

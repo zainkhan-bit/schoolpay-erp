@@ -21,14 +21,15 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
   const sp = await searchParams;
   const [[k], [sched]] = await Promise.all([
     sql<{ att_marks: number; att_present: number; invoiced: number; collected: number; admissions: number; marks: number; entered: number; marking: boolean }[]>`
-      select (select count(*) from attendance where school_id = ${user.schoolId} and on_date >= date_trunc('month', current_date))::int as att_marks,
-        (select count(*) from attendance where school_id = ${user.schoolId} and on_date >= date_trunc('month', current_date) and status in ('present','late'))::int as att_present,
-        (select coalesce(sum(amount - discount + fine), 0) from invoices where school_id = ${user.schoolId} and status <> 'void' and issued_on >= date_trunc('month', current_date)) as invoiced,
-        (select coalesce(sum(paid), 0) from invoices where school_id = ${user.schoolId} and status <> 'void' and issued_on >= date_trunc('month', current_date)) as collected,
+      with att as (select count(*)::int as att_marks, count(*) filter (where status in ('present','late'))::int as att_present
+          from attendance where school_id = ${user.schoolId} and on_date >= date_trunc('month', current_date)),
+        inv as (select coalesce(sum(amount - discount + fine), 0) as invoiced, coalesce(sum(paid), 0) as collected
+          from invoices where school_id = ${user.schoolId} and status <> 'void' and issued_on >= date_trunc('month', current_date)),
+        mk as (select count(*)::int as marks, count(m.marks)::int as entered from exam_marks m join exams e on e.id = m.exam_id where e.school_id = ${user.schoolId} and e.status = 'marking')
+      select att.*, inv.*, mk.*,
         (select count(*) from applications where school_id = ${user.schoolId} and status = 'approved' and coalesce(reviewed_at, submitted_at) >= date_trunc('month', current_date))::int as admissions,
-        (select count(*) from exam_marks m join exams e on e.id = m.exam_id where e.school_id = ${user.schoolId} and e.status = 'marking')::int as marks,
-        (select count(m.marks) from exam_marks m join exams e on e.id = m.exam_id where e.school_id = ${user.schoolId} and e.status = 'marking')::int as entered,
-        exists (select 1 from exams where school_id = ${user.schoolId} and status = 'marking') as marking`,
+        exists (select 1 from exams where school_id = ${user.schoolId} and status = 'marking') as marking
+      from att, inv, mk`,
     sql<{ value: Schedule }[]>`select value from school_settings where school_id = ${user.schoolId} and key = 'scheduled_report'`,
   ]);
   const s: Schedule = sched?.value ?? { active: true, day: "Monday", time: "06:00", reports: ["attendance", "fees", "admissions"], recipients: ["Principal", "Vice Principal"] };

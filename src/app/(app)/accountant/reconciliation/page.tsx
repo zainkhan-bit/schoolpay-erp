@@ -17,14 +17,15 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const sp = await searchParams;
   const f = parseRecon(sp);
-  const rows = await listOnline(user.schoolId, f);
-  const providers = await sql<{ provider: string }[]>`select provider from payment_gateways where school_id = ${user.schoolId} order by provider`;
-  const [c] = await sql<{ matched: number; pending: number; unmatched: number }[]>`
+  const q0 = listOnline(user.schoolId, f);
+  const q1 = sql<{ provider: string }[]>`select provider from payment_gateways where school_id = ${user.schoolId} order by provider`;
+  const q2 = sql<{ matched: number; pending: number; unmatched: number }[]>`
     select count(*) filter (where reconciled)::int as matched, count(*) filter (where not reconciled and status = 'completed')::int as pending, count(*) filter (where invoice_id is null and status = 'completed')::int as unmatched
     from payments where school_id = ${user.schoolId} and method = 'online'`;
-  const refunds = await sql<{ id: number; amount: number; reason: string; receipt_no: string; full_name: string; created_at: string }[]>`
+  const q3 = sql<{ id: number; amount: number; reason: string; receipt_no: string; full_name: string; created_at: string }[]>`
     select r.id, r.amount::float, r.reason, p.receipt_no, s.full_name, r.created_at::text from refunds r join payments p on p.id = r.payment_id join students s on s.id = p.student_id
     where r.school_id = ${user.schoolId} and r.status = 'pending' order by r.created_at`;
+  const [rows, providers, [c], refunds] = await Promise.all([q0, q1, q2, q3]);
   const qs = new URLSearchParams({ range: f.range, provider: f.provider, state: f.state, q: f.q }).toString();
   const back = `/accountant/reconciliation?${qs}`;
   const total = rows.filter((r) => !r.reconciled).reduce((a, r) => a + r.amount, 0);

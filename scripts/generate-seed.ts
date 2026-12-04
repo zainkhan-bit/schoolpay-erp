@@ -176,7 +176,7 @@ const users: U[] = [
   { id: 11, school_id: 2, name: "Shahid Latif", email: "admin@beacon.edu.pk", phone: "+92 300 5550001", role: "school_admin" },
   { id: 12, school_id: S, name: "Hina Qureshi", email: "coordinator@cedar.edu.pk", phone: "+92 306 8889900", role: "coordinator" },
 ];
-let nextUserId = 12;
+const nextUserId = 12;
 
 // ── staff ─────────────────────────────────────────────────────────────
 const subjectsDef = [

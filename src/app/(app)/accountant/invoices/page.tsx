@@ -20,21 +20,22 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
   const sp = await searchParams;
   const status = (["due", "overdue", "all"] as const).find((s) => s === sp.status) ?? "all";
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
-  const [latest] = await sql<{ period: string; issued: number; billed: number; collected: number }[]>`
+  const q0 = sql<{ period: string; issued: number; billed: number; collected: number }[]>`
     select period, count(*)::int as issued, sum(amount - discount + fine)::float as billed, sum(paid)::float as collected from invoices
     where school_id = ${user.schoolId} and status <> 'void' group by period order by max(issued_on) desc limit 1`;
-  const [o] = await sql<{ outstanding: number; accounts: number; overdue: number; overdue_amt: number }[]>`
+  const q1 = sql<{ outstanding: number; accounts: number; overdue: number; overdue_amt: number }[]>`
     select coalesce(sum(amount - discount + fine - paid) filter (where status in ('unpaid','partial','overdue')),0)::float as outstanding,
       count(distinct student_id) filter (where status in ('unpaid','partial','overdue'))::int as accounts,
       count(*) filter (where status = 'overdue')::int as overdue, coalesce(sum(amount - discount + fine - paid) filter (where status = 'overdue'),0)::float as overdue_amt
     from invoices where school_id = ${user.schoolId}`;
-  const families = await sql<{ id: number; name: string; user_id: number | null; children: string; balance: number; oldest_due: string; months: number; overdue: boolean }[]>`
+  const q2 = sql<{ id: number; name: string; user_id: number | null; children: string; balance: number; oldest_due: string; months: number; overdue: boolean }[]>`
     select g.id, g.name, g.user_id, string_agg(distinct s.full_name, ', ') as children, sum(i.amount - i.discount + i.fine - i.paid)::float as balance,
       min(i.due_on)::text as oldest_due, count(distinct i.period)::int as months, bool_or(i.status = 'overdue') as overdue
     from guardians g join students s on s.guardian_id = g.id join invoices i on i.student_id = s.id and i.status in ('unpaid','partial','overdue')
     where g.school_id = ${user.schoolId} ${q ? sql`and (g.name ilike ${"%" + q + "%"} or s.full_name ilike ${"%" + q + "%"} or i.invoice_no ilike ${"%" + q + "%"})` : sql``}
     group by g.id having ${status === "overdue" ? sql`bool_or(i.status = 'overdue')` : status === "due" ? sql`not bool_or(i.status = 'overdue')` : sql`true`}
     order by bool_or(i.status = 'overdue') desc, sum(i.amount - i.discount + i.fine - i.paid) desc limit 60`;
+  const [[latest], [o], families] = await Promise.all([q0, q1, q2]);
   const nextMonth = new Date(); nextMonth.setMonth(nextMonth.getMonth() + 1);
   const pct = latest?.billed ? Math.round((100 * latest.collected) / latest.billed) : 0;
   return (

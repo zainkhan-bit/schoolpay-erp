@@ -47,7 +47,7 @@ export async function childResults(studentId: number, sectionId: number | null, 
 export async function attendanceTrend(studentId: number, months = 4) {
   return sql<{ label: string; pct: number | null }[]>`
     select to_char(m, 'Mon') as label,
-      (select round(100.0 * count(*) filter (where status in ('present','late')) / nullif(count(*), 0), 1)::float from attendance where student_id = ${studentId} and date_trunc('month', on_date) = m) as pct
+      (select round(100.0 * count(*) filter (where status in ('present','late')) / nullif(count(*), 0), 1)::float from attendance where student_id = ${studentId} and on_date >= m and on_date < m + interval '1 month') as pct
     from generate_series(date_trunc('month', current_date) - make_interval(months => ${months - 1}), date_trunc('month', current_date), interval '1 month') m order by m`;
 }
 
