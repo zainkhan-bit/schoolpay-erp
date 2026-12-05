@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/form";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { pkr } from "@/lib/format";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Search · School Pay" };
 type Hit = { href: string; title: string; detail: string };
@@ -65,7 +66,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   return (
     <>
       <PageHeader title="Search" subtitle={q ? `${total} result${total === 1 ? "" : "s"} for “${q}”` : "Find students, staff, invoices, receipts and more"} />
-      <form action="/search" className="mb-6 flex gap-2"><Input name="q" defaultValue={q} placeholder="Name, admission number, invoice or receipt number" aria-label="Search" className="max-w-[520px]" autoFocus /><Button>Search</Button></form>
+      <FilterForm action="/search" wait={500} className="mb-6 flex gap-2"><Input name="q" defaultValue={q} placeholder="Name, admission number, invoice or receipt number" aria-label="Search" className="max-w-[520px]" autoFocus /><Button>Search</Button></FilterForm>
       {q.length > 0 && q.length < 2 && <p className="text-[12px] text-muted">Type at least 2 characters.</p>}
       {q.length >= 2 && total === 0 && <Card className="p-6"><EmptyState title="No matches" body="Check the spelling or try an admission, invoice or receipt number." /></Card>}
       <div className="grid gap-6 xl:grid-cols-2">

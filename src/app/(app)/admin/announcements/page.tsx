@@ -10,6 +10,7 @@ import { deleteAnnouncement, saveAnnouncement } from "@/lib/actions/school";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateTime, num } from "@/lib/format";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Announcements · School Pay" };
 const AUD: Record<string, string> = { all: "Everyone", parents: "Parents", students: "Students", staff: "All staff", teachers: "Teachers only" };
@@ -61,7 +62,7 @@ export default async function AnnouncementsPage({ searchParams }: PageProps<"/ad
           { key: "d", header: "Date", cell: (r) => dateTime(r.published_at) },
           { key: "r", header: "Delivered", align: "right", cell: (r) => (r.status === "published" ? num(r.reached) : "—") },
           { key: "s", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
-          { key: "x", header: "", align: "right", cell: (r) => <div className="flex justify-end gap-2"><ButtonLink href={`/admin/announcements?edit=${r.id}`} size="sm" variant="secondary">Edit</ButtonLink><form action={deleteAnnouncement.bind(null, r.id)}><Button size="sm" variant="ghost">Delete</Button></form></div> },
+          { key: "x", header: "", align: "right", cell: (r) => <div className="flex justify-end gap-2"><ButtonLink href={`/admin/announcements?edit=${r.id}`} size="sm" variant="secondary">Edit</ButtonLink><form action={deleteAnnouncement.bind(null, r.id)}><ConfirmButton title="Delete this announcement?" body="Families and staff will no longer see it.">Delete</ConfirmButton></form></div> },
         ]} /></div>
       </Card>
     </>

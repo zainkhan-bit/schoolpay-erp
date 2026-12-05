@@ -12,6 +12,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat";
 import { requireSchoolUser } from "@/lib/auth";
 import { num, pct } from "@/lib/format";
 import { getHrStats, listDepartments, listEmployees } from "@/lib/queries/hr";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Employees · School Pay" };
 const str = (v: string | string[] | undefined) => (typeof v === "string" && v ? v : undefined);
@@ -42,12 +43,12 @@ export default async function EmployeesPage({ searchParams }: PageProps<"/hr/emp
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="p-5">
           <CardHeader title="Employee records" subtitle={`${rows.length} shown`} />
-          <form className="mt-4 flex flex-wrap gap-2" action="/hr/employees">
+          <FilterForm className="mt-4 flex flex-wrap gap-2" action="/hr/employees">
             <Input name="q" defaultValue={filters.q} placeholder="Search name, number or role" aria-label="Search employees" className="w-64" />
             <Select name="department" defaultValue={filters.department ?? ""} aria-label="Department" className="w-44"><option value="">All departments</option>{departments.map((d) => <option key={d}>{d}</option>)}</Select>
             <Select name="status" defaultValue={filters.status ?? ""} aria-label="Status" className="w-36"><option value="">Current staff</option><option value="active">Active</option><option value="on_leave">On leave</option><option value="resigned">Resigned</option></Select>
             <button className="h-[42px] rounded-12 border border-line px-4 text-[12px] font-bold">Filter</button>
-          </form>
+          </FilterForm>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[620px] text-left text-[12px]">
               <thead><tr className="bg-canvas text-[10px] font-bold text-muted uppercase"><th className="rounded-l-12 px-4 py-[10px]">Employee</th><th>Role</th><th>Department</th><th className="rounded-r-12">Status</th></tr></thead>

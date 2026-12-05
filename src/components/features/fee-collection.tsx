@@ -9,6 +9,7 @@ import { pkr } from "@/lib/format";
 import { getFamilyAccount, nextReceiptNo, searchFamilies } from "@/lib/queries/fees";
 import { sql } from "@/lib/db";
 import { PaymentForm } from "./payment-form";
+import { FilterForm } from "@/components/ui/filter-form";
 
 /** "Receive payment" (Figma 10): search a family, review balances, record a payment. */
 export async function FeeCollection({ schoolId, basePath, cashierName, q, guardianId, studentId }: {
@@ -30,10 +31,10 @@ export async function FeeCollection({ schoolId, basePath, cashierName, q, guardi
   return (
     <>
       <Card className="flex flex-wrap items-center gap-4 p-5">
-        <form action={basePath} className="flex min-w-[280px] flex-1 gap-2" role="search">
+        <FilterForm action={basePath} wait={600} className="flex min-w-[280px] flex-1 gap-2">
           <label htmlFor="fq" className="sr-only">Search family</label>
           <Input id="fq" name="q" defaultValue={q} placeholder="Search student, admission number or parent phone…" className="h-[50px] max-w-[680px]" />
-        </form>
+        </FilterForm>
         <Badge>Cash counter · {cashierName.split(" ")[0]}</Badge>
         <ButtonLink href="/accountant/cash-book" variant="secondary" className="ml-auto">Daily cash book</ButtonLink>
       </Card>

@@ -21,7 +21,7 @@ export function EmployeeForm({
   const e = state?.errors ?? {};
   const v = (k: string) => String(defaults[k] ?? "");
   return (
-    <ActionForm action={formAction} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
+    <ActionForm action={formAction} draftKey={defaults.name ? undefined : "employee-new"} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
       <Card className="p-6">
         {state?.message && <div className="mb-4"><Notice tone="coral">{state.message}</Notice></div>}
         <CardTitle>Employee details</CardTitle>

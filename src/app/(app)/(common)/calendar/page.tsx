@@ -11,6 +11,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { AUDIENCES, EDITABLE_KINDS, KINDS, audiencesFor, monthGrid, monthKey, parseMonth, type Kind } from "@/lib/calendar-core";
 import { todayISO } from "@/lib/format";
 import { eventsBetween, getEvent, upcomingEvents, type CalEvent } from "@/lib/queries/calendar";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Academic calendar · School Pay" };
 
@@ -112,7 +113,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: SP 
                         <Badge tone={kindOf(e.kind).tone}>{kindOf(e.kind).label}</Badge>
                         {isAdmin && <>
                           <Link className="text-[11px] font-bold text-brand hover:underline" href={`/calendar?m=${mk}&edit=${e.id}#event-form`} aria-label={`Edit ${e.title}`}>Edit</Link>
-                          <form action={deleteEvent.bind(null, e.id)}><button className="text-[11px] font-bold text-coral-ink hover:underline" aria-label={`Delete ${e.title}`}>Delete</button></form>
+                          <form action={deleteEvent.bind(null, e.id)}><ConfirmButton title={`Delete “${e.title}”?`} body="It will disappear from everyone’s calendar." aria-label={`Delete ${e.title}`}>Delete</ConfirmButton></form>
                         </>}
                       </div>
                     </li>

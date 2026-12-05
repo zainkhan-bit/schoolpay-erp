@@ -7,6 +7,9 @@ import { ArrowLink, Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/form";
 import { Pager } from "@/components/ui/pager";
+import { FilterForm } from "@/components/ui/filter-form";
+import { SelectAllStudents, StudentBulkBar } from "@/components/features/student-bulk-bar";
+import { STUDENT_BULK_FORM as BULK_FORM } from "@/lib/ids";
 import { Ring } from "@/components/ui/ring";
 import { requireSchoolUser } from "@/lib/auth";
 import { ago, num, pkr } from "@/lib/format";
@@ -22,11 +25,13 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
   const q = typeof sp.q === "string" ? sp.q : undefined;
   const classId = sp.class ? Number(sp.class) : undefined;
   const status = typeof sp.status === "string" && sp.status ? sp.status : undefined;
+  const gender = sp.gender === "female" || sp.gender === "male" ? sp.gender : undefined;
+  const overdue = sp.fees === "overdue";
   const page = Number(sp.page ?? 1);
 
   const [summary, list, classes] = await Promise.all([
     getStudentSummary(user.schoolId),
-    listStudents(user.schoolId, { q, classId, status, page }),
+    listStudents(user.schoolId, { q, classId, status, gender, overdue, page }),
     listClasses(user.schoolId),
   ]);
   const selectedId = sp.id ? Number(sp.id) : list.rows[0]?.id;
@@ -34,7 +39,15 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
   const [att, fees, activity] = selected
     ? await Promise.all([getStudentAttendance(selected.id), getStudentFees(selected.id), getStudentActivity(selected.id, 2)])
     : [null, null, []];
-  const params = { q, class: classId ? String(classId) : undefined, status, page: String(list.page) };
+  const params = { q, class: classId ? String(classId) : undefined, status, gender, fees: overdue ? "overdue" : undefined, page: String(list.page) };
+  const without = (key: keyof typeof params) => `/admin/students?${new URLSearchParams(Object.entries({ ...params, [key]: undefined, page: undefined }).filter(([, v]) => v) as [string, string][])}`;
+  const chips = [
+    q && { key: "q" as const, label: `“${q}”` },
+    classId && { key: "class" as const, label: classes.find((c) => c.id === classId)?.name ?? "Class" },
+    status && { key: "status" as const, label: status[0].toUpperCase() + status.slice(1) },
+    gender && { key: "gender" as const, label: gender === "female" ? "Girls" : "Boys" },
+    overdue && { key: "fees" as const, label: "Overdue fees" },
+  ].filter(Boolean) as { key: keyof typeof params; label: string }[];
   const rowHref = (id: number) => `/admin/students?${new URLSearchParams(Object.entries({ ...params, id: String(id) }).filter(([, v]) => v) as [string, string][])}`;
 
   return (
@@ -62,7 +75,7 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
       <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_286px]">
         <Card className="p-5">
           <CardHeader title="Student directory" subtitle="Search, filter and open the complete record" />
-          <form className="mt-4 flex flex-wrap gap-2" role="search">
+          <FilterForm action="/admin/students" className="mt-4 flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="q">Search records</label>
             <Input id="q" name="q" defaultValue={q} placeholder="Search name, admission no., guardian or phone…" className="max-w-[400px] flex-1" />
             <label className="sr-only" htmlFor="class">Class</label>
@@ -77,13 +90,37 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
               <option value="transferred">Transferred</option>
               <option value="graduated">Graduated</option>
             </Select>
+            <label className="sr-only" htmlFor="gender">Gender</label>
+            <Select id="gender" name="gender" defaultValue={gender ?? ""} className="w-[120px]">
+              <option value="">Everyone</option>
+              <option value="female">Girls</option>
+              <option value="male">Boys</option>
+            </Select>
+            <label className="sr-only" htmlFor="fees">Fees</label>
+            <Select id="fees" name="fees" defaultValue={overdue ? "overdue" : ""} className="w-[150px]">
+              <option value="">Any fee status</option>
+              <option value="overdue">Overdue fees</option>
+            </Select>
             <Button type="submit" variant="secondary">Filter</Button>
-          </form>
+          </FilterForm>
+          {chips.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]" aria-label="Active filters">
+              <span className="text-muted">{num(list.total)} {list.total === 1 ? "match" : "matches"} for</span>
+              {chips.map((c) => (
+                <Link key={c.key} href={without(c.key)} scroll={false} replace className="inline-flex items-center gap-1 rounded-full bg-mint px-3 py-1 font-bold text-brand hover:bg-line" aria-label={`Remove filter ${c.label}`}>
+                  {c.label} <span aria-hidden>×</span>
+                </Link>
+              ))}
+              <Link href="/admin/students" scroll={false} replace className="font-bold text-muted hover:text-brand">Clear all</Link>
+            </div>
+          )}
+          <StudentBulkBar />
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[640px] text-[12px]">
               <thead>
                 <tr className="border-b border-line text-left text-[10px] font-bold text-muted uppercase">
+                  <th scope="col" className="w-8 pl-3"><SelectAllStudents /></th>
                   <th scope="col" className="px-3 py-3">Admission</th>
                   <th scope="col" className="px-3 py-3">Student</th>
                   <th scope="col" className="px-3 py-3">Class</th>
@@ -93,12 +130,13 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
               </thead>
               <tbody>
                 {list.rows.length === 0 && (
-                  <tr><td colSpan={5} className="px-3 py-10 text-center text-muted">No students match these filters.</td></tr>
+                  <tr><td colSpan={6} className="px-3 py-10 text-center text-muted">No students match these filters.</td></tr>
                 )}
                 {list.rows.map((s) => {
                   const active = s.id === selected?.id;
                   return (
                     <tr key={s.id} className={`border-b border-line last:border-0 ${active ? "bg-mint/50" : "hover:bg-canvas"}`}>
+                      <td className="pl-3"><input type="checkbox" name="ids" value={s.id} form={BULK_FORM} aria-label={`Select ${s.full_name}`} className="size-4 accent-brand" /></td>
                       <td className="h-14 px-3 font-bold text-muted">{s.admission_no}</td>
                       <td className="px-3">
                         <Link href={rowHref(s.id)} scroll={false} className="flex items-center gap-2 font-bold text-ink hover:text-brand" aria-current={active ? "true" : undefined}>

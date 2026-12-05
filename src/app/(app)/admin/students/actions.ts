@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { parseIds } from "@/lib/ids";
+import { rateLimit } from "@/lib/rate-limit";
 
 export type StudentFormState = { error?: string; fieldErrors?: Record<string, string[]> } | undefined;
 
@@ -119,4 +121,31 @@ export async function importStudents(_: ImportState, form: FormData): Promise<Im
   await audit(user, "student.bulk_import", "student", "", { imported, rejected: preview.length - imported });
   revalidatePath("/admin/students");
   return { preview, imported };
+}
+
+export type BulkMessageState = { ok?: string; error?: string } | undefined;
+
+/** Bulk action: send one message to the guardians of the selected students (each family once). */
+export async function messageGuardians(_: BulkMessageState, form: FormData): Promise<BulkMessageState> {
+  const user = await requireSchoolUser(["school_admin"]);
+  const ids = parseIds(form.getAll("ids"));
+  const subject = String(form.get("subject") ?? "").trim().slice(0, 120);
+  const body = String(form.get("body") ?? "").trim();
+  if (!ids.length) return { error: "Select at least one student." };
+  if (body.length < 2 || body.length > 2000) return { error: "Write a message (up to 2,000 characters)." };
+  if (!(await rateLimit(`bulk-message:${user.id}`, 10, 600))) return { error: "You have sent several bulk messages in a short time. Please wait a few minutes." };
+  const to = await sql<{ user_id: number }[]>`
+    select distinct g.user_id from students s join guardians g on g.id = s.guardian_id
+    where s.school_id = ${user.schoolId} and s.id = any(${ids}::int[]) and g.user_id is not null`;
+  if (!to.length) return { error: "None of the selected students has a guardian with a parent account yet." };
+  const rows = to.map((t) => ({ school_id: user.schoolId, sender_id: user.id, recipient_id: t.user_id, subject, body }));
+  await sql`insert into messages ${sql(rows, "school_id", "sender_id", "recipient_id", "subject", "body")}`;
+  const notes = to.map((t) => ({ user_id: t.user_id, title: `New message from ${user.name}`, body: body.slice(0, 140), link: `/inbox?with=${user.id}` }));
+  await sql`insert into notifications ${sql(notes, "user_id", "title", "body", "link")}`;
+  await audit(user, "student.bulk_message", "student", "", { students: ids.length, families: to.length });
+  revalidatePath("/inbox");
+  const [{ without }] = await sql<{ without: number }[]>`
+    select count(distinct s.guardian_id)::int as without from students s join guardians g on g.id = s.guardian_id
+    where s.school_id = ${user.schoolId} and s.id = any(${ids}::int[]) and g.user_id is null`;
+  return { ok: `Sent to ${to.length} ${to.length === 1 ? "family" : "families"}.${without ? ` ${without} ${without === 1 ? "family has" : "families have"} no parent account yet, so use Notifications to reach them by SMS.` : ""}` };
 }

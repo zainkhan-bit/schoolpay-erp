@@ -8,6 +8,7 @@ import { deleteFeeLine, saveFeeLine } from "@/lib/actions/finance";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { pkr } from "@/lib/format";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Fee structure · School Pay" };
 const FREQ = { monthly: "Monthly", termly: "Per term", yearly: "Yearly", once: "One time" } as const;
@@ -42,7 +43,7 @@ export default async function FeeStructure({ searchParams }: PageProps<"/account
                   <Select name="frequency" defaultValue={l.frequency} aria-label="Frequency" className="h-9 w-[130px]">{Object.entries(FREQ).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
                   <Button size="sm" variant="secondary">Save</Button>
                 </form>
-                <form action={deleteFeeLine.bind(null, l.id, cls.id)}><Button size="sm" variant="ghost">Remove</Button></form>
+                <form action={deleteFeeLine.bind(null, l.id, cls.id)}><ConfirmButton title="Remove this fee line?" body="Future invoices for this class won’t include it. Invoices already issued are not changed." confirmLabel="Remove">Remove</ConfirmButton></form>
               </div>
             ))}
           </div>

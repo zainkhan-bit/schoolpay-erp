@@ -11,6 +11,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat";
 import { requireSchoolUser } from "@/lib/auth";
 import { num, pct } from "@/lib/format";
 import { getLibraryStats, listBooks } from "@/lib/queries/library";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Catalog · School Pay" };
 const str = (v: string | string[] | undefined) => (typeof v === "string" && v ? v : undefined);
@@ -35,11 +36,11 @@ export default async function CatalogPage({ searchParams }: PageProps<"/library/
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="p-5">
           <CardHeader title="Catalog records" subtitle={`${books.length} titles`} />
-          <form action="/library/catalog" className="mt-4 flex flex-wrap gap-2">
+          <FilterForm action="/library/catalog" className="mt-4 flex flex-wrap gap-2">
             <Input name="q" defaultValue={f.q} placeholder="Title, author, ISBN or shelf" aria-label="Search catalog" className="w-64" />
             <Select name="category" defaultValue={f.category ?? ""} aria-label="Category" className="w-44"><option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}</Select>
             <button className="h-[42px] rounded-12 border border-line px-4 text-[12px] font-bold">Filter</button>
-          </form>
+          </FilterForm>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[620px] text-left text-[12px]">
               <thead><tr className="bg-canvas text-[10px] font-bold text-muted uppercase"><th className="rounded-l-12 px-4 py-[10px]">Title</th><th>Author</th><th>Shelf</th><th className="rounded-r-12">Availability</th></tr></thead>

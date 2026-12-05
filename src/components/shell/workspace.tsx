@@ -5,6 +5,7 @@ import { getSchoolContext, getUnreadCounts } from "@/lib/queries/context";
 import { translateNav } from "@/lib/i18n";
 import { roleConfig, type Role } from "@/lib/roles";
 import { redirect } from "next/navigation";
+import { CommandPalette } from "./command-palette";
 import { ConnectionBanner } from "./connection-banner";
 import { Sidebar } from "./sidebar";
 
@@ -17,14 +18,16 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
   const [ctx, unread] = await Promise.all([getSchoolContext(user.schoolId), getUnreadCounts(user.id)]);
   const lapsed = user.subscription && ["expired", "past_due", "cancelled"].includes(user.subscription);
   const locale = user.locale === "ur" ? "ur" : "en";
+  const nav = translateNav(cfg.nav, locale);
 
   return (
     <>
     <ConnectionBanner />
+    <CommandPalette groups={nav} home={cfg.home} searchable={user.role !== "parent" && user.role !== "student"} />
     <div lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} className="app-shell flex min-h-screen flex-col md:flex-row">
       <Sidebar
         brandSubtitle={user.schoolName ?? "Platform"}
-        groups={translateNav(cfg.nav, locale)}
+        groups={nav}
         home={cfg.home}
         footer={
           <div className="rounded-16 bg-canvas p-[14px]">

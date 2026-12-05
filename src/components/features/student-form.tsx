@@ -27,13 +27,13 @@ export function StudentForm({
   const e = state?.fieldErrors ?? {};
   const v = (k: string) => (defaults[k] ?? "") as string;
   return (
-    <ActionForm action={formAction} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
+    <ActionForm action={formAction} draftKey={editing ? undefined : "student-new"} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
       <Card className="p-6">
         {state?.error && <div className="mb-4"><Notice tone="coral">{state.error}</Notice></div>}
         <CardTitle>Student details</CardTitle>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <FormField label="Full name" name="full_name" error={e.full_name} className="sm:col-span-2">
-            <Input id="full_name" name="full_name" defaultValue={v("full_name")} required />
+            <Input id="full_name" name="full_name" defaultValue={v("full_name")} required minLength={3} />
           </FormField>
           <FormField label="Gender" name="gender" error={e.gender}>
             <Select id="gender" name="gender" defaultValue={v("gender") || "female"}>
@@ -73,7 +73,7 @@ export function StudentForm({
         <CardTitle className="mt-8">Guardian</CardTitle>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <FormField label="Guardian name" name="guardian_name" error={e.guardian_name}>
-            <Input id="guardian_name" name="guardian_name" defaultValue={v("guardian_name")} required />
+            <Input id="guardian_name" name="guardian_name" defaultValue={v("guardian_name")} required minLength={3} />
           </FormField>
           <FormField label="Relationship" name="guardian_relationship" error={e.guardian_relationship}>
             <Select id="guardian_relationship" name="guardian_relationship" defaultValue={v("guardian_relationship") || "Father"}>
@@ -83,13 +83,13 @@ export function StudentForm({
             </Select>
           </FormField>
           <FormField label="Phone" name="guardian_phone" error={e.guardian_phone}>
-            <Input id="guardian_phone" name="guardian_phone" type="tel" defaultValue={v("guardian_phone")} placeholder="+92 300 1234567" required />
+            <Input id="guardian_phone" name="guardian_phone" type="tel" defaultValue={v("guardian_phone")} placeholder="+92 300 1234567" required pattern="\+?[0-9 \-]{10,16}" title="Enter a phone number like +92 300 1234567." />
           </FormField>
           <FormField label="Email" name="guardian_email" error={e.guardian_email}>
             <Input id="guardian_email" name="guardian_email" type="email" defaultValue={v("guardian_email")} />
           </FormField>
           <FormField label="CNIC" name="guardian_cnic" error={e.guardian_cnic}>
-            <Input id="guardian_cnic" name="guardian_cnic" defaultValue={v("guardian_cnic")} placeholder="35202-1234567-1" />
+            <Input id="guardian_cnic" name="guardian_cnic" defaultValue={v("guardian_cnic")} placeholder="35202-1234567-1" pattern="\d{5}-\d{7}-\d" title="Use the format 35202-1234567-1." inputMode="numeric" />
           </FormField>
         </div>
       </Card>

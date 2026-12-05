@@ -13,6 +13,7 @@ import { sql } from "@/lib/db";
 import { dateTime, num } from "@/lib/format";
 import { platformHealth } from "@/lib/queries/platform";
 import { auditFilter } from "./filter";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Platform audit & health · School Pay" };
 
@@ -59,13 +60,13 @@ export default async function PlatformAudit({ searchParams }: PageProps<"/platfo
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_388px]">
         <Card className="p-6">
           <CardHeader title="Audit events" subtitle={`${num(total)} events · platform and administrator activity`} action={<ButtonLink size="sm" variant="secondary" prefetch={false} href={exportHref}>Export CSV</ButtonLink>} />
-          <form className="mt-4 flex flex-wrap gap-2">
+          <FilterForm action="/platform/audit" className="mt-4 flex flex-wrap gap-2">
             <Input name="q" defaultValue={q} placeholder="Action or entity" aria-label="Search events" className="h-9 w-[180px]" />
             <Select name="severity" defaultValue={severity} aria-label="Severity" className="h-9 w-[130px]"><option value="">All severities</option><option value="info">Info</option><option value="warning">Warning</option><option value="critical">Critical</option></Select>
             <Select name="school" defaultValue={school || ""} aria-label="School" className="h-9 w-[200px]"><option value="">All schools</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
             <button className="h-9 rounded-12 border border-line bg-paper px-3 text-[12px] font-bold text-ink">Filter</button>
             {(q || severity || school) && <Link href="/platform/audit" className="self-center text-[12px] font-bold text-muted">Clear</Link>}
-          </form>
+          </FilterForm>
           <RecordList head={["Event", "Detail", "Severity", "When"]} empty="No events match.">
             {events.map((e) => <RecordRow key={e.id} item={e.action} detail={`${e.actor ?? "System"}${e.role ? ` (${e.role.replace("_", " ")})` : ""} · ${e.school ?? "Platform"}${e.entity ? ` · ${e.entity} ${e.entity_id}` : ""}${e.ip ? ` · ${e.ip}` : ""}`} status={<StatusBadge status={e.severity} />} action={<span className="text-muted">{dateTime(e.created_at)}</span>} />)}
           </RecordList>

@@ -10,6 +10,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 import { listRoutes } from "@/lib/queries/transport";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Student assignments · School Pay" };
 const ERR: Record<string, string> = { student: "Choose a student from the list.", stop: "Choose a pickup stop on this route.", starts_on: "Choose the effective date.", consent: "Confirm the guardian's transport consent.", contact: "The guardian has no phone number on file. Update the student record first.", capacity: "This route is full. Tick “Allow over capacity” to assign anyway, or add a vehicle." };
@@ -64,7 +65,7 @@ export default async function Assignments({ searchParams }: PageProps<"/transpor
           {riders.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-[13px]">
               <div><p className="font-bold text-ink">{s.full_name} <span className="font-normal text-muted">· {s.admission_no} · {s.label}</span></p><p className="text-[12px] text-muted">Pickup {s.stop ?? "—"}{s.drop ? ` · drop ${s.drop}` : ""} · {s.guardian} {s.phone}</p></div>
-              <form action={unassignStudent.bind(null, s.id, r.id)}><Button size="sm" variant="ghost">Remove</Button></form>
+              <form action={unassignStudent.bind(null, s.id, r.id)}><ConfirmButton title={`Remove ${s.full_name} from this route?`} body="The student will no longer be on this route’s pickup list." confirmLabel="Remove">Remove</ConfirmButton></form>
             </li>
           ))}
         </ul>

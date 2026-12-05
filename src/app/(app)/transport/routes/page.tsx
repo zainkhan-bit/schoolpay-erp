@@ -10,6 +10,7 @@ import { addStop, moveStop, notifyRouteParents, removeStop, saveRoute } from "@/
 import { requireSchoolUser } from "@/lib/auth";
 import { pkr } from "@/lib/format";
 import { listRoutes } from "@/lib/queries/transport";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Routes & stops · School Pay" };
 const ERR: Record<string, string> = { code: "Route code: 2–10 letters or numbers.", name: "Give the route a name.", monthly_fee: "Enter the monthly fee.", duplicate: "Another route already uses this code.", pickup_time: "Enter the pickup time.", order: "Pickup time must be later than the previous stop.", in_use: "Students are assigned to this stop. Move them first." };
@@ -56,7 +57,7 @@ export default async function RoutesPage({ searchParams }: PageProps<"/transport
                 <span className="flex gap-1">
                   <form action={moveStop.bind(null, r.id, s.id, -1)}><Button size="sm" variant="ghost" disabled={i === 0} aria-label={`Move ${s.name} up`}>↑</Button></form>
                   <form action={moveStop.bind(null, r.id, s.id, 1)}><Button size="sm" variant="ghost" disabled={i === r.stops.length - 1} aria-label={`Move ${s.name} down`}>↓</Button></form>
-                  <form action={removeStop.bind(null, r.id, s.id)}><Button size="sm" variant="ghost">Remove</Button></form>
+                  <form action={removeStop.bind(null, r.id, s.id)}><ConfirmButton title={`Remove the ${s.name} stop?`} body="Students picked up here will need a new stop." confirmLabel="Remove stop">Remove</ConfirmButton></form>
                 </span>
               </li>
             ))}

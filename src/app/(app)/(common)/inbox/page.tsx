@@ -9,9 +9,10 @@ import { EmptyState } from "@/components/ui/empty";
 import { FormField, Input, Notice, Select, Textarea } from "@/components/ui/form";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ago, dateTime } from "@/lib/format";
+import { ago } from "@/lib/format";
 import { canMessage, contactsFor } from "@/lib/messaging";
 import { sendMessage } from "../actions";
+import { Conversation } from "@/components/features/conversation";
 
 export const metadata: Metadata = { title: "Messages · School Pay" };
 
@@ -57,18 +58,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
           {other ? (
             <Card className="p-6">
               <CardHeader title={other.name} subtitle={other.role.replace("_", " ")} />
-              <ol className="mt-4 space-y-3">
-                {convo.map((m) => (
-                  <li key={m.id} className={`max-w-[80%] rounded-12 p-3 text-[13px] ${m.mine ? "ml-auto bg-brand text-paper" : "bg-canvas text-ink"}`}>
-                    {m.subject && <p className="mb-1 font-bold">{m.subject}</p>}<p className="whitespace-pre-wrap">{m.body}</p><p className={`mt-1 text-[10px] ${m.mine ? "text-mint" : "text-muted"}`}>{dateTime(m.created_at)}</p>
-                  </li>
-                ))}
-              </ol>
-              <form action={sendMessage} className="mt-4 space-y-3">
-                <input type="hidden" name="to" value={other.id} />
-                <FormField label="Reply" name="body"><Textarea id="body" name="body" rows={3} maxLength={2000} required /></FormField>
-                <div className="flex justify-end"><Button>Send</Button></div>
-              </form>
+              <Conversation to={other.id} messages={convo} send={sendMessage} />
             </Card>
           ) : (
             <Card className="p-6">
