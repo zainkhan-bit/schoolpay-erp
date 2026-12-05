@@ -48,6 +48,27 @@ body {
   body { background: white; }
 }
 
+/* Bulk printing: each .sheet is one printed page (A4 portrait, or landscape with .sheet-landscape). */
+@page { size: A4; margin: 10mm; }
+@page landscape { size: A4 landscape; margin: 8mm; }
+@layer components {
+  .sheet { background: #fff; color: #111; margin: 0 auto 24px; padding: 10mm; width: 210mm; max-width: 100%; min-height: 120mm; border-radius: 8px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
+  .sheet-landscape { width: 297mm; page: landscape; }
+  .sheet table { border-collapse: collapse; }
+  .sheet .cell { border: 1px solid #c9ced6; padding: 3px 5px; }
+  .cut-line { border-left: 1px dashed #9aa1ab; }
+  .sheet .tight .cell { padding: 1px 4px; }
+}
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Page breaks only work in normal block flow: undo the shell's flex layout and width cap when printing. */
+  .app-shell, .app-shell > main, .app-content { display: block !important; min-height: 0 !important; max-width: none !important; overflow: visible !important; }
+  .sheet { width: auto; max-width: none; min-height: 0; margin: 0; padding: 0; border-radius: 0; box-shadow: none; break-after: page; }
+  .sheet:last-of-type { break-after: auto; }
+  .sheet thead { display: table-header-group; }
+  .sheet tr, .avoid-break { break-inside: avoid; }
+}
+
 /* Grid items default to min-width:auto, so one wide table would stretch the whole column on phones.
    Letting them shrink keeps wide content inside its own horizontal scroller. */
 @layer base {

@@ -21,7 +21,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
   return (
     <>
     <ConnectionBanner />
-    <div lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} className="flex min-h-screen flex-col md:flex-row">
+    <div lang={locale} dir={locale === "ur" ? "rtl" : "ltr"} className="app-shell flex min-h-screen flex-col md:flex-row">
       <Sidebar
         brandSubtitle={user.schoolName ?? "Platform"}
         groups={translateNav(cfg.nav, locale)}
@@ -50,7 +50,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
         }
       />
       <main id="main" className="min-w-0 flex-1 px-4 py-[30px] md:px-8">
-        <div className="mx-auto max-w-[1152px]">
+        <div className="app-content mx-auto max-w-[1152px]">
           {lapsed && (
             <p role="status" className="no-print mb-4 rounded-12 bg-amber-soft px-4 py-3 text-[12px] font-bold text-[#8a5a12]">
               Your school’s subscription is {user.subscription?.replace("_", " ")}. Some features may be limited.{" "}
