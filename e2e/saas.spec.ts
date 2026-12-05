@@ -80,8 +80,7 @@ test("admin creates a family account, the parent activates it and sees every chi
     await expect(parent).not.toHaveURL(/\/login/);
     await parent.goto("/parent");
     const names = await sql<{ full_name: string }[]>`select full_name from students where guardian_id = ${g.id} and status = 'active'`;
-    const body = await parent.locator("main").innerText();
-    for (const n of names.slice(0, 3)) expect(body).toContain(n.full_name.split(" ")[0]);
+    for (const n of names.slice(0, 3)) await expect(parent.locator("main")).toContainText(n.full_name.split(" ")[0]);
 
     // Suspend: existing sessions end and sign-in is refused; reactivate restores it.
     await admin.goto(`/admin/students/${g.student_id}`);
@@ -268,7 +267,7 @@ test("an expired subscription makes the school read-only (after grace), never de
     expect(cron.status()).toBe(200);
     const [{ status }] = await sql<{ status: string }[]>`select status from subscriptions where school_id = 2`;
     expect(status).toBe("expired");
-    const [inv] = await sql<{ id: number }[]>`insert into platform_invoices (school_id, invoice_no, period, amount, status, due_on, months, billing_cycle, kind)
+    await sql`insert into platform_invoices (school_id, invoice_no, period, amount, status, due_on, months, billing_cycle, kind)
       values (2, ${`SP-E2E-${Date.now()}`}, 'E2E renewal', 15000, 'open', current_date, 1, 'monthly', 'renewal') returning id`;
     // The platform owner records the payment; that is what renews the subscription.
     const owner = await page.context().browser()!.newPage();
