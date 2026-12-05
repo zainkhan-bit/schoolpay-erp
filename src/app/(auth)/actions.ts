@@ -10,16 +10,19 @@ import {
   createToken,
   destroySession,
   hashPassword,
+  hashToken,
   MAX_FAILED_LOGINS,
   verifyPassword,
 } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/mailer";
+import { normalizeBackupCode, verifyTotp } from "@/lib/totp";
+import { DEMO_COOKIE, MFA_COOKIE, pendingChallenge } from "@/lib/mfa";
 import { roleConfig, type Role } from "@/lib/roles";
 import { cookies } from "next/headers";
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string[]>; ok?: string; devCode?: string; devLink?: string } | undefined;
 
-const MFA_COOKIE = "sp_mfa";
 
 // ── Sign in ──────────────────────────────────────────────────────────
 const loginSchema = z.object({
@@ -33,10 +36,10 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { email, password, next } = parsed.data;
 
-  const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean }[]>`
+  const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean; totp: boolean }[]>`
     select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash, u.onboarded_at is not null as onboarded,
       coalesce(u.access_expires_on < current_date, false) as expired,
-      (u.mfa_enabled or coalesce(ss.value->'mfaRequiredRoles' ? u.role::text, false)) as mfa_enabled, s.status as school_status
+      (u.mfa_enabled or coalesce(ss.value->'mfaRequiredRoles' ? u.role::text, false)) as mfa_enabled, s.status as school_status, u.totp_enabled_at is not null as totp
     from users u left join schools s on s.id = u.school_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
     where u.email = ${email}`;
@@ -61,13 +64,14 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
 
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : user.onboarded ? roleConfig[user.role].home : "/welcome";
 
-  if (user.mfa_enabled) {
-    const code = await createToken(user.id, "otp", 10);
+  if (user.mfa_enabled || user.totp) {
+    const challenge = await createToken(user.id, "mfa", 10);
     const jar = await cookies();
-    jar.set(MFA_COOKIE, JSON.stringify({ uid: user.id, next: safeNext }), { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
-    // No SMS provider in the demo: surface the code on the verification page.
-    jar.set("sp_mfa_demo", code, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
-    redirect("/verify");
+    jar.set(MFA_COOKIE, JSON.stringify({ c: challenge, next: safeNext }), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600 });
+    jar.delete(DEMO_COOKIE);
+    // Authenticator users type the code from their app; everyone else gets a code by email.
+    if (!user.totp) await issueEmailCode(user.id, true);
+    redirect(user.totp ? "/verify" : "/verify?method=email");
   }
 
   await createSession(user.id);
@@ -75,37 +79,96 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   redirect(safeNext);
 }
 
-// ── MFA ──────────────────────────────────────────────────────────────
-export async function verifyMfa(_: FormState, form: FormData): Promise<FormState> {
+// ── Two-step verification ────────────────────────────────────────────
+const MAX_CODE_ATTEMPTS = 5;
+
+/** Creates a fresh email code, unless one was sent in the last minute. */
+async function issueEmailCode(userId: number, afterPassword = false): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [recent] = await sql<{ wait: number; sent_hour: number }[]>`
+    select coalesce(ceil(extract(epoch from (max(created_at) + interval '60 seconds' - now())))::int, 0) as wait,
+      count(*) filter (where created_at > now() - interval '1 hour')::int as sent_hour
+    from auth_tokens where user_id = ${userId} and kind = 'otp' and created_at > now() - interval '1 hour'`;
+  // Right after a correct password a fresh code is always sent; the limits guard the resend button.
+  if (!afterPassword && recent && recent.wait > 0) return { ok: false, error: `Please wait ${recent.wait} seconds before asking for another code.` };
+  if (!afterPassword && recent && recent.sent_hour >= 6) return { ok: false, error: "Too many codes were sent in the last hour. Try again later or use another way to verify." };
+  const code = await createToken(userId, "otp", 10);
+  const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${userId}`;
+  const result = await sendCodeEmail(u.email, u.name, code);
   const jar = await cookies();
-  const raw = jar.get(MFA_COOKIE)?.value;
-  if (!raw) redirect("/login?expired=1");
-  const { uid, next } = JSON.parse(raw) as { uid: number; next: string };
-  const code = String(form.get("code") ?? "").replace(/\D/g, "");
-  if (code.length !== 6) return { fieldErrors: { code: ["Enter the six-digit code."] } };
-  const res = await checkToken("otp", code, uid);
-  if (!res.ok) {
-    if (res.reason === "too_many") return { error: "Too many incorrect codes. Request a new code." };
-    if (res.reason === "expired") return { error: "This code has expired. Request a new code." };
-    return { error: "That code is not correct. Check it and try again." };
-  }
-  await consumeToken(res.tokenId);
-  jar.delete(MFA_COOKIE);
-  jar.delete("sp_mfa_demo");
-  await createSession(uid);
-  const [u] = await sql<{ school_id: number | null }[]>`select school_id from users where id = ${uid}`;
-  await audit({ id: uid, schoolId: u?.school_id ?? null }, "auth.login", "user", uid, { mfa: true });
-  redirect(next);
+  if (result === "demo") jar.set(DEMO_COOKIE, code, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
+  if (result === "failed") return { ok: false, error: "We could not send the email just now. Try again in a minute, or use another way to verify." };
+  return { ok: true };
 }
 
-export async function resendMfa(): Promise<FormState> {
+async function failAttempt(challengeId: number, message: string): Promise<FormState> {
+  const [row] = await sql<{ attempts: number }[]>`update auth_tokens set attempts = attempts + 1 where id = ${challengeId} returning attempts`;
+  if (row && row.attempts >= MAX_CODE_ATTEMPTS) {
+    await consumeToken(challengeId);
+    const jar = await cookies();
+    jar.delete(MFA_COOKIE);
+    jar.delete(DEMO_COOKIE);
+    redirect("/login?error=mfa_attempts");
+  }
+  return { error: `${message} ${MAX_CODE_ATTEMPTS - (row?.attempts ?? 0)} tries left.` };
+}
+
+export async function verifyMfa(_: FormState, form: FormData): Promise<FormState> {
+  const ch = await pendingChallenge();
+  if (!ch) redirect("/login?expired=1");
+  const method = String(form.get("method") ?? "email");
+  const raw = String(form.get("code") ?? "").trim();
+  const [u] = await sql<{ school_id: number | null; totp_secret: string | null; totp_last_step: number }[]>`
+    select school_id, totp_secret, totp_last_step from users where id = ${ch.userId}`;
+
+  if (method === "app") {
+    if (!u.totp_secret) return { error: "Authenticator app is not set up for this account." };
+    if (raw.replace(/\D/g, "").length !== 6) return { fieldErrors: { code: ["Enter the six-digit code from your app."] } };
+    const step = verifyTotp(u.totp_secret, raw, Number(u.totp_last_step));
+    if (step === null) return failAttempt(ch.challengeId, "That code is not correct. Check the time on your phone and try again.");
+    const [{ ok }] = await sql<{ ok: boolean }[]>`update users set totp_last_step = ${step} where id = ${ch.userId} and totp_last_step < ${step} returning true as ok`.then((r) => (r.length ? r : [{ ok: false }]));
+    if (!ok) return failAttempt(ch.challengeId, "That code was already used. Wait for the next one.");
+  } else if (method === "backup") {
+    const code = normalizeBackupCode(raw);
+    if (code.length !== 8) return { fieldErrors: { code: ["Enter one of your backup codes, like k7wq-3m9x."] } };
+    const used = await sql`update backup_codes set used_at = now() where id = (
+      select id from backup_codes where user_id = ${ch.userId} and used_at is null and code_hash = ${hashToken(code)} limit 1) returning id`;
+    if (!used.length) return failAttempt(ch.challengeId, "That backup code is not valid or was already used.");
+    await audit({ id: ch.userId, schoolId: u.school_id }, "auth.backup_code_used", "user", ch.userId, {}, "warning");
+  } else {
+    const code = raw.replace(/\D/g, "");
+    if (code.length !== 6) return { fieldErrors: { code: ["Enter the six-digit code."] } };
+    const res = await checkToken("otp", code, ch.userId);
+    if (!res.ok) {
+      if (res.reason === "too_many") return { error: "Too many incorrect codes. Request a new code." };
+      if (res.reason === "expired") return { error: "This code has expired. Request a new code." };
+      return failAttempt(ch.challengeId, "That code is not correct. Check it and try again.");
+    }
+    await consumeToken(res.tokenId);
+  }
+
+  await consumeToken(ch.challengeId);
   const jar = await cookies();
-  const raw = jar.get(MFA_COOKIE)?.value;
-  if (!raw) redirect("/login?expired=1");
-  const { uid } = JSON.parse(raw) as { uid: number };
-  const code = await createToken(uid, "otp", 10);
-  jar.set("sp_mfa_demo", code, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
+  jar.delete(MFA_COOKIE);
+  jar.delete(DEMO_COOKIE);
+  await createSession(ch.userId);
+  await audit({ id: ch.userId, schoolId: u.school_id }, "auth.login", "user", ch.userId, { mfa: method });
+  redirect(ch.next);
+}
+
+/** Send (or re-send) an email code and switch the code step to it. */
+export async function resendMfa(): Promise<FormState> {
+  const ch = await pendingChallenge();
+  if (!ch) redirect("/login?expired=1");
+  const res = await issueEmailCode(ch.userId);
+  if (!res.ok) return { error: res.error };
   return { ok: "A new code has been sent." };
+}
+
+export async function switchToEmailCode() {
+  const ch = await pendingChallenge();
+  if (!ch) redirect("/login?expired=1");
+  const res = await issueEmailCode(ch.userId);
+  redirect(res.ok ? "/verify?method=email&sent=1" : `/verify?method=email&wait=1`);
 }
 
 // ── Sign out ─────────────────────────────────────────────────────────
@@ -118,12 +181,17 @@ export async function logout() {
 export async function requestReset(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   if (!z.string().email().safeParse(email).success) return { fieldErrors: { email: ["Enter a valid email address."] } };
-  const [user] = await sql<{ id: number }[]>`select id from users where email = ${email}`;
+  const [user] = await sql<{ id: number; name: string; recent: boolean }[]>`
+    select id, name, exists (select 1 from auth_tokens t where t.user_id = users.id and t.kind = 'reset' and t.created_at > now() - interval '60 seconds') as recent
+    from users where email = ${email} and status <> 'disabled'`;
   const message = "If an account exists for that email, a reset link is on its way. It expires in 30 minutes.";
-  if (!user) return { ok: message };
+  if (!user || user.recent) return { ok: message };
   const token = await createToken(user.id, "reset", 30);
-  // No email provider in the demo: show the link so the flow can be completed.
-  return { ok: message, devLink: `/reset-password?token=${token}` };
+  const link = `${await appUrl()}/reset-password?token=${token}`;
+  const sent = await sendLinkEmail(email, user.name, "reset", link);
+  await audit({ id: user.id, schoolId: null }, "auth.reset_requested", "user", user.id, { delivery: sent });
+  // Demo mode (no email provider configured): show the link so the flow can be completed.
+  return sent === "demo" ? { ok: message, devLink: `/reset-password?token=${token}` } : { ok: message };
 }
 
 const resetSchema = z
@@ -143,6 +211,8 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end, failed_logins = 0 where id = ${res.userId}`;
   await sql`delete from sessions where user_id = ${res.userId}`;
   await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
+  const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
+  if (u) await sendSecurityEmail(u.email, u.name, "Your password was changed", "The password for your School Pay account was just reset, and every device was signed out.");
   redirect("/login?reset=1");
 }
 

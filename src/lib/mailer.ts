@@ -1,0 +1,105 @@
+import "server-only";
+import { headers } from "next/headers";
+import nodemailer, { type Transporter } from "nodemailer";
+
+/**
+ * Outgoing email over SMTP (Gmail app password, Outlook, Brevo, any provider).
+ * Set SMTP_HOST, SMTP_USER and SMTP_PASS (plus optional SMTP_PORT and MAIL_FROM).
+ * Without them the app runs in demo mode and shows codes and links on screen instead.
+ */
+export const mailEnabled = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+
+let transport: Transporter | null = null;
+function getTransport() {
+  if (!transport) {
+    const port = Number(process.env.SMTP_PORT ?? 465);
+    transport = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port,
+      secure: port === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    });
+  }
+  return transport;
+}
+
+/** Absolute site address for links in emails: APP_URL, else the address the request came in on. */
+export async function appUrl() {
+  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+function layout(title: string, bodyHtml: string) {
+  return `<!doctype html><html><body style="margin:0;background:#f4f7f6;font-family:Arial,sans-serif;color:#172b33">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;border:1px solid #dfe7e5">
+<tr><td style="padding:28px 32px 8px"><span style="display:inline-block;width:36px;height:36px;border-radius:18px;background:#0d5f59;color:#fff;font-weight:bold;text-align:center;line-height:36px;font-size:13px">SP</span>
+<span style="font-weight:bold;font-size:16px;margin-left:8px;vertical-align:middle">School Pay</span></td></tr>
+<tr><td style="padding:8px 32px 28px"><h1 style="font-size:20px;margin:12px 0">${esc(title)}</h1>${bodyHtml}
+<p style="font-size:12px;color:#52646b;margin-top:28px">If you did not ask for this, you can ignore this email. Your account stays safe.</p></td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+export type MailResult = "sent" | "demo" | "failed";
+
+async function send(to: string, subject: string, text: string, html: string): Promise<MailResult> {
+  if (!mailEnabled()) return "demo";
+  try {
+    await getTransport().sendMail({ from: process.env.MAIL_FROM || `School Pay <${process.env.SMTP_USER}>`, to, subject, text, html });
+    return "sent";
+  } catch (e) {
+    console.error("[mail] send failed:", e instanceof Error ? e.message : e);
+    return "failed";
+  }
+}
+
+export function sendCodeEmail(to: string, name: string, code: string) {
+  return send(
+    to,
+    `${code} is your School Pay sign-in code`,
+    `Hi ${name},\n\nYour School Pay sign-in code is ${code}. It expires in 10 minutes.\n\nIf you did not try to sign in, change your password.`,
+    layout("Your sign-in code", `<p style="font-size:14px">Hi ${esc(name)}, use this code to finish signing in. It expires in 10 minutes.</p>
+<p style="font-size:32px;font-weight:bold;letter-spacing:8px;background:#ddf2ea;color:#0d5f59;border-radius:12px;padding:16px;text-align:center">${code}</p>
+<p style="font-size:12px;color:#52646b">Never share this code. School Pay staff will never ask for it.</p>`),
+  );
+}
+
+export function sendLinkEmail(to: string, name: string, kind: "reset" | "invite", link: string, schoolName?: string | null) {
+  const invite = kind === "invite";
+  const title = invite ? `You're invited to ${schoolName ?? "School Pay"}` : "Reset your password";
+  const intro = invite
+    ? `${schoolName ?? "Your school"} has created a School Pay account for you. Choose a password to get started. This link works for 7 days.`
+    : "We received a request to reset your School Pay password. This link works for 30 minutes and can be used once.";
+  const button = invite ? "Set my password" : "Reset password";
+  return send(
+    to,
+    title,
+    `Hi ${name},\n\n${intro}\n\n${link}`,
+    layout(title, `<p style="font-size:14px">Hi ${esc(name)}, ${esc(intro)}</p>
+<p style="margin:24px 0"><a href="${esc(link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">${button}</a></p>
+<p style="font-size:12px;color:#52646b;word-break:break-all">Or open this link: ${esc(link)}</p>`),
+  );
+}
+
+export function sendSecurityEmail(to: string, name: string, what: string, detail: string) {
+  return send(
+    to,
+    `Security alert: ${what}`,
+    `Hi ${name},\n\n${what}. ${detail}\n\nIf this was not you, reset your password right away.`,
+    layout(what, `<p style="font-size:14px">Hi ${esc(name)}, ${esc(detail)}</p><p style="font-size:14px">If this was not you, reset your password right away.</p>`),
+  );
+}
+
+/** Email a new user their "set your password" link. Admins still see the link on screen as a fallback. */
+export async function emailInvite(userId: number, token: string): Promise<MailResult> {
+  const { sql } = await import("./db");
+  const [u] = await sql<{ email: string; name: string; school: string | null }[]>`
+    select u.email, u.name, s.name as school from users u left join schools s on s.id = u.school_id where u.id = ${userId}`;
+  if (!u) return "failed";
+  return sendLinkEmail(u.email, u.name, "invite", `${await appUrl()}/reset-password?token=${token}`, u.school);
+}

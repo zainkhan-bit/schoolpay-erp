@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { emailInvite } from "@/lib/mailer";
 import { getSetting, saveSetting } from "@/lib/settings";
 
 const fail = (path: string, e: z.ZodError) => redirect(`${path}${path.includes("?") ? "&" : "?"}error=${String(e.issues[0]?.path[0] ?? "form")}`);
@@ -143,6 +144,7 @@ export async function inviteUser(form: FormData) {
   const id = await upsertStaffUser(user.schoolId, d.data, "invited");
   if (!id) redirect("/admin/users/invite?error=email_taken");
   const token = await createToken(id, "reset", 7 * 24 * 60);
+  await emailInvite(id, token);
   await sql`insert into notifications (user_id, title, body, link) values (${user.id}, 'Invitation created', ${`Invitation for ${d.data.name} is valid for 7 days.`}, '/admin/users')`;
   await audit(user, "user.invited", "user", id, { role: d.data.role }, "warning");
   redirect(`/admin/users?invited=${id}&link=${encodeURIComponent(`/reset-password?token=${token}`)}`);
@@ -157,7 +159,11 @@ export async function createUser(form: FormData) {
   const id = await upsertStaffUser(user.schoolId, d.data, d.data.status === "active" ? "active" : "invited", d.data.status === "active" ? d.data.password : undefined);
   if (!id) redirect("/admin/users/new?error=email_taken");
   let link = "";
-  if (d.data.status === "pending") link = `/reset-password?token=${await createToken(id, "reset", 7 * 24 * 60)}`;
+  if (d.data.status === "pending") {
+    const token = await createToken(id, "reset", 7 * 24 * 60);
+    await emailInvite(id, token);
+    link = `/reset-password?token=${token}`;
+  }
   await audit(user, "user.created", "user", id, { role: d.data.role, status: d.data.status }, "warning");
   redirect(`/admin/users?created=${id}${link ? `&link=${encodeURIComponent(link)}` : ""}`);
 }
@@ -167,6 +173,7 @@ export async function resendInvite(id: number) {
   const [u] = await sql<{ id: number }[]>`select id from users where id = ${id} and school_id = ${user.schoolId} and status = 'invited'`;
   if (!u) redirect("/admin/users?error=missing");
   const token = await createToken(id, "reset", 7 * 24 * 60);
+  await emailInvite(id, token);
   await audit(user, "user.invite_resent", "user", id);
   redirect(`/admin/users?invited=${id}&link=${encodeURIComponent(`/reset-password?token=${token}`)}`);
 }

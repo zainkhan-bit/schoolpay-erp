@@ -6,6 +6,7 @@ import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
+import { emailInvite } from "@/lib/mailer";
 
 const HR = ["school_admin", "hr_officer"] as const;
 const back = (form: FormData, fallback: string) => {
@@ -155,6 +156,7 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
     await sql`update employees set user_id = ${u.id} where id = ${empId}`;
     await audit(user, "user.invited", "user", u.id, { role: v.account_role });
     const token = await createToken(u.id, "reset", 60 * 24 * 7);
+    await emailInvite(u.id, token);
     revalidatePath("/hr/employees");
     redirect(`/hr/employees/${empId}?saved=1&invite=${token}`);
   }

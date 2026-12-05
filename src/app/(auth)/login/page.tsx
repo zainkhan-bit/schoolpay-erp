@@ -29,6 +29,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           </Notice>
         )}
         {error === "suspended" && <Notice tone="coral">This school&apos;s workspace is suspended. Contact School Pay support.</Notice>}
+        {error === "mfa_attempts" && <Notice tone="coral">Too many incorrect codes. Sign in again to get a new code.</Notice>}
         {sp.expired && <Notice tone="amber">Your session has expired. Sign in again to continue.</Notice>}
         {sp.signedout && <Notice>You have signed out.</Notice>}
         {sp.reset && <Notice>Your password has been changed. Sign in with the new password.</Notice>}
