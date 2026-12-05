@@ -79,7 +79,7 @@ export default async function TimetablePage({ searchParams }: PageProps<"/admin/
             { label: "Teacher timetable", value: "teacher", href: `/admin/timetable?view=teacher&teacher=${teacherId}` },
             { label: "Room timetable", value: "room", href: `/admin/timetable?view=room&room=${encodeURIComponent(room ?? "")}` },
             { label: "Student read-only view", value: "student", href: `/admin/timetable?view=student&section=${sectionId}` },
-            { label: "Cover today", value: "cover", href: "/admin/timetable?view=cover" },
+            { label: "Cover today", value: "cover", href: "/cover" },
           ]}
         />
       </div>

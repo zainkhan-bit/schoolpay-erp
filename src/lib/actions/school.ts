@@ -332,7 +332,7 @@ export async function saveAnnouncement(form: FormData) {
   const d = z.object({
     id: z.coerce.number().int().nonnegative().default(0),
     title: z.string().trim().min(5).max(120),
-    audience: z.enum(["all", "parents", "students", "staff"]),
+    audience: z.enum(["all", "parents", "students", "staff", "teachers"]),
     body: z.string().trim().min(10).max(4000),
     publish_on: z.union([z.literal(""), z.iso.date()]).default(""),
     pinned: z.string().optional(),
@@ -352,7 +352,7 @@ export async function saveAnnouncement(form: FormData) {
   }
   let delivered = 0;
   if (status === "published") {
-    const roles = { all: ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator", "parent", "student"], parents: ["parent"], students: ["student"], staff: ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator"] }[d.data.audience];
+    const roles = { all: ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator", "parent", "student"], parents: ["parent"], students: ["student"], staff: ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator"], teachers: ["teacher"] }[d.data.audience];
     const rows = await sql`insert into notifications (user_id, title, body, link)
       select id, ${`Notice: ${d.data.title}`}, ${d.data.body.slice(0, 140)}, '/notifications' from users
       where school_id = ${user.schoolId} and status = 'active' and role::text in ${sql(roles)} returning id`;

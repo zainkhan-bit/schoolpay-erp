@@ -21,7 +21,7 @@ export default async function StudentTimetable() {
   const day = dow === 0 ? 1 : dow;
   const [week, events] = await Promise.all([
     me.section_id ? getSectionWeek(user.schoolId, me.section_id) : Promise.resolve([]),
-    sql<{ title: string; starts_on: string }[]>`select title, starts_at::date::text as starts_on from calendar_events where school_id = ${user.schoolId} and starts_at::date between ${today}::date and ${today}::date + 7 order by starts_at limit 3`,
+    sql<{ title: string; starts_on: string }[]>`select title, starts_at::date::text as starts_on from calendar_events where school_id = ${user.schoolId} and audience in ('all','students') and kind <> 'cover' and starts_at::date between ${today}::date and ${today}::date + 7 order by starts_at limit 3`,
   ]);
   const todays = week.filter((s) => s.day === day).sort((a, b) => a.period - b.period);
   const free = PERIODS.length - todays.length;
