@@ -43,7 +43,7 @@ test("parent requests leave and the class teacher approves it", async ({ browser
 test("student submits homework", async ({ page }) => {
   await signIn(page, "student@cedar.edu.pk");
   await page.goto("/student/homework");
-  const open = page.locator('a:has-text("Open")').first();
+  const open = page.locator('main a[href*="open="]', { hasText: /^Open$/ }).first();
   test.skip(!(await open.count()), "No open homework");
   await open.click();
   await page.waitForURL(/open=/);

@@ -4,6 +4,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { getUser } from "@/lib/auth";
 import { getSchoolContext, getUnreadCounts } from "@/lib/queries/context";
 import { roleConfig } from "@/lib/roles";
+import { BackLink } from "./back-link";
 import { GlobalSearch } from "./global-search";
 
 /** Breadcrumb, title and subtitle, with the context, search, alerts and profile cluster (Command Center header). */
@@ -28,6 +29,7 @@ export async function PageHeader({
     <header data-app-header className="no-print mb-[25px] border-b border-line pb-[7px]">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 pt-[2px]">
+          {cfg && <BackLink home={cfg.home} links={[{ href: cfg.home, label: "dashboard" }, ...cfg.nav.flatMap((g) => g.items)]} />}
           <p className="text-[11px] font-bold text-brand uppercase">{crumb}</p>
           <h1 className="mt-2 text-[30px] leading-[normal] font-bold text-ink">{title}</h1>
           {subtitle && <p className="mt-[6px] mb-2 text-[12px] text-muted">{subtitle}</p>}
