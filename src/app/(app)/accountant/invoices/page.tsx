@@ -45,7 +45,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.generated && <div className="mb-4"><Notice>{sp.generated} invoices generated for {String(sp.period)}. Families can pay online straight away.</Notice></div>}
       {sp.reminded && <div className="mb-4"><Notice>Reminders sent to {sp.reminded} famil{sp.reminded === "1" ? "y" : "ies"}.</Notice></div>}
-      {sp.overdue && <div className="mb-4"><Notice>{sp.overdue} invoice(s) marked overdue.</Notice></div>}
+      {sp.overdue && <div className="mb-4"><Notice>{sp.overdue} invoice(s) marked overdue.{Number(sp.fined) > 0 ? ` Late fee added to ${sp.fined} invoice(s).` : ""}</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Issued" value={(latest?.issued ?? 0).toLocaleString()} note={latest?.period ?? "No invoices yet"} />
         <StatCard label="Collected" value={pkr(latest?.collected ?? 0, { compact: true })} note={`${pct}% of ${latest?.period ?? "billing"}`} tone="blue" />

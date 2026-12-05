@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/lib/cron-auth";
 import { sql } from "@/lib/db";
 import { flushDeliveries, linkBase } from "@/lib/delivery";
 import { deliverDueJobs } from "@/lib/notify";
@@ -11,12 +11,7 @@ export const maxDuration = 60;
  * Vercel Cron calls it with "Authorization: Bearer $CRON_SECRET"; any other scheduler can do the same.
  */
 export async function GET(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  const got = req.headers.get("authorization") ?? "";
-  const want = `Bearer ${secret}`;
-  if (!secret || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+  if (!cronAuthorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
   const schools = await sql<{ school_id: number }[]>`select distinct school_id from notification_jobs where status = 'scheduled' and scheduled_for <= now()`;
   let jobs = 0;
   for (const s of schools) jobs += await deliverDueJobs(s.school_id);

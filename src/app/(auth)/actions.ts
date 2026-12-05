@@ -15,6 +15,8 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { resolveLogin } from "@/lib/identity";
+import { parseLoginIdentifier } from "@/lib/identity-core";
 import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/mailer";
 import { normalizeBackupCode, verifyTotp } from "@/lib/totp";
 import { DEMO_COOKIE, MFA_COOKIE, pendingChallenge } from "@/lib/mfa";
@@ -32,7 +34,8 @@ const DUMMY_HASH = "$2b$10$MQdRxNlfQ3/4Iun08.XseuVHyrfKFNgManHlydOzGlE0HRDRy7cVS
 
 // ── Sign in ──────────────────────────────────────────────────────────
 const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address."),
+  // Email, institutional email or SchoolPay student ID
+  email: z.string().trim().toLowerCase().min(3, "Enter your email or student ID.").max(160),
   password: z.string().min(1, "Enter your password."),
   next: z.string().optional(),
 });
@@ -43,6 +46,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const { email, password, next } = parsed.data;
   // Throttle guessing: per network and per account, on top of the temporary lockout below.
   if (!(await limitByIp("login", 30, 900)) || !(await rateLimit(`login:email:${email}`, 15, 900))) redirect("/login?error=too_many");
+  const userId = await resolveLogin(email);
 
   const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean; totp: boolean; locked: boolean }[]>`
     select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash, u.onboarded_at is not null as onboarded,
@@ -50,7 +54,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
       (u.mfa_enabled or coalesce(ss.value->'mfaRequiredRoles' ? u.role::text, false)) as mfa_enabled, s.status as school_status, u.totp_enabled_at is not null as totp
     from users u left join schools s on s.id = u.school_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
-    where u.email = ${email}`;
+    where u.id = ${userId ?? 0}`;
 
   if (!user) {
     // Spend the same time as a real check so response time does not reveal which emails exist.
@@ -196,12 +200,17 @@ export async function logout() {
 
 // ── Forgot / reset password ──────────────────────────────────────────
 export async function requestReset(_: FormState, form: FormData): Promise<FormState> {
-  const email = String(form.get("email") ?? "").trim().toLowerCase();
-  if (!z.string().email().safeParse(email).success) return { fieldErrors: { email: ["Enter a valid email address."] } };
+  const identifier = String(form.get("email") ?? "").trim().toLowerCase();
+  if (parseLoginIdentifier(identifier).kind === "invalid") return { fieldErrors: { email: ["Enter your email or SchoolPay student ID."] } };
   if (!(await limitByIp("reset", 10, 3600))) return { error: "Too many reset requests from this network. Try again in an hour." };
-  const [user] = await sql<{ id: number; name: string; recent: boolean }[]>`
-    select id, name, exists (select 1 from auth_tokens t where t.user_id = users.id and t.kind = 'reset' and t.created_at > now() - interval '60 seconds') as recent
-    from users where email = ${email} and status <> 'disabled'`;
+  const userId = await resolveLogin(identifier);
+  // The link goes to the account's own contact email. Institutional addresses have no mailbox in SchoolPay,
+  // so those accounts are reset by the school office re-issuing an activation link.
+  const [user] = await sql<{ id: number; name: string; email: string; recent: boolean }[]>`
+    select id, name, email, exists (select 1 from auth_tokens t where t.user_id = users.id and t.kind = 'reset' and t.created_at > now() - interval '60 seconds') as recent
+    from users where id = ${userId ?? 0} and status not in ('disabled','suspended')
+      and not exists (select 1 from user_identities i where i.value = lower(users.email))`;
+  const email = user?.email ?? identifier;
   const message = "If an account exists for that email, a reset link is on its way. It expires in 30 minutes.";
   if (!user || user.recent) return { ok: message };
   const token = await createToken(user.id, "reset", 30);
@@ -226,7 +235,10 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   const res = await checkToken("reset", parsed.data.token);
   if (!res.ok) redirect("/reset-password/expired");
   await consumeToken(res.tokenId);
-  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end, failed_logins = 0, locked_until = null where id = ${res.userId}`;
+  // The link reached the account's mailbox, so the address is verified as well.
+  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end,
+    activated_at = coalesce(activated_at, case when status = 'invited' then now() end), email_verified_at = coalesce(email_verified_at, now()), failed_logins = 0, locked_until = null
+    where id = ${res.userId}`;
   await sql`delete from sessions where user_id = ${res.userId}`;
   await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
   const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
@@ -260,4 +272,22 @@ export async function registerSchool(_: FormState, form: FormData): Promise<Form
     insert into notifications (user_id, title, body, link)
     select id, 'New signup request', ${d.school_name + " · " + d.city}, '/platform/signup-requests' from users where role = 'super_admin'`;
   redirect("/register?submitted=1");
+}
+
+// ── Account activation (first sign-in) ─────────────────────────────
+export async function activateAccount(_: FormState, form: FormData): Promise<FormState> {
+  const parsed = resetSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  if (!(await limitByIp("activate", 20, 3600))) return { error: "Too many attempts from this network. Try again in an hour." };
+  const res = await checkToken("activate", parsed.data.token);
+  if (!res.ok) redirect("/activate?expired=1");
+  // Only accounts waiting for activation can be activated; a suspended or closed account stays closed.
+  const [u] = await sql<{ id: number; school_id: number | null }[]>`
+    update users set password_hash = ${await hashPassword(parsed.data.password)}, status = 'active', activated_at = now(), failed_logins = 0, locked_until = null
+    where id = ${res.userId} and status = 'invited' returning id, school_id`;
+  await consumeToken(res.tokenId);
+  if (!u) redirect("/activate?expired=1");
+  await sql`delete from sessions where user_id = ${u.id}`;
+  await audit({ id: u.id, schoolId: u.school_id }, "auth.account_activated", "user", u.id, {}, "info");
+  redirect("/login?activated=1");
 }

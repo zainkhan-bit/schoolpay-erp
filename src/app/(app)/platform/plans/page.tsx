@@ -19,8 +19,8 @@ const ERRORS: Record<string, string> = { name: "Plan names must be 2–40 charac
 export default async function Plans({ searchParams }: PageProps<"/platform/plans">) {
   await requireUser(["super_admin"]);
   const sp = await searchParams;
-  const plans = await sql<{ id: number; name: string; price_monthly: number; max_students: number; max_campuses: number; features: string[]; is_active: boolean; schools: number }[]>`
-    select p.id, p.name, p.price_monthly::float, p.max_students, p.max_campuses, p.features, p.is_active,
+  const plans = await sql<{ id: number; name: string; price_monthly: number; price_yearly: number | null; max_students: number; max_staff: number | null; max_campuses: number; max_storage_mb: number | null; trial_days: number; grace_days: number; features: string[]; is_active: boolean; schools: number }[]>`
+    select p.id, p.name, p.price_monthly::float, p.price_yearly::float, p.max_students, p.max_staff, p.max_campuses, p.max_storage_mb, p.trial_days, p.grace_days, p.features, p.is_active,
       (select count(*) from subscriptions s where s.plan_id = p.id and s.status in ('active','trial','past_due'))::int as schools
     from subscription_plans p order by p.price_monthly`;
   const edit = sp.new ? null : plans.find((p) => p.id === Number(sp.edit)) ?? plans[0];
@@ -35,7 +35,7 @@ export default async function Plans({ searchParams }: PageProps<"/platform/plans
           <Link key={p.id} href={`/platform/plans?edit=${p.id}`} aria-current={edit?.id === p.id ? "true" : undefined} className={`rounded-16 border bg-paper p-5 shadow-card ${edit?.id === p.id ? "border-brand" : "border-line hover:border-brand"}`}>
             <div className="flex items-center justify-between"><p className="text-[14px] font-bold text-ink">{p.name}</p>{!p.is_active && <Badge tone="gray">Hidden</Badge>}</div>
             <p className="mt-2 text-[20px] font-bold text-ink">{pkr(p.price_monthly)} <span className="text-[11px] font-normal text-muted">/ month</span></p>
-            <p className="mt-1 text-[11px] text-muted">Up to {num(p.max_students)} students · {p.max_campuses} campus{p.max_campuses > 1 ? "es" : ""} · {p.schools} school{p.schools === 1 ? "" : "s"}</p>
+            <p className="mt-1 text-[11px] text-muted">Up to {num(p.max_students)} students · {p.max_staff ? `${num(p.max_staff)} staff · ` : ""}{p.max_campuses} campus{p.max_campuses > 1 ? "es" : ""} · {p.trial_days}-day trial · {p.grace_days}-day grace · {p.schools} school{p.schools === 1 ? "" : "s"}</p>
           </Link>
         ))}
       </div>
@@ -52,6 +52,11 @@ export default async function Plans({ searchParams }: PageProps<"/platform/plans
               <FormField label="Price per month (PKR)" name="price_monthly"><Input id="price_monthly" name="price_monthly" type="number" min={0} step="1" required defaultValue={edit?.price_monthly} /></FormField>
               <FormField label="Student limit" name="max_students"><Input id="max_students" name="max_students" type="number" min={10} required defaultValue={edit?.max_students} /></FormField>
               <FormField label="Campus limit" name="max_campuses"><Input id="max_campuses" name="max_campuses" type="number" min={1} required defaultValue={edit?.max_campuses ?? 1} /></FormField>
+              <FormField label="Price per year (PKR)" name="price_yearly" hint="(empty = 10 months)"><Input id="price_yearly" name="price_yearly" type="number" min={0} step="1" defaultValue={edit?.price_yearly ?? ""} /></FormField>
+              <FormField label="Staff limit" name="max_staff" hint="(empty = unlimited)"><Input id="max_staff" name="max_staff" type="number" min={1} defaultValue={edit?.max_staff ?? ""} /></FormField>
+              <FormField label="Storage limit (MB)" name="max_storage_mb" hint="(empty = unlimited)"><Input id="max_storage_mb" name="max_storage_mb" type="number" min={100} defaultValue={edit?.max_storage_mb ?? ""} /></FormField>
+              <FormField label="Free trial (days)" name="trial_days"><Input id="trial_days" name="trial_days" type="number" min={0} max={90} required defaultValue={edit?.trial_days ?? 14} /></FormField>
+              <FormField label="Grace period after expiry (days)" name="grace_days"><Input id="grace_days" name="grace_days" type="number" min={0} max={60} required defaultValue={edit?.grace_days ?? 7} /></FormField>
               <FormField label="Features (one per line)" name="features" className="md:col-span-2"><Textarea id="features" name="features" rows={5} defaultValue={edit?.features.join("\n")} /></FormField>
               <label className="flex items-center gap-2 text-[12px] font-bold text-ink"><input type="checkbox" name="is_active" defaultChecked={edit?.is_active ?? true} className="size-4" /> Offered to new schools</label>
             </div>
