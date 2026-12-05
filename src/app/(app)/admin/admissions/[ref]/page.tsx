@@ -44,6 +44,7 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
       <div className="mb-4 flex flex-col gap-2">
         {sp.approved && <Notice>Approved and enrolled. A student record and the first fee invoice were created.</Notice>}
         {sp.error === "checks" && <Notice tone="coral">Complete every verification check before approving.</Notice>}
+        {sp.error === "plan_limit" && <Notice tone="coral">Your plan&apos;s student limit is reached. Upgrade the plan in Billing before admitting more students.</Notice>}
         {sp.error === "note" && <Notice tone="coral">Write what the guardian should change.</Notice>}
       </div>
 
