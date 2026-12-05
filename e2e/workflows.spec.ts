@@ -97,3 +97,12 @@ test("reports download as a real PDF", async ({ page }) => {
   const r = await page.request.get("/reports/fees/pdf");
   expect(r.headers()["content-type"]).toBe("application/pdf");
 });
+
+test("every inner page has a back link to its section", async ({ page }) => {
+  await signIn(page, "admin@cedar.edu.pk");
+  await page.goto("/admin");
+  await expect(page.getByRole("link", { name: /^Back/ })).toHaveCount(0);
+  await page.goto("/admin/students/1");
+  await Promise.all([page.waitForURL(/\/admin\/students$/), page.getByRole("link", { name: "Back to Students" }).click()]);
+  await Promise.all([page.waitForURL(/\/admin$/), page.getByRole("link", { name: "Back to dashboard" }).click()]);
+});
