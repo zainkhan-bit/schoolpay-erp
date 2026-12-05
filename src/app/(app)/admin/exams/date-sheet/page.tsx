@@ -43,7 +43,7 @@ export default async function DateSheetPage({ searchParams }: PageProps<"/admin/
   return (
     <>
       <PageHeader title="Exam date sheet" subtitle="Generate a paper-by-paper schedule for each class, adjust it, then publish it to students and parents."
-        actions={<ButtonLink href={`/admin/exams?exam=${exam?.id ?? ""}`} variant="secondary" size="sm">Exams & results</ButtonLink>} />
+        actions={<>{exam && <ButtonLink href={`/print/date-sheet?exam=${exam.id}&class=all`} variant="secondary" size="sm">Print date sheets</ButtonLink>}<ButtonLink href={`/admin/exams?exam=${exam?.id ?? ""}`} variant="secondary" size="sm">Exams & results</ButtonLink></>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{sp.error === "too_short" ? `The date range has ${sp.have} exam days but a class needs ${sp.need}. Widen the range, allow Saturdays or reduce rest days.` : ERR[sp.error] ?? "Please check the form."}</Notice></div>}
       {sp.generated && <div className="mb-4"><Notice>Date sheet generated. Review it, then publish.</Notice></div>}
       {sp.saved && <div className="mb-4"><Notice>Paper updated.</Notice></div>}

@@ -70,6 +70,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Announcements", href: "/admin/announcements" },
           { label: "Complaints", href: "/admin/complaints" },
           { label: "Reports", href: "/admin/reports" },
+          { label: "Bulk printing", href: "/print" },
         ],
       },
       {
@@ -105,6 +106,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Homework", href: "/teacher/homework" },
           { label: "Timetable", href: "/teacher/timetable" },
           { label: "Course content", href: "/teacher/content" },
+          { label: "Print sheets", href: "/print" },
           { label: "Academic calendar", href: "/calendar" },
           { label: "Messages", href: "/inbox" },
         ],
@@ -132,6 +134,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Receive payment", href: "/accountant/collect" },
           { label: "Cash book", href: "/accountant/cash-book" },
           { label: "Invoices", href: "/accountant/invoices" },
+          { label: "Print fee vouchers", href: "/print" },
           { label: "Expenses", href: "/accountant/expenses" },
           { label: "Reconciliation", href: "/accountant/reconciliation" },
           { label: "Refunds", href: "/accountant/refunds" },
