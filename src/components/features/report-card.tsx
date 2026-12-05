@@ -18,7 +18,7 @@ export async function ReportCard({ exam, studentId, scale, position, classSize }
   const overall = total ? (obtained / total) * 100 : null;
   const g = gradeFor(overall, scale);
   return (
-    <article className="mx-auto max-w-[760px] break-after-page rounded-16 border border-line bg-paper p-8 shadow-card print:shadow-none">
+    <article className="mx-auto max-w-[760px] rounded-16 border border-line bg-paper p-8 shadow-card print:shadow-none">
       <header className="flex items-start justify-between border-b-2 border-brand pb-4">
         <div><p className="text-[20px] font-bold text-brand">{s.school}</p><p className="text-[12px] text-muted">Report card · {exam.name} ({exam.term})</p></div>
         <div className="text-right"><p className="text-[28px] font-bold text-ink">{g?.grade ?? "—"}</p><p className="text-[11px] text-muted">{overall != null ? `${overall.toFixed(1)}%` : "Incomplete"}</p></div>

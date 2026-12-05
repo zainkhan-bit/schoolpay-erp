@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ReportCard } from "@/components/features/report-card";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/form";
-import { PrintButton } from "@/components/ui/print-button";
 import { requireSchoolUser } from "@/lib/auth";
 import { gradeFor, rank } from "@/lib/grading";
 import { getScale, getSectionResults, listExams } from "@/lib/queries/exams";
@@ -22,21 +20,17 @@ export default async function ReportCardsPage({ searchParams }: PageProps<"/admi
   const section = sections.find((s) => s.id === Number(sp.section)) ?? sections.find((s) => s.label.endsWith("6A")) ?? sections[0];
   const results = await getSectionResults(exam.id, section.id);
   const ranks = rank(results, (r) => (r.total ? r.obtained / r.total : 0));
-  const printing = sp.print === "1";
   const qs = `exam=${exam.id}&section=${section.id}`;
   return (
     <>
       <div className="no-print">
-        <PageHeader title="Report cards" subtitle={`${exam.name} · ${section.label} · ${results.length} students`} actions={printing ? <PrintButton>Print all</PrintButton> : <ButtonLink href={`/admin/exams/report-cards?${qs}&print=1`} size="sm">Generate all report cards</ButtonLink>} />
+        <PageHeader title="Report cards" subtitle={`${exam.name} · ${section.label} · ${results.length} students`} actions={<><ButtonLink href={`/print/results?${qs}`} size="sm" variant="secondary">Print result sheet</ButtonLink><ButtonLink href={`/print/report-cards?${qs}`} size="sm">Print all report cards</ButtonLink></>} />
         <form action="/admin/exams/report-cards" className="mb-6 flex flex-wrap gap-2">
           <Select name="exam" defaultValue={exam.id} aria-label="Exam" className="w-64">{exams.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>
           <Select name="section" defaultValue={section.id} aria-label="Section" className="w-40">{sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</Select>
           <button className="h-[42px] rounded-12 border border-line bg-paper px-4 text-[12px] font-bold">Show</button>
         </form>
       </div>
-      {printing ? (
-        <div className="space-y-8">{results.map((r) => <ReportCard key={r.student_id} exam={exam} studentId={r.student_id} scale={scale} position={ranks.get(r)} classSize={results.length} />)}</div>
-      ) : (
         <Card className="p-5">
           <CardHeader title="Class results" subtitle="Position is by overall percentage" />
           <div className="mt-4 overflow-x-auto">
@@ -59,7 +53,6 @@ export default async function ReportCardsPage({ searchParams }: PageProps<"/admi
             </table>
           </div>
         </Card>
-      )}
     </>
   );
 }

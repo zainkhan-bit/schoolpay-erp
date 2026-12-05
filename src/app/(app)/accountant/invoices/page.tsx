@@ -40,7 +40,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
   const pct = latest?.billed ? Math.round((100 * latest.collected) / latest.billed) : 0;
   return (
     <>
-      <PageHeader title="Invoices & reminders" subtitle="Billing, balances and family follow-up" actions={<form action={markOverdue}><Button size="sm" variant="secondary">Mark past-due as overdue</Button></form>} />
+      <PageHeader title="Invoices & reminders" subtitle="Billing, balances and family follow-up" actions={<>{latest && <ButtonLink href={`/print/vouchers?period=${encodeURIComponent(latest.period)}&open=1`} size="sm" variant="secondary">Print vouchers</ButtonLink>}<form action={markOverdue}><Button size="sm" variant="secondary">Mark past-due as overdue</Button></form></>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.generated && <div className="mb-4"><Notice>{sp.generated} invoices generated for {String(sp.period)}. Families can pay online straight away.</Notice></div>}
       {sp.reminded && <div className="mb-4"><Notice>Reminders sent to {sp.reminded} famil{sp.reminded === "1" ? "y" : "ies"}.</Notice></div>}
