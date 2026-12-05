@@ -8,6 +8,7 @@ export type Security = { mfaRequiredRoles: string[]; sessionTimeoutMinutes: numb
 export const DEFAULTS = {
   ai: { enabled: true, allowStudentData: false, allowFinanceData: true, allowedRoles: ["school_admin"], retentionDays: 30, approvalRequired: true } as AiPolicy,
   localization: { languages: ["en", "ur"], default: "en", alternate: "ur", direction: "auto", timezone: "Asia/Karachi", currency: "PKR", dateFormat: "DD MMM YYYY", numberFormat: "1,234,567.89", rtlForUrdu: true } as Localization,
+  notifications: { email: true, whatsapp: true } as { email: boolean; whatsapp: boolean },
   security: { mfaRequiredRoles: ["school_admin"], sessionTimeoutMinutes: 30, passwordMinLength: 10, ipAllowlist: [], retentionYears: 7 } as Security,
 };
 

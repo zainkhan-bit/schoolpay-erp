@@ -72,6 +72,9 @@ export async function submitApplication(form: FormData) {
     for (const b of buffers) await tx`insert into application_files (application_id, name, mime, size, data) values (${a.id}, ${b.name}, ${b.mime}, ${b.size}, ${b.data})`;
     return refNo;
   });
+  await sql`insert into notifications (user_id, title, body, link, category)
+    select id, 'New admission application', ${`${d.data.student_name} applied online (${ref}).`}, ${`/admin/admissions/${ref}`}, 'admissions'
+    from users where school_id = ${school.id} and role = 'school_admin' and status = 'active'`;
   await audit({ id: null, schoolId: school.id }, "admission.online_submitted", "application", ref, { files: files.length });
   redirect(`/apply?school=${encodeURIComponent(slug)}&sent=${ref}`);
 }
