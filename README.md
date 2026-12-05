@@ -109,11 +109,18 @@ No real money moves and no messages leave the system in the demo:
 - **Teachers-only announcements**: announcements can target teachers only, in addition to everyone, staff, parents or students.
 
 ## Sign-in security
-- Passwords hashed with bcrypt; 5 wrong passwords lock the account; every sign-in event is in the audit log.
+- Passwords hashed with bcrypt; 5 wrong passwords lock the account for 15 minutes (a password reset unlocks it); every sign-in event is in the audit log.
+- Rate limits (kept in the database, so they hold across servers): sign-in per network and per account, password reset, school registration, online admission, contact forms, school lookup and certificate checks.
+- Browser security headers on every page: Content-Security-Policy, HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy.
+- Fee challans and receipts are visible only to the school admin, accountants and the student's own family; payslips only to HR, accounts, the admin and the employee.
+- Uploaded files are checked by their content, not only their name or type label.
 - Two-step verification with three methods: **authenticator app** (Google or Microsoft Authenticator, RFC 6238 codes, set up by QR code), **email code** (6 digits, 10 minutes), and **10 one-time backup codes**.
 - Each sign-in challenge allows 5 wrong codes; email codes can be resent once a minute and at most 6 times an hour.
 - Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
 - My account shows signed-in devices, with "Sign out all other devices".
+- Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`, default `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`). Every other account needs real email, an authenticator app or a backup code.
+- The built-in payment provider page is a simulator. Before taking real payments, set `PAYMENTS_LIVE=1` so only the provider's signed webhook can confirm a payment.
+- Local test servers can set `RATE_LIMITS=off` so the test suite can sign in many times from the same machine.
 - Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
 
 ## Team

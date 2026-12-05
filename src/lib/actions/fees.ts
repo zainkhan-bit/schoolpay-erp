@@ -38,7 +38,7 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
     const plan = allocatePayment(open, d.amount);
     if ("error" in plan) return plan;
 
-    const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from payments`;
+    const [{ n }] = await tx<{ n: number }[]>`select nextval('receipt_no_seq')::int as n`;
     let first: string | null = null;
     let k = 0;
     for (const { id: invoiceId, apply } of plan.lines) {

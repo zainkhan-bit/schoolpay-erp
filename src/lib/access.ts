@@ -18,6 +18,12 @@ export async function canViewStudent(user: SessionUser, studentId: number) {
   return false;
 }
 
+/** Fee records (challans, receipts): finance staff, and the student's own family. */
+export async function canViewStudentFees(user: SessionUser, studentId: number) {
+  if (!["school_admin", "accountant", "parent", "student"].includes(user.role)) return false;
+  return canViewStudent(user, studentId);
+}
+
 /** Children linked to a parent account. */
 export async function getChildrenForParent(userId: number) {
   return sql<{ id: number; full_name: string; class_label: string; section_id: number | null; admission_no: string; roll_no: number | null }[]>`

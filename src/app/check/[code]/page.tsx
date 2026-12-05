@@ -4,13 +4,16 @@ import { PublicShell } from "@/components/shell/public-shell";
 import { audit } from "@/lib/auth";
 import { DOC_KINDS, documentVars, getDocumentByCode } from "@/lib/documents";
 import { longDate } from "@/lib/format";
+import { limitByIp } from "@/lib/rate-limit";
 
 export const metadata: Metadata = { title: "Certificate verification · School Pay", robots: { index: false } };
 
 /** Public check. Shows only what is printed on the document itself, never contact details. */
 export default async function VerifyResult({ params }: PageProps<"/check/[code]">) {
   const code = decodeURIComponent((await params).code).replace(/[^a-z0-9]/gi, "").slice(0, 20);
-  const doc = code ? await getDocumentByCode(code) : undefined;
+  // Limit lookups per network so codes cannot be guessed by trying many in a row.
+  const allowed = await limitByIp("verify-document", 30, 900);
+  const doc = code && allowed ? await getDocumentByCode(code) : undefined;
   const vars = doc ? await documentVars(doc) : null;
   if (doc) await audit({ id: null, schoolId: doc.school_id }, "document.verified", "document", doc.id, { result: doc.status });
   const holder = vars?.student_name ?? vars?.employee_name ?? vars?.candidate_name;
@@ -21,7 +24,7 @@ export default async function VerifyResult({ params }: PageProps<"/check/[code]"
         <div className={`rounded-16 border p-8 shadow-card ${!doc ? "border-line bg-paper" : ok ? "border-brand bg-mint" : "border-coral bg-coral-soft"}`}>
           <p className="text-[12px] font-bold tracking-wide uppercase text-muted">Code {code}</p>
           <h1 className="mt-2 text-[26px] font-bold text-ink">{!doc ? "No document found" : ok ? "Valid document" : "This document was revoked"}</h1>
-          {!doc && <p className="mt-2 text-[14px] text-muted">Check the code and try again. Codes are 10 letters and numbers.</p>}
+          {!doc && <p className="mt-2 text-[14px] text-muted">{allowed ? "Check the code and try again. Codes are 10 letters and numbers." : "Too many checks from this network. Wait 15 minutes and try again."}</p>}
           {doc && (
             <dl className="mt-6 grid gap-4 text-[14px] sm:grid-cols-2">
               <div><dt className="text-[11px] font-bold text-muted uppercase">Document</dt><dd className="font-bold text-ink">{DOC_KINDS[doc.kind] ?? doc.title}</dd></div>

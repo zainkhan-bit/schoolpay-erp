@@ -7,6 +7,7 @@ import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
 import { pkr, todayISO } from "../format";
+import { safePath } from "@/lib/safe-path";
 
 const FIN = ["school_admin", "accountant"] as const;
 const fin = () => requireSchoolUser([...FIN]);
@@ -148,7 +149,7 @@ export async function payExpense(id: number) {
 export async function reconcilePayments(form: FormData) {
   const user = await fin();
   const ids = form.getAll("payment").map(Number).filter(Boolean);
-  const back = String(form.get("back") ?? "/accountant/reconciliation");
+  const back = safePath(form.get("back"), "/accountant/reconciliation");
   if (!ids.length) redirect(`${back}${back.includes("?") ? "&" : "?"}error=select`);
   const rows = await sql`update payments set reconciled = true where school_id = ${user.schoolId} and id in ${sql(ids)} and status = 'completed' and not reconciled returning id`;
   await audit(user, "payments.reconciled", "payment", "", { count: rows.length });

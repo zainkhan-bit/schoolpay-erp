@@ -19,10 +19,16 @@ import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/m
 import { normalizeBackupCode, verifyTotp } from "@/lib/totp";
 import { DEMO_COOKIE, MFA_COOKIE, pendingChallenge } from "@/lib/mfa";
 import { roleConfig, type Role } from "@/lib/roles";
+import { limitByIp, rateLimit } from "@/lib/rate-limit";
+import { safePath } from "@/lib/safe-path";
+import { showCodesOnScreen } from "@/lib/mailer";
 import { cookies } from "next/headers";
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string[]>; ok?: string; devCode?: string; devLink?: string } | undefined;
 
+
+// A real bcrypt hash of a random string, compared against when the email is unknown.
+const DUMMY_HASH = "$2b$10$MQdRxNlfQ3/4Iun08.XseuVHyrfKFNgManHlydOzGlE0HRDRy7cVS";
 
 // ── Sign in ──────────────────────────────────────────────────────────
 const loginSchema = z.object({
@@ -35,34 +41,41 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { email, password, next } = parsed.data;
+  // Throttle guessing: per network and per account, on top of the temporary lockout below.
+  if (!(await limitByIp("login", 30, 900)) || !(await rateLimit(`login:email:${email}`, 15, 900))) redirect("/login?error=too_many");
 
-  const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean; totp: boolean }[]>`
+  const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean; totp: boolean; locked: boolean }[]>`
     select u.id, u.role, u.school_id, u.status, u.failed_logins, u.password_hash, u.onboarded_at is not null as onboarded,
-      coalesce(u.access_expires_on < current_date, false) as expired,
+      coalesce(u.access_expires_on < current_date, false) as expired, coalesce(u.locked_until > now(), false) as locked,
       (u.mfa_enabled or coalesce(ss.value->'mfaRequiredRoles' ? u.role::text, false)) as mfa_enabled, s.status as school_status, u.totp_enabled_at is not null as totp
     from users u left join schools s on s.id = u.school_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
     where u.email = ${email}`;
 
   if (!user) {
+    // Spend the same time as a real check so response time does not reveal which emails exist.
+    await verifyPassword(password, DUMMY_HASH);
     await audit(null, "auth.failed_login", "user", email, {}, "warning");
     redirect("/login?error=invalid");
   }
-  if (user.status === "locked") redirect("/account-locked");
+  if (user.status === "locked" || user.locked) redirect("/account-locked");
   if (user.status !== "active" || user.expired) redirect("/login?error=invalid");
 
   if (!(await verifyPassword(password, user.password_hash))) {
     const [{ failed_logins }] = await sql<{ failed_logins: number }[]>`
-      update users set failed_logins = failed_logins + 1,
-        status = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS} then 'locked' else status end
-      where id = ${user.id} returning failed_logins`;
+      update users set failed_logins = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS} then 0 else failed_logins + 1 end,
+        locked_until = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS} then now() + interval '15 minutes' else locked_until end
+      where id = ${user.id} returning case when locked_until > now() then ${MAX_FAILED_LOGINS} else failed_logins end as failed_logins`;
     await audit({ id: user.id, schoolId: user.school_id }, "auth.failed_login", "user", user.id, { attempts: failed_logins }, "warning");
-    if (failed_logins >= MAX_FAILED_LOGINS) redirect("/account-locked");
-    redirect(`/login?error=invalid&left=${MAX_FAILED_LOGINS - failed_logins}`);
+    if (failed_logins >= MAX_FAILED_LOGINS) {
+      await audit({ id: user.id, schoolId: user.school_id }, "auth.locked", "user", user.id, { minutes: 15 }, "critical");
+      redirect("/account-locked");
+    }
+    redirect("/login?error=invalid");
   }
   if (user.school_status === "suspended") redirect("/login?error=suspended");
 
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : user.onboarded ? roleConfig[user.role].home : "/welcome";
+  const safeNext = safePath(next, user.onboarded ? roleConfig[user.role].home : "/welcome");
 
   if (user.mfa_enabled || user.totp) {
     const challenge = await createToken(user.id, "mfa", 10);
@@ -95,7 +108,11 @@ async function issueEmailCode(userId: number, afterPassword = false): Promise<{ 
   const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${userId}`;
   const result = await sendCodeEmail(u.email, u.name, code);
   const jar = await cookies();
-  if (result === "demo") jar.set(DEMO_COOKIE, code, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
+  if (result === "demo") {
+    // Without an email provider the code is shown on screen, but only for the public demo accounts.
+    if (!showCodesOnScreen(u.email)) return { ok: false, error: "Email is not set up for this school yet, so a code cannot be sent. Use your authenticator app or a backup code." };
+    jar.set(DEMO_COOKIE, code, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
+  }
   if (result === "failed") return { ok: false, error: "We could not send the email just now. Try again in a minute, or use another way to verify." };
   return { ok: true };
 }
@@ -181,6 +198,7 @@ export async function logout() {
 export async function requestReset(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   if (!z.string().email().safeParse(email).success) return { fieldErrors: { email: ["Enter a valid email address."] } };
+  if (!(await limitByIp("reset", 10, 3600))) return { error: "Too many reset requests from this network. Try again in an hour." };
   const [user] = await sql<{ id: number; name: string; recent: boolean }[]>`
     select id, name, exists (select 1 from auth_tokens t where t.user_id = users.id and t.kind = 'reset' and t.created_at > now() - interval '60 seconds') as recent
     from users where email = ${email} and status <> 'disabled'`;
@@ -191,7 +209,7 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
   const sent = await sendLinkEmail(email, user.name, "reset", link);
   await audit({ id: user.id, schoolId: null }, "auth.reset_requested", "user", user.id, { delivery: sent });
   // Demo mode (no email provider configured): show the link so the flow can be completed.
-  return sent === "demo" ? { ok: message, devLink: `/reset-password?token=${token}` } : { ok: message };
+  return sent === "demo" && showCodesOnScreen(email) ? { ok: message, devLink: `/reset-password?token=${token}` } : { ok: message };
 }
 
 const resetSchema = z
@@ -208,7 +226,7 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   const res = await checkToken("reset", parsed.data.token);
   if (!res.ok) redirect("/reset-password/expired");
   await consumeToken(res.tokenId);
-  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end, failed_logins = 0 where id = ${res.userId}`;
+  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end, failed_logins = 0, locked_until = null where id = ${res.userId}`;
   await sql`delete from sessions where user_id = ${res.userId}`;
   await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
   const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
@@ -232,6 +250,7 @@ export async function registerSchool(_: FormState, form: FormData): Promise<Form
   const parsed = registerSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const d = parsed.data;
+  if (!(await limitByIp("register", 5, 3600))) return { error: "Too many requests from this network. Try again in an hour." };
   const [dup] = await sql`select 1 from signup_requests where email = ${d.email} and status in ('new','ready','needs_info')`;
   if (dup) return { error: "A request with this email is already being reviewed." };
   await sql`

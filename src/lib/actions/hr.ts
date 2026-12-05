@@ -7,11 +7,11 @@ import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth"
 import { randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
 import { emailInvite } from "@/lib/mailer";
+import { safePath } from "@/lib/safe-path";
 
 const HR = ["school_admin", "hr_officer"] as const;
 const back = (form: FormData, fallback: string) => {
-  const b = String(form.get("back") ?? "");
-  return b.startsWith("/") ? b : fallback;
+  return safePath(form.get("back"), fallback);
 };
 const withParam = (url: string, p: string) => `${url}${url.includes("?") ? "&" : "?"}${p}`;
 

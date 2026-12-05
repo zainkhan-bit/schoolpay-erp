@@ -80,6 +80,9 @@ export async function completeCheckout(intentId: string, outcome: "succeeded" | 
     select p.invoice_id, p.amount::float, p.gateway, p.status, i.invoice_no, i.student_id from payment_intents p join invoices i on i.id = p.invoice_id
     where p.id = ${intentId} and p.created_by = ${user.id} and p.created_at > now() - interval '30 minutes'`;
   if (!pi || pi.status !== "created") redirect("/parent/fees?error=session");
+  // The built-in provider page is a simulator. Once real gateways are connected (PAYMENTS_LIVE=1), only the
+  // provider's signed webhook may mark a payment as succeeded, never the family's browser.
+  if (outcome === "succeeded" && process.env.PAYMENTS_LIVE === "1") redirect(`/parent/fees/pay/${pi.invoice_no}/pending?intent=${intentId}`);
   if (outcome !== "succeeded") {
     await sql`update payment_intents set status = ${outcome} where id = ${intentId}`;
     await audit(user, `checkout.${outcome}`, "invoice", pi.invoice_no, {}, outcome === "failed" ? "warning" : "info");
@@ -89,7 +92,7 @@ export async function completeCheckout(intentId: string, outcome: "succeeded" | 
     const [inv] = await tx<{ balance: number }[]>`select (amount - discount + fine - paid)::float as balance from invoices where id = ${pi.invoice_id} for update`;
     const amount = Math.min(pi.amount, inv.balance);
     if (amount <= 0) return null;
-    const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from payments`;
+    const [{ n }] = await tx<{ n: number }[]>`select nextval('receipt_no_seq')::int as n`;
     const receiptNo = `RCPT-${String(n).padStart(6, "0")}`;
     const ref = `TXN${Date.now().toString().slice(-9)}`;
     const [p] = await tx<{ id: number }[]>`insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, gateway, received_by)

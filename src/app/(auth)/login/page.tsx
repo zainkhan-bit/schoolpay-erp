@@ -15,7 +15,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const user = await getUser();
   if (user) redirect(roleConfig[user.role].home);
   const error = sp.error as string | undefined;
-  const left = sp.left as string | undefined;
   const [school] = typeof sp.school === "string" ? await sql<{ name: string; city: string }[]>`select name, city from schools where slug = ${sp.school} and status <> 'suspended'` : [];
 
   return (
@@ -25,9 +24,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         {error === "invalid" && (
           <Notice tone="coral">
             Check your sign-in details. We could not sign you in with that email and password.
-            {left && ` ${left} attempt${left === "1" ? "" : "s"} left before the account is locked.`}
+            {" "}After 5 wrong tries the account is locked for 15 minutes.
           </Notice>
         )}
+        {error === "too_many" && <Notice tone="coral">Too many sign-in attempts from this network. Wait 15 minutes and try again.</Notice>}
         {error === "suspended" && <Notice tone="coral">This school&apos;s workspace is suspended. Contact School Pay support.</Notice>}
         {error === "mfa_attempts" && <Notice tone="coral">Too many incorrect codes. Sign in again to get a new code.</Notice>}
         {sp.expired && <Notice tone="amber">Your session has expired. Sign in again to continue.</Notice>}

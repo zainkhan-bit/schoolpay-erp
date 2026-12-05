@@ -9,6 +9,10 @@ import nodemailer, { type Transporter } from "nodemailer";
  */
 export const mailEnabled = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
+/** Email domains of the public demo accounts. Their codes and links may be shown on screen when no email provider is set up. */
+const demoDomains = () => (process.env.DEMO_EMAIL_DOMAINS ?? "cedar.edu.pk,beacon.edu.pk,schoolpay.pk").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+export const showCodesOnScreen = (email: string) => !mailEnabled() && demoDomains().includes(email.split("@")[1]?.toLowerCase() ?? "");
+
 let transport: Transporter | null = null;
 function getTransport() {
   if (!transport) {
@@ -26,6 +30,8 @@ function getTransport() {
 /** Absolute site address for links in emails: APP_URL, else the address the request came in on. */
 export async function appUrl() {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
+  // On Vercel the production address is known, so links never depend on request headers.
+  if (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");

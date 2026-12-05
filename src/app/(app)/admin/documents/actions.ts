@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { DOC_KINDS, issueDocument } from "@/lib/documents";
 import { date, longDate } from "@/lib/format";
 import { findStudentByAdmission } from "@/lib/queries/documents";
+import { safePath } from "@/lib/safe-path";
 
 const qs = (form: FormData) => new URLSearchParams([...form.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)]));
 
@@ -73,7 +74,7 @@ export async function approveDocument(id: number) {
 export async function revokeDocument(id: number, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const reason = String(form.get("reason") ?? "").trim();
-  const back = String(form.get("back") ?? "/admin/documents/history");
+  const back = safePath(form.get("back"), "/admin/documents/history");
   if (reason.length < 4) redirect(`${back}${back.includes("?") ? "&" : "?"}revoke=${id}&error=reason`);
   await sql`update documents set status = 'revoked', data = data || ${sql.json({ revoke_reason: reason, revoked_at: new Date().toISOString() })} where id = ${id} and school_id = ${user.schoolId} and status <> 'revoked'`;
   await audit(user, "document.revoked", "document", id, { reason }, "warning");

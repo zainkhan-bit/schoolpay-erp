@@ -6,11 +6,11 @@ import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { FINE_PER_DAY, LIMITS, LOAN_DAYS } from "@/lib/queries/library";
+import { safePath } from "@/lib/safe-path";
 
 const ROLES = ["librarian", "school_admin"] as const;
 const go = (form: FormData, fallback: string, p: string) => {
-  const b = String(form.get("back") ?? "");
-  const url = b.startsWith("/") ? b : fallback;
+  const url = safePath(form.get("back"), fallback);
   redirect(`${url}${url.includes("?") ? "&" : "?"}${p}`);
 };
 

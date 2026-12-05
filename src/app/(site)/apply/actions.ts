@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { typeMatches } from "@/lib/file-type";
+import { limitByIp } from "@/lib/rate-limit";
 
 const ALLOWED = ["application/pdf", "image/jpeg", "image/png"];
 const MAX_FILE = 2 * 1024 * 1024;
@@ -28,6 +30,7 @@ const schema = z.object({
 export async function submitApplication(form: FormData) {
   const slug = String(form.get("school") ?? "");
   const back = `/apply?school=${encodeURIComponent(slug)}`;
+  if (!(await limitByIp("apply", 10, 3600))) redirect(`${back}&error=rate#form`);
   const d = schema.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
   if (!d.success) redirect(`${back}&error=${String(d.error.issues[0]?.path[0] ?? "form")}#form`);
   const [school] = await sql<{ id: number }[]>`select id from schools where slug = ${slug} and status in ('active','trial')`;
@@ -53,6 +56,7 @@ export async function submitApplication(form: FormData) {
   if (recent >= 3) redirect(`${back}&error=rate#form`);
 
   const buffers = await Promise.all(files.map(async (f) => ({ name: f.name.slice(0, 120), mime: f.type, size: f.size, data: Buffer.from(await f.arrayBuffer()) })));
+  if (buffers.some((b) => !typeMatches(b.data, b.mime))) redirect(`${back}&error=files#form`);
   const ref = await sql.begin(async (tx) => {
     const year = new Date().getFullYear();
     const [{ n }] = await tx<{ n: number }[]>`
