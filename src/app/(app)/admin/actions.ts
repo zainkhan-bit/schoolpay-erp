@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { safePath } from "@/lib/safe-path";
 
 /** Assign the least-busy free, present teacher to cover a period today. */
 export async function assignCover(form: FormData) {
@@ -49,5 +50,5 @@ export async function sendFeeReminders(form: FormData) {
     where i.school_id = ${user.schoolId} and i.status in ('overdue','partial') and i.due_on < date_trunc('month', current_date)`;
   await audit(user, "fees.reminders_sent", "invoice", "", { families, portal_notifications: rows.length });
   revalidatePath("/admin");
-  redirect(`${String(form.get("back") ?? "/admin")}?reminders=${families}`);
+  redirect(`${safePath(form.get("back"), "/admin")}?reminders=${families}`);
 }

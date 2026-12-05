@@ -7,6 +7,7 @@ import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
 import { pkr, todayISO } from "../format";
+import { safePath } from "@/lib/safe-path";
 
 const FIN = ["school_admin", "accountant"] as const;
 const fin = () => requireSchoolUser([...FIN]);
@@ -66,22 +67,32 @@ export async function generateInvoices(form: FormData) {
   const [exists] = await sql`select 1 from invoices where school_id = ${user.schoolId} and period = ${period} limit 1`;
   if (exists) redirect(`/accountant/invoices?error=exists&period=${encodeURIComponent(period)}`);
   const n = await sql.begin(async (tx) => {
-    const [{ seq }] = await tx<{ seq: number }[]>`select coalesce(max(nullif(regexp_replace(invoice_no, '\\D', '', 'g'), '')::bigint % 100000), 0)::int as seq from invoices where school_id = ${user.schoolId}`;
+    // Invoice numbers are unique across every school, so number them under one lock and re-check the period inside it
+    // (two clicks or two accountants at once can no longer bill a month twice or collide on a number).
+    await tx`select pg_advisory_xact_lock(hashtext('schoolpay.invoice_no'))`;
+    const [dup] = await tx`select 1 from invoices where school_id = ${user.schoolId} and period = ${period} limit 1`;
+    if (dup) return -1;
+    const [{ seq }] = await tx<{ seq: number }[]>`select coalesce(max((regexp_match(invoice_no, '(\\d+)$'))[1]::bigint), 0)::int as seq from invoices`;
     const rows = await tx<{ student_id: number; amount: number; discount: number; lines: { d: string; a: number }[] }[]>`
       select s.id as student_id, sum(f.amount)::float as amount,
         round(sum(f.amount) * coalesce((select max(c.percent) from concessions c where c.student_id = s.id and c.status = 'approved'), 0) / 100)::float as discount,
         json_agg(json_build_object('d', f.name, 'a', f.amount)) as lines
       from students s join sections se on se.id = s.section_id join fee_structures f on f.class_id = se.class_id and f.frequency = 'monthly'
       where s.school_id = ${user.schoolId} and s.status = 'active' group by s.id order by s.id`;
-    let k = seq;
-    for (const r of rows) {
-      k++;
-      const [inv] = await tx<{ id: number }[]>`insert into invoices (school_id, student_id, invoice_no, period, issued_on, due_on, amount, discount, status)
-        values (${user.schoolId}, ${r.student_id}, ${`INV-${y}-${String(k).padStart(5, "0")}`}, ${period}, current_date, ${due}, ${r.amount}, ${r.discount}, 'unpaid') returning id`;
-      for (const l of r.lines) await tx`insert into invoice_lines (invoice_id, description, amount) values (${inv.id}, ${l.d}, ${l.a})`;
+    // Insert in batches (one round trip per 1,000 students) instead of one query per invoice and line.
+    const nos = new Map(rows.map((r, i) => [r.student_id, `INV-${y}-${String(seq + i + 1).padStart(5, "0")}`]));
+    for (let i = 0; i < rows.length; i += 1000) {
+      const chunk = rows.slice(i, i + 1000);
+      const ids = await tx<{ id: number; student_id: number }[]>`insert into invoices ${tx(chunk.map((r) => ({
+        school_id: user.schoolId, student_id: r.student_id, invoice_no: nos.get(r.student_id)!, period, issued_on: todayISO(), due_on: due, amount: r.amount, discount: r.discount, status: "unpaid",
+      })))} returning id, student_id`;
+      const byStudent = new Map(ids.map((x) => [x.student_id, x.id]));
+      const lines = chunk.flatMap((r) => r.lines.map((l) => ({ invoice_id: byStudent.get(r.student_id)!, description: l.d, amount: l.a })));
+      for (let j = 0; j < lines.length; j += 5000) await tx`insert into invoice_lines ${tx(lines.slice(j, j + 5000))}`;
     }
     return rows.length;
   });
+  if (n < 0) redirect(`/accountant/invoices?error=exists&period=${encodeURIComponent(period)}`);
   await audit(user, "invoices.generated", "invoice", period, { count: n, due });
   revalidatePath("/accountant/invoices");
   redirect(`/accountant/invoices?generated=${n}&period=${encodeURIComponent(period)}`);
@@ -102,7 +113,8 @@ export async function remindFamilies(form: FormData) {
     select g.user_id, g.name, sum(i.amount - i.discount + i.fine - i.paid)::float as balance
     from guardians g join students s on s.guardian_id = g.id join invoices i on i.student_id = s.id and i.status in ('unpaid','partial','overdue')
     where g.school_id = ${user.schoolId} and g.id in ${sql(ids)} group by g.id`;
-  for (const r of rows) if (r.user_id) await sql`insert into notifications (user_id, title, body, link) values (${r.user_id}, 'Fee reminder', ${`Dear ${r.name}, ${pkr(r.balance)} is outstanding. Pay online from the Fees page.`}, '/parent/fees')`;
+  const notes = rows.filter((r) => r.user_id).map((r) => ({ user_id: r.user_id!, title: "Fee reminder", body: `Dear ${r.name}, ${pkr(r.balance)} is outstanding. Pay online from the Fees page.`, link: "/parent/fees" }));
+  if (notes.length) await sql`insert into notifications ${sql(notes)}`;
   await sql`insert into notification_jobs (school_id, channel, audience, title, body, scheduled_for, status, recipients, delivered, created_by, sent_at)
     values (${user.schoolId}, 'sms', 'outstanding', 'Fee reminder (selected families)', 'Manual reminder from the receivables queue', now(), 'sent', ${rows.length}, ${rows.length}, ${user.id}, now())`;
   await audit(user, "invoices.reminders_sent", "guardian", ids.join(","), { count: rows.length });
@@ -148,7 +160,7 @@ export async function payExpense(id: number) {
 export async function reconcilePayments(form: FormData) {
   const user = await fin();
   const ids = form.getAll("payment").map(Number).filter(Boolean);
-  const back = String(form.get("back") ?? "/accountant/reconciliation");
+  const back = safePath(form.get("back"), "/accountant/reconciliation");
   if (!ids.length) redirect(`${back}${back.includes("?") ? "&" : "?"}error=select`);
   const rows = await sql`update payments set reconciled = true where school_id = ${user.schoolId} and id in ${sql(ids)} and status = 'completed' and not reconciled returning id`;
   await audit(user, "payments.reconciled", "payment", "", { count: rows.length });

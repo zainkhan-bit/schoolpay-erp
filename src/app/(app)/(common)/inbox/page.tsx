@@ -39,6 +39,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
       <PageHeader title="Messages" subtitle="Conversations with teachers, families and the school office" />
       {sp.error === "recipient" && <div className="mb-4"><Notice tone="coral">Choose someone you are allowed to message.</Notice></div>}
       {sp.error === "body" && <div className="mb-4"><Notice tone="coral">Write a message (up to 2,000 characters).</Notice></div>}
+      {sp.error === "rate" && <div className="mb-4"><Notice tone="coral">You have sent a lot of messages in a short time. Please wait a few minutes.</Notice></div>}
       <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
         <Card className="p-2">
           <div className="flex items-center justify-between p-3"><p className="text-[14px] font-bold text-ink">Conversations</p><Link href="/inbox?new=1" className="text-[12px] font-bold text-brand">New message</Link></div>

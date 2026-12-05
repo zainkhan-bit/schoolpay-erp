@@ -5,7 +5,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Notice } from "@/components/ui/form";
 import { StatusBadge } from "@/components/ui/badge";
-import { canViewStudent } from "@/lib/access";
+import { canViewStudentFees } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { dateTime, pkr, titleCase } from "@/lib/format";
 import { getReceipt } from "@/lib/queries/fees";
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Payment receipt · School Pay" };
 export default async function ReceiptPage({ params, searchParams }: PageProps<"/receipts/[no]">) {
   const user = await requireUser();
   const r = await getReceipt((await params).no);
-  if (!r || !(await canViewStudent(user, r.student_id))) notFound();
+  if (!r || !(await canViewStudentFees(user, r.student_id))) notFound();
   const isNew = !!(await searchParams).new;
   const back = user.role === "parent" ? "/parent/fees" : user.role === "accountant" ? "/accountant/collect" : user.role === "school_admin" ? "/admin/fees" : roleConfig[user.role].home;
 

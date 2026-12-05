@@ -11,6 +11,6 @@ export async function GET(_req: Request, ctx: RouteContext<"/admin/admissions/[r
     where f.id = ${Number(id) || 0} and a.ref_no = ${ref} and a.school_id = ${user.schoolId}`;
   if (!f) return new Response("Not found", { status: 404 });
   return new Response(new Uint8Array(f.data), {
-    headers: { "content-type": f.mime, "content-disposition": `inline; filename="${f.name.replace(/[^\w.\- ]/g, "_")}"`, "x-content-type-options": "nosniff", "cache-control": "private, no-store" },
+    headers: { "content-type": f.mime, "content-disposition": `inline; filename="${f.name.replace(/[^\w.\- ]/g, "_")}"`, "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "private, no-store" },
   });
 }

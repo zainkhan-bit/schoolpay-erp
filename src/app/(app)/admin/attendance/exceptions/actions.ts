@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { safePath } from "@/lib/safe-path";
 
 /** Resolve several exceptions at once; "present"/"absent" also write the attendance record. */
 export async function resolveExceptions(form: FormData) {
@@ -11,7 +12,7 @@ export async function resolveExceptions(form: FormData) {
   const ids = form.getAll("ids").map(Number).filter(Boolean);
   const outcome = String(form.get("outcome") ?? "present");
   const note = String(form.get("note") ?? "").trim();
-  const back = String(form.get("back") ?? "/admin/attendance/exceptions");
+  const back = safePath(form.get("back"), "/admin/attendance/exceptions");
   if (!ids.length) redirect(`${back}${back.includes("?") ? "&" : "?"}error=none`);
   const rows = await sql<{ id: number; student_id: number | null; employee_id: number | null; on_date: string }[]>`
     select id, student_id, employee_id, on_date::text from attendance_exceptions where id in ${sql(ids)} and school_id = ${user.schoolId} and status = 'open'`;

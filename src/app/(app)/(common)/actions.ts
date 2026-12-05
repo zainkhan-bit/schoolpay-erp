@@ -7,6 +7,7 @@ import { audit, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { getSetting } from "@/lib/settings";
 import { canMessage } from "@/lib/messaging";
+import { rateLimit } from "@/lib/rate-limit";
 
 export async function markAllRead() {
   const user = await requireUser();
@@ -38,13 +39,15 @@ export async function changePassword(form: FormData) {
   const next = String(form.get("next") ?? "");
   const confirm = String(form.get("confirm") ?? "");
   const minLen = user.schoolId ? (await getSetting(user.schoolId, "security")).passwordMinLength : 10;
+  if (!(await rateLimit(`password-change:${user.id}`, 10, 3600))) redirect("/account?error=current#password");
   const [u] = await sql<{ password_hash: string }[]>`select password_hash from users where id = ${user.id}`;
   if (!(await verifyPassword(current, u.password_hash))) redirect("/account?error=current#password");
   if (next.length < minLen || !/[A-Za-z]/.test(next) || !/\d/.test(next)) redirect(`/account?error=weak&min=${minLen}#password`);
   if (next !== confirm) redirect("/account?error=mismatch#password");
   if (next === current) redirect("/account?error=same#password");
   await sql`update users set password_hash = ${await hashPassword(next)} where id = ${user.id}`;
-  await sql`delete from sessions where user_id = ${user.id} and last_seen_at < now() - interval '1 second' and id not in (select id from sessions where user_id = ${user.id} order by last_seen_at desc limit 1)`;
+  // Every other device is signed out; this one stays signed in.
+  await sql`delete from sessions where user_id = ${user.id} and id <> ${user.sessionId}`;
   await audit(user, "account.password_changed", "user", user.id, {}, "warning");
   redirect("/account?saved=password#password");
 }
@@ -74,6 +77,7 @@ export async function sendMessage(form: FormData) {
   const body = String(form.get("body") ?? "").trim();
   if (!to || !(await canMessage(user, to))) redirect("/inbox?error=recipient");
   if (body.length < 2 || body.length > 2000) redirect(`/inbox?with=${to}&error=body`);
+  if (!(await rateLimit(`message:${user.id}`, 40, 600))) redirect(`/inbox?with=${to}&error=rate`);
   await sql`insert into messages (school_id, sender_id, recipient_id, subject, body) values (${user.schoolId}, ${user.id}, ${to}, ${subject}, ${body})`;
   await sql`insert into notifications (user_id, title, body, link) values (${to}, ${`New message from ${user.name}`}, ${body.slice(0, 140)}, ${`/inbox?with=${user.id}`})`;
   revalidatePath("/inbox");

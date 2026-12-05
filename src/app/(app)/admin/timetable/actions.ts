@@ -22,6 +22,9 @@ export async function updateSlot(slotId: number, back: string, form: FormData) {
   const room = String(form.get("room") ?? "").trim();
   const force = form.get("force") === "on";
   const sep = back.includes("?") ? "&" : "?";
+  // Subject and teacher ids come from the form: they must be this school's.
+  if (teacherId && !(await sql`select 1 from employees where id = ${teacherId} and school_id = ${user.schoolId}`).length) redirect(back);
+  if (subjectId && !(await sql`select 1 from subjects where id = ${subjectId} and school_id = ${user.schoolId}`).length) redirect(back);
   if (!force) {
     const [t] = teacherId ? await sql<{ section: string }[]>`
       select c.name || se.name as section from timetable_slots ts join sections se on se.id = ts.section_id join classes c on c.id = se.class_id
@@ -43,6 +46,8 @@ export async function coverSlot(slotId: number, form: FormData) {
   const slot = await ownedSlot(user.schoolId, slotId);
   const cover = Number(form.get("cover_teacher_id"));
   if (!slot || !cover) redirect("/admin/timetable?view=cover");
+  const [own] = await sql`select 1 from employees where id = ${cover} and school_id = ${user.schoolId} and status = 'active'`;
+  if (!own) redirect("/admin/timetable?view=cover");
   await sql`
     insert into cover_assignments (school_id, slot_id, on_date, absent_teacher_id, cover_teacher_id)
     values (${user.schoolId}, ${slot.id}, current_date, ${slot.teacher_id}, ${cover})

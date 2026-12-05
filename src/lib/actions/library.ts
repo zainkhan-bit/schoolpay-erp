@@ -6,11 +6,11 @@ import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { FINE_PER_DAY, LIMITS, LOAN_DAYS } from "@/lib/queries/library";
+import { safePath } from "@/lib/safe-path";
 
 const ROLES = ["librarian", "school_admin"] as const;
 const go = (form: FormData, fallback: string, p: string) => {
-  const b = String(form.get("back") ?? "");
-  const url = b.startsWith("/") ? b : fallback;
+  const url = safePath(form.get("back"), fallback);
   redirect(`${url}${url.includes("?") ? "&" : "?"}${p}`);
 };
 
@@ -51,17 +51,27 @@ export async function issueBook(form: FormData) {
   const days = Math.min(60, Math.max(1, Number(form.get("days")) || LOAN_DAYS));
   const back = `/library/issue?member=${kind}-${memberId}`;
   if (!memberId || !bookId) redirect(`${back}&error=missing`);
+  // The borrower must belong to this school (ids come from the form).
+  const [own] = kind === "staff"
+    ? await sql`select 1 from employees where id = ${memberId} and school_id = ${user.schoolId} and status <> 'resigned'`
+    : await sql`select 1 from students where id = ${memberId} and school_id = ${user.schoolId} and status = 'active'`;
+  if (!own) redirect(`${back}&error=missing`);
   const col = kind === "staff" ? sql`employee_id` : sql`student_id`;
   const [m] = await sql<{ open: number; overdue: number }[]>`
     select count(*) filter (where returned_on is null)::int as open, count(*) filter (where returned_on is null and due_on < current_date)::int as overdue
     from book_loans where school_id = ${user.schoolId} and ${col} = ${memberId}`;
   if (m.overdue > 0) redirect(`${back}&error=overdue`);
   if (m.open >= (kind === "staff" ? LIMITS.staff : LIMITS.student)) redirect(`${back}&error=limit`);
-  const [b] = await sql<{ id: number }[]>`update books set available = available - 1 where id = ${bookId} and school_id = ${user.schoolId} and available > 0 returning id`;
-  if (!b) redirect(`${back}&error=stock`);
-  const [loan] = await sql<{ id: number }[]>`
-    insert into book_loans (school_id, book_id, student_id, employee_id, issued_on, due_on, issued_by)
-    values (${user.schoolId}, ${bookId}, ${kind === "staff" ? null : memberId}, ${kind === "staff" ? memberId : null}, current_date, current_date + ${days}::int, ${user.id}) returning id`;
+  // Take the copy and record the loan together, so a failed insert can't lose a copy from stock.
+  const loan = await sql.begin(async (tx) => {
+    const [b] = await tx<{ id: number }[]>`update books set available = available - 1 where id = ${bookId} and school_id = ${user.schoolId} and available > 0 returning id`;
+    if (!b) return null;
+    const [row] = await tx<{ id: number }[]>`
+      insert into book_loans (school_id, book_id, student_id, employee_id, issued_on, due_on, issued_by)
+      values (${user.schoolId}, ${bookId}, ${kind === "staff" ? null : memberId}, ${kind === "staff" ? memberId : null}, current_date, current_date + ${days}::int, ${user.id}) returning id`;
+    return row;
+  });
+  if (!loan) redirect(`${back}&error=stock`);
   await audit(user, "library.book_issued", "book_loan", loan.id, { bookId, kind, memberId });
   revalidatePath("/library");
   redirect(`${back}&issued=1`);

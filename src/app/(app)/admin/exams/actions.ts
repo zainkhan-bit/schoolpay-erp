@@ -88,22 +88,30 @@ export async function saveMarks(examId: number, sectionId: number, subjectId: nu
   const [ok] = await sql<{ status: string }[]>`
     select e.status from exams e join sections se on se.id = ${sectionId} join classes c on c.id = se.class_id
     where e.id = ${examId} and e.school_id = ${user.schoolId} and c.school_id = ${user.schoolId}
+      and exists (select 1 from section_subjects ss where ss.section_id = se.id and ss.subject_id = ${subjectId})
       ${user.role === "teacher" ? sql`and exists (select 1 from section_subjects ss join employees em on em.id = ss.teacher_id where ss.section_id = se.id and ss.subject_id = ${subjectId} and em.user_id = ${user.id})` : sql``}`;
   const sep = back.includes("?") ? "&" : "?";
   if (!ok) redirect(`${back}${sep}error=access`);
   if (ok.status === "published" && user.role === "teacher") redirect(`${back}${sep}error=published`);
-  const max = Number(form.get("max_marks")) || 100;
+  const max = Math.min(1000, Math.max(1, Number(form.get("max_marks")) || 100));
   let bad = 0;
+  const rows: { student_id: number; marks: number | null; remarks: string }[] = [];
   for (const [k, v] of form.entries()) {
     if (!k.startsWith("m_")) continue;
     const studentId = Number(k.slice(2));
+    if (!Number.isInteger(studentId) || studentId <= 0) continue;
     const raw = String(v).trim().toUpperCase();
     const marks = raw === "" ? null : raw === "AB" ? 0 : Number(raw);
     if (marks !== null && (!Number.isFinite(marks) || marks < 0 || marks > max)) { bad++; continue; }
-    const remarks = raw === "AB" ? "Absent" : String(form.get(`r_${studentId}`) ?? "");
+    rows.push({ student_id: studentId, marks, remarks: (raw === "AB" ? "Absent" : String(form.get(`r_${studentId}`) ?? "")).slice(0, 200) });
+  }
+  // The whole sheet in one statement; only students of this section are written.
+  if (rows.length) {
     await sql`
       insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, remarks, entered_by)
-      select ${examId}, id, ${subjectId}, ${marks}, ${max}, ${remarks}, ${user.id} from students where id = ${studentId} and section_id = ${sectionId}
+      select ${examId}, s.id, ${subjectId}, r.marks, ${max}, r.remarks, ${user.id}
+      from jsonb_to_recordset(${sql.json(rows)}) as r(student_id int, marks numeric, remarks text)
+      join students s on s.id = r.student_id and s.section_id = ${sectionId}
       on conflict (exam_id, student_id, subject_id) do update set marks = excluded.marks, max_marks = excluded.max_marks, remarks = excluded.remarks, entered_by = excluded.entered_by`;
   }
   await audit(user, "exam.marks_saved", "exam", examId, { sectionId, subjectId, rejected: bad });

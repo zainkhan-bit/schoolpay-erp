@@ -4,7 +4,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import { PrintButton } from "@/components/ui/print-button";
-import { canViewStudent } from "@/lib/access";
+import { canViewStudentFees } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, pkr } from "@/lib/format";
@@ -18,7 +18,7 @@ export default async function InvoicePage({ params }: PageProps<"/invoices/[no]"
     select i.*, s.full_name as student_name, s.admission_no, coalesce(c.name || se.name, '—') as class_label, g.name as guardian_name, sc.name as school_name, sc.address as school_address
     from invoices i join students s on s.id = i.student_id left join sections se on se.id = s.section_id left join classes c on c.id = se.class_id
     left join guardians g on g.id = s.guardian_id join schools sc on sc.id = i.school_id where i.invoice_no = ${no}`;
-  if (!inv || !(await canViewStudent(user, inv.student_id))) notFound();
+  if (!inv || !(await canViewStudentFees(user, inv.student_id))) notFound();
   const lines = await sql<{ description: string; amount: number }[]>`select description, amount from invoice_lines where invoice_id = ${inv.id} order by id`;
   const total = inv.amount - inv.discount + inv.fine;
   const balance = total - inv.paid;

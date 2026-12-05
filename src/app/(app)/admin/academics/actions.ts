@@ -37,6 +37,14 @@ export async function updateSection(sectionId: number, form: FormData) {
   const [sec] = await sql`select se.id from sections se join classes c on c.id = se.class_id where se.id = ${sectionId} and c.school_id = ${user.schoolId}`;
   if (!sec) return;
   const teacher = Number(form.get("class_teacher_id")) || null;
+  // Every teacher and subject id in the form must belong to this school.
+  const teacherIds = [teacher, Number(form.get("add_teacher")) || null, ...[...form.entries()].filter(([k]) => k.startsWith("subj_")).map(([, v]) => Number(v) || null)].filter((x): x is number => !!x);
+  if (teacherIds.length) {
+    const [{ n }] = await sql<{ n: number }[]>`select count(distinct id)::int as n from employees where school_id = ${user.schoolId} and id in ${sql([...new Set(teacherIds)])}`;
+    if (n !== new Set(teacherIds).size) return;
+  }
+  const addSubject = Number(form.get("add_subject"));
+  if (addSubject && !(await sql`select 1 from subjects where id = ${addSubject} and school_id = ${user.schoolId}`).length) return;
   await sql`update sections set room = ${String(form.get("room") ?? "")}, capacity = ${Number(form.get("capacity")) || 35}, class_teacher_id = ${teacher} where id = ${sectionId}`;
   // subject allocations: fields like subj_<subjectId> = teacherId ('' removes teacher, 'remove' drops subject)
   for (const [k, v] of form.entries()) {

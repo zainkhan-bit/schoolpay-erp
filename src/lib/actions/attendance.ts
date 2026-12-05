@@ -33,14 +33,12 @@ export async function saveRegister(sectionId: number, onDate: string, _: Registe
   const newlyAbsent = await sql.begin(async (tx) => {
     const before = await tx<{ student_id: number; status: string }[]>`select student_id, status from attendance where on_date = ${onDate} and student_id in ${tx(rows.map((r) => r.student_id))}`;
     const prev = new Map(before.map((b) => [b.student_id, b.status]));
-    for (const r of rows) {
-      await tx`
-        insert into attendance (school_id, student_id, on_date, status, source, note, marked_by, marked_at)
-        values (${user.schoolId}, ${r.student_id}, ${onDate}, ${r.status}, 'manual', ${r.note}, ${user.id}, now())
-        on conflict (student_id, on_date) do update set status = excluded.status, note = excluded.note, marked_by = excluded.marked_by,
-          marked_at = case when attendance.status = excluded.status then attendance.marked_at else now() end,
-          source = case when attendance.status = excluded.status then attendance.source else 'manual' end`;
-    }
+    // The whole register in one statement.
+    await tx`
+      insert into attendance ${tx(rows.map((r) => ({ school_id: user.schoolId, student_id: r.student_id, on_date: onDate, status: r.status, source: "manual", note: r.note, marked_by: user.id })))}
+      on conflict (student_id, on_date) do update set status = excluded.status, note = excluded.note, marked_by = excluded.marked_by,
+        marked_at = case when attendance.status = excluded.status then attendance.marked_at else now() end,
+        source = case when attendance.status = excluded.status then attendance.source else 'manual' end`;
     return rows.filter((r) => r.status === "absent" && prev.get(r.student_id) !== "absent").map((r) => r.student_id);
   });
 

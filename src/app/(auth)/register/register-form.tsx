@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionForm } from "@/components/ui/action-form";
 import Link from "next/link";
 import { useActionState } from "react";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
@@ -10,7 +11,7 @@ export function RegisterForm({ plans, defaultPlan }: { plans: { id: number; name
   const [state, action] = useActionState<FormState, FormData>(registerSchool, undefined);
   const e = state?.fieldErrors ?? {};
   return (
-    <form action={action} className="grid gap-4 sm:grid-cols-2" noValidate>
+    <ActionForm action={action} className="grid gap-4 sm:grid-cols-2" noValidate>
       {state?.error && (
         <div className="sm:col-span-2">
           <Notice tone="coral">{state.error}</Notice>
@@ -56,6 +57,6 @@ export function RegisterForm({ plans, defaultPlan }: { plans: { id: number; name
       <div className="sm:col-span-2">
         <SubmitButton pendingText="Submitting…">Submit request</SubmitButton>
       </div>
-    </form>
+    </ActionForm>
   );
 }

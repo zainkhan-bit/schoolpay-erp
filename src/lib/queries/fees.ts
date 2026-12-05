@@ -63,6 +63,6 @@ export async function getReceipt(receiptNo: string) {
 }
 
 export async function nextReceiptNo() {
-  const [r] = await sql<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from payments`;
+  const [r] = await sql<{ n: number }[]>`select (last_value + case when is_called then 1 else 0 end)::int as n from receipt_no_seq`;
   return `RCPT-${String(r.n).padStart(6, "0")}`;
 }

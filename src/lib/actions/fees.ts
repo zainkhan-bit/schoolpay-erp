@@ -38,12 +38,11 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
     const plan = allocatePayment(open, d.amount);
     if ("error" in plan) return plan;
 
-    const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from payments`;
     let first: string | null = null;
-    let k = 0;
     for (const { id: invoiceId, apply } of plan.lines) {
-      const receiptNo = `RCPT-${String(n + k).padStart(6, "0")}`;
-      k++;
+      // One sequence value per receipt: a payment split over several invoices must not reuse the next payment's numbers.
+      const [{ n }] = await tx<{ n: number }[]>`select nextval('receipt_no_seq')::int as n`;
+      const receiptNo = `RCPT-${String(n).padStart(6, "0")}`;
       first ??= receiptNo;
       const [p] = await tx<{ id: number }[]>`
         insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, received_by)

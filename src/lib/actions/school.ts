@@ -7,6 +7,7 @@ import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth"
 import { sql } from "@/lib/db";
 import { emailInvite } from "@/lib/mailer";
 import { getSetting, saveSetting } from "@/lib/settings";
+import { typeMatches } from "@/lib/file-type";
 
 const fail = (path: string, e: z.ZodError) => redirect(`${path}${path.includes("?") ? "&" : "?"}error=${String(e.issues[0]?.path[0] ?? "form")}`);
 const admin = () => requireSchoolUser(["school_admin"]);
@@ -216,7 +217,9 @@ async function getBranding(schoolId: number): Promise<Branding> {
 async function readImage(file: FormDataEntryValue | null, maxKb: number): Promise<string | "invalid" | null> {
   if (!(file instanceof File) || file.size === 0) return null;
   if (!["image/png", "image/jpeg", "image/svg+xml", "image/webp"].includes(file.type) || file.size > maxKb * 1024) return "invalid";
-  return `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}`;
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (!typeMatches(buf, file.type)) return "invalid";
+  return `data:${file.type};base64,${buf.toString("base64")}`;
 }
 const readLogo = (form: FormData) => readImage(form.get("logo"), 300);
 
