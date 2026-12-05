@@ -36,6 +36,10 @@ async function main() {
     await sql.unsafe(readFileSync(f, "utf8"));
     console.log("ok");
   }
+  if (cmd === "seed") {
+    // the seed brings its own receipts, so receipt numbers continue after them
+    await sql.unsafe(`select setval('receipt_no_seq', coalesce((select max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::bigint) from payments), 0) + 1, false) where to_regclass('receipt_no_seq') is not null`);
+  }
   await sql.end();
 }
 main().catch(async (e) => {

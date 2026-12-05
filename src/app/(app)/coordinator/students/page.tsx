@@ -7,6 +7,7 @@ import { DataTable } from "@/components/ui/table";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { getGrant } from "../grant";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Campus students · School Pay" };
 
@@ -27,7 +28,7 @@ export default async function CoordinatorStudents({ searchParams }: PageProps<"/
     <>
       <PageHeader title="Campus students" subtitle={`${g.campus ?? "All campuses"} · read-only view of active students`} />
       <Card className="p-6">
-        <form action="/coordinator/students" className="mb-4 flex gap-2"><Input name="q" aria-label="Search students" placeholder="Search by name or admission number" defaultValue={q} className="max-w-sm" /><button className="h-[42px] rounded-12 border border-line px-4 text-[12px] font-bold hover:bg-canvas">Search</button></form>
+        <FilterForm action="/coordinator/students" className="mb-4 flex gap-2"><Input name="q" aria-label="Search students" placeholder="Search by name or admission number" defaultValue={q} className="max-w-sm" /><button className="h-[42px] rounded-12 border border-line px-4 text-[12px] font-bold hover:bg-canvas">Search</button></FilterForm>
         <DataTable rows={rows} rowKey={(r) => r.id} empty="No students match." columns={[
           { key: "a", header: "Adm. no", cell: (r) => <span className="font-mono">{r.admission_no}</span> },
           { key: "n", header: "Student", cell: (r) => <span className="font-bold">{r.full_name}</span> },

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { NavGroup } from "@/lib/roles";
+import { PaletteTrigger } from "./command-palette";
 
 type Props = {
   brandSubtitle: string;
@@ -50,6 +51,7 @@ export function Sidebar({ brandSubtitle, groups, home, footer }: Props) {
         id="primary-nav"
         className={`${open ? "flex anim-fade-down" : "hidden"} flex-col px-6 pb-6 md:flex md:h-[calc(100vh-92px)] md:overflow-y-auto`}
       >
+        <div className="mt-5"><PaletteTrigger /></div>
         {groups.map((g) => (
           <div key={g.heading}>
             <p className="mt-[30px] text-[10px] font-bold text-muted uppercase">{g.heading}</p>

@@ -3,7 +3,7 @@ import { AssistantForm } from "@/components/features/assistant-form";
 import { BuilderLayout } from "@/components/features/builder";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Notice } from "@/components/ui/form";
 import { AI_MODEL, AI_TASKS } from "@/lib/ai";
@@ -12,6 +12,7 @@ import { sql } from "@/lib/db";
 import { dateTime } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
 import { clearHistory } from "./actions";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "AI assistant · School Pay" };
 
@@ -33,7 +34,7 @@ export default async function AssistantPage({ searchParams }: PageProps<"/admin/
       <BuilderLayout
         summary={[["Model", live ? AI_MODEL : "Template drafts"], ["Data", policy.allowFinanceData ? "Aggregated + finance" : "Aggregated only"], ["Retention", `${policy.retentionDays} days`]]}
         steps={[{ label: "Review generated output", done: messages.length > 0 }, { label: "No automatic changes", done: true }, { label: "Avoid sensitive data", done: true }, { label: "Clear history", done: messages.length === 0 }]}
-        actions={<><form action={clearHistory}><Button variant="secondary" disabled={!messages.length}>Clear history</Button></form><ButtonLink href="/admin/assistant/settings" variant="secondary">Policy</ButtonLink></>}
+        actions={<><form action={clearHistory}><ConfirmButton variant="secondary" size="md" disabled={!messages.length} title="Clear the assistant history?" body="Every question and answer in this history is deleted for good." confirmLabel="Clear history">Clear history</ConfirmButton></form><ButtonLink href="/admin/assistant/settings" variant="secondary">Policy</ButtonLink></>}
         preview={
           <Card className="p-6">
             <CardHeader title="Conversation" subtitle={messages.length ? `${messages.length / 2} draft${messages.length > 2 ? "s" : ""} · kept ${policy.retentionDays} days` : "No drafts yet"} />

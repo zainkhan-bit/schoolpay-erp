@@ -11,6 +11,7 @@ import { deleteContent, saveContent, setContentStatus } from "@/lib/actions/cont
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ago } from "@/lib/format";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Course content · School Pay" };
 const KINDS: Record<string, string> = { notes: "Notes", worksheet: "Worksheet", slides: "Slides", video: "Video link", link: "Web link" };
@@ -73,7 +74,7 @@ export default async function ContentPage({ searchParams }: PageProps<"/teacher/
             <div className="flex justify-end gap-2">
               <a href={`/teacher/content?preview=${r.id}`} className="inline-flex h-8 items-center rounded-12 border border-line px-3 text-[11px] font-bold text-ink hover:bg-canvas">Preview</a>
               <form action={setContentStatus.bind(null, r.id, r.status === "published" ? "draft" : "published")}><Button size="sm" variant="secondary">{r.status === "published" ? "Unpublish" : "Publish"}</Button></form>
-              <form action={deleteContent.bind(null, r.id)}><Button size="sm" variant="ghost">Delete</Button></form>
+              <form action={deleteContent.bind(null, r.id)}><ConfirmButton title="Delete this content?" body="Students will lose access to it.">Delete</ConfirmButton></form>
             </div>
           ) },
         ]} /></div>

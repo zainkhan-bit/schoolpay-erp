@@ -12,6 +12,7 @@ import { ago, dateTime } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
 import { revokeOtherSessions, revokeSession, runBackup, saveSecurity } from "./actions";
 import { SettingsTabs } from "./tabs";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Settings & security · School Pay" };
 const ERR: Record<string, string> = { school_name: "School name must be 3–120 characters.", timeout: "Choose a session timeout.", mfa: "Choose who must use MFA.", retention: "Choose a retention period.", min_length: "Password length must be 8–32." };
@@ -59,7 +60,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
       </form>
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card className="p-6" id="sessions">
-          <CardHeader title="Active sessions" subtitle={`Signed-in devices, idle sessions end after ${sec.sessionTimeoutMinutes} minutes`} action={<form action={revokeOtherSessions}><Button size="sm" variant="secondary">Sign out everyone else</Button></form>} />
+          <CardHeader title="Active sessions" subtitle={`Signed-in devices, idle sessions end after ${sec.sessionTimeoutMinutes} minutes`} action={<form action={revokeOtherSessions}><ConfirmButton variant="secondary" title="Sign out everyone else?" body="Every other signed-in staff member, parent and student is signed out and has to sign in again." confirmLabel="Sign everyone out">Sign out everyone else</ConfirmButton></form>} />
           <ul className="mt-4 divide-y divide-line">
             {sessions.map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-3 py-3 text-[12px]">

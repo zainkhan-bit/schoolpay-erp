@@ -1,6 +1,6 @@
 export function GlobalSearch() {
   return (
-    <form action="/search" role="search" className="hidden lg:block">
+    <form action="/search" role="search" data-global className="hidden lg:block">
       <label className="flex h-[44px] w-[240px] items-center gap-2 rounded-12 border border-line bg-paper px-3 shadow-card focus-within:border-brand">
         <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted">
           <circle cx="11" cy="11" r="7" />

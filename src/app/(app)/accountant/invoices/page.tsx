@@ -11,6 +11,7 @@ import { generateInvoices, markOverdue, remindFamilies } from "@/lib/actions/fin
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dayMonth, pkr } from "@/lib/format";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Invoices & reminders · School Pay" };
 const ERR: Record<string, string> = { month: "Choose a billing month.", exists: "Invoices for that month already exist.", select: "Select at least one family." };
@@ -56,7 +57,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
           <CardHeader title="Receivables queue" subtitle="Families by balance age" />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <Tabs current={status} items={[{ label: "All", value: "all", href: "/accountant/invoices" }, { label: "Due", value: "due", href: "/accountant/invoices?status=due" }, { label: "Overdue", value: "overdue", href: "/accountant/invoices?status=overdue" }]} />
-            <form className="flex gap-2"><input type="hidden" name="status" value={status} /><Input name="q" defaultValue={q} placeholder="Family, student or invoice" aria-label="Search" className="h-9 w-[220px]" /><Button size="sm" variant="secondary">Search</Button></form>
+            <FilterForm action="/accountant/invoices" className="flex gap-2"><input type="hidden" name="status" value={status} /><Input name="q" defaultValue={q} placeholder="Family, student or invoice" aria-label="Search" className="h-9 w-[220px]" /><Button size="sm" variant="secondary">Search</Button></FilterForm>
           </div>
           <form action={remindFamilies}>
             <ul className="mt-4 divide-y divide-line">

@@ -6,7 +6,7 @@ export type StudentRow = {
   section_id: number | null; class_label: string; guardian_name: string | null; guardian_phone: string | null;
 };
 
-export async function listStudents(schoolId: number, opts: { q?: string; sectionId?: number; classId?: number; status?: string; page?: number; pageSize?: number }) {
+export async function listStudents(schoolId: number, opts: { q?: string; sectionId?: number; classId?: number; status?: string; gender?: string; overdue?: boolean; page?: number; pageSize?: number }) {
   const pageSize = opts.pageSize ?? 12;
   const page = Math.max(1, opts.page ?? 1);
   const q = opts.q?.trim();
@@ -15,6 +15,8 @@ export async function listStudents(schoolId: number, opts: { q?: string; section
     ${opts.status ? sql`and s.status = ${opts.status}` : sql`and s.status = 'active'`}
     ${opts.sectionId ? sql`and s.section_id = ${opts.sectionId}` : sql``}
     ${opts.classId ? sql`and se.class_id = ${opts.classId}` : sql``}
+    ${opts.gender ? sql`and s.gender = ${opts.gender}` : sql``}
+    ${opts.overdue ? sql`and exists (select 1 from invoices i where i.student_id = s.id and i.status = 'overdue')` : sql``}
     ${q ? sql`and (s.full_name ilike ${"%" + q + "%"} or s.admission_no ilike ${"%" + q + "%"} or g.name ilike ${"%" + q + "%"} or g.phone ilike ${"%" + q + "%"})` : sql``}`;
   const rows = await sql<(StudentRow & { total: number })[]>`
     select s.id, s.admission_no, s.full_name, s.roll_no, s.status, s.gender, s.section_id,

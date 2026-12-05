@@ -10,6 +10,7 @@ import { TICKET_CATEGORIES } from "@/lib/support-categories";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ago } from "@/lib/format";
+import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Support · School Pay" };
 type Row = { id: number; subject: string; category: keyof typeof TICKET_CATEGORIES; priority: string; status: string; created_at: string; updated_at: string; school: string; author: string | null; replies: number };
@@ -35,11 +36,11 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
       {sp.error && <div className="mb-4"><Notice tone="coral">That ticket was not found.</Notice></div>}
       <Card className="p-6">
         <CardHeader title={`${rows.length} ticket${rows.length === 1 ? "" : "s"}`} subtitle="Avoid sharing passwords or sensitive student information in tickets" />
-        <form className="mt-4 flex flex-wrap items-end gap-3" action="/support">
+        <FilterForm className="mt-4 flex flex-wrap items-end gap-3" action="/support">
           <label className="min-w-[220px] flex-1"><span className="mb-1 block text-[10px] font-bold text-muted uppercase">Search</span><Input name="q" defaultValue={q} placeholder="Search tickets or SUP-0001" /></label>
           <label><span className="mb-1 block text-[10px] font-bold text-muted uppercase">Filter</span><Select name="status" defaultValue={status}><option value="all">All tickets</option><option value="open">Open</option><option value="closed">Closed</option></Select></label>
           <Button variant="secondary" type="submit">Apply</Button>
-        </form>
+        </FilterForm>
         <div className="mt-4"><DataTable rows={rows} rowKey={(r) => r.id} empty={user.schoolId ? <>No tickets yet. <Link href="/support/new" className="font-bold text-brand">Create one</Link>.</> : "No tickets."} columns={[
           { key: "r", header: "Ticket", cell: (r) => <Link href={`/support/${r.id}`} className="font-bold text-brand hover:underline">SUP-{String(r.id).padStart(4, "0")}</Link> },
           { key: "s", header: "Subject", cell: (r) => <span><span className="font-bold">{r.subject}</span><br /><span className="text-[11px] text-muted">{TICKET_CATEGORIES[r.category] ?? r.category}{all || schoolWide ? ` · ${all ? r.school + " · " : ""}${r.author ?? ""}` : ""}</span></span> },

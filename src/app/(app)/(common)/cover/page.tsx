@@ -12,6 +12,7 @@ import { assignCoverTeacher, autoAssignCovers, removeCoverTeacher } from "@/lib/
 import { requireCoverManager } from "@/lib/cover-access";
 import { longDate, todayISO } from "@/lib/format";
 import { loadCoverPlan } from "@/lib/queries/cover";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Cover & substitutes · School Pay" };
 
@@ -79,7 +80,7 @@ export default async function CoverPage({ searchParams }: { searchParams: Promis
                   action={p.coverTeacherId ? (
                     <div className="flex items-center justify-end gap-2">
                       <span className="text-[11px] font-bold text-ink">{p.coverName}</span>
-                      <form action={removeCoverTeacher.bind(null, day, p.slotId)}><button className="text-[11px] font-bold text-coral-ink hover:underline">Remove</button></form>
+                      <form action={removeCoverTeacher.bind(null, day, p.slotId)}><ConfirmButton title={`Remove ${p.coverName} from this cover?`} body="The period will show as uncovered again." confirmLabel="Remove">Remove</ConfirmButton></form>
                     </div>
                   ) : p.suggestions.length ? (
                     <form action={assignCoverTeacher.bind(null, day, p.slotId)} className="flex flex-col items-end gap-1">

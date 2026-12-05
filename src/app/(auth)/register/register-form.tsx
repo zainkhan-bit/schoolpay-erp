@@ -11,7 +11,7 @@ export function RegisterForm({ plans, defaultPlan }: { plans: { id: number; name
   const [state, action] = useActionState<FormState, FormData>(registerSchool, undefined);
   const e = state?.fieldErrors ?? {};
   return (
-    <ActionForm action={action} className="grid gap-4 sm:grid-cols-2" noValidate>
+    <ActionForm action={action} draftKey="school-signup" className="grid gap-4 sm:grid-cols-2" noValidate>
       {state?.error && (
         <div className="sm:col-span-2">
           <Notice tone="coral">{state.error}</Notice>

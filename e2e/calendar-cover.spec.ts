@@ -33,7 +33,8 @@ test("admin adds a calendar date, notifies teachers, and a teacher sees it", asy
   await expect(parent.locator("main")).not.toContainText(title);
 
   await admin.goto(`/calendar?m=${day.slice(0, 7)}`);
-  await Promise.all([admin.waitForURL(/deleted=1/), admin.click(`button[aria-label="Delete ${title}"]`)]);
+  await admin.click(`button[aria-label="Delete ${title}"]`);
+  await Promise.all([admin.waitForURL(/deleted=1/), admin.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click()]);
   await expect(admin.locator("main")).not.toContainText(title);
   await Promise.all([admin.waitForURL(/standard=/), admin.click('button:has-text("Add standard dates")')]);
   expect(errors).toEqual([]);

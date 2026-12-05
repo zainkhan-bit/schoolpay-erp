@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { FieldCheck } from "./field-check";
 
 const control =
   "w-full rounded-12 border border-line bg-paper px-3 text-[13px] text-ink outline-none transition-colors placeholder:text-muted focus:border-brand disabled:bg-canvas aria-[invalid=true]:border-coral";
@@ -45,6 +46,7 @@ export function FormField({
         {label}
       </Label>
       {children}
+      {!msg && <FieldCheck name={name} label={label} />}
       {msg && (
         <p id={`${name}-error`} className="mt-1 text-[11px] font-bold text-[#a23b22]">
           {msg}
