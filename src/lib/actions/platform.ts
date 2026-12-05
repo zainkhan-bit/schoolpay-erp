@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireUser } from "../auth";
 import { sql } from "../db";
+import { emailInvite } from "../mailer";
 
 const superAdmin = () => requireUser(["super_admin"]);
 
@@ -43,6 +44,7 @@ async function provision(t: Tenant, actorId: number) {
     return { schoolId: s.id, userId: u.id };
   });
   const token = await createToken(ids.userId, "reset", 7 * 24 * 60);
+  await emailInvite(ids.userId, token);
   await audit({ id: actorId, schoolId: ids.schoolId }, "tenant.provisioned", "school", ids.schoolId, { name: t.school_name, plan: plan.id }, "warning");
   return { ...ids, token };
 }

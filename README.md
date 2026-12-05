@@ -99,8 +99,16 @@ Measured on a 4-core machine with the demo data: about 170 pages per second with
 No real money moves and no messages leave the system in the demo:
 - **Online payments** open a stand-in provider page where you approve, decline or cancel. A live integration would confirm payments with the provider's signed webhook.
 - **SMS / WhatsApp / email** are recorded as delivered notification jobs.
-- **Two-step codes and password reset links** are shown on screen instead of being sent.
+- **Sign-in emails** (two-step codes, password reset and invite links) are shown on screen until SMTP is set up (see below).
 - **Bus GPS** is simulated from the trip's start time along the route's stops.
+
+## Sign-in security
+- Passwords hashed with bcrypt; 5 wrong passwords lock the account; every sign-in event is in the audit log.
+- Two-step verification with three methods: **authenticator app** (Google or Microsoft Authenticator, RFC 6238 codes, set up by QR code), **email code** (6 digits, 10 minutes), and **10 one-time backup codes**.
+- Each sign-in challenge allows 5 wrong codes; email codes can be resent once a minute and at most 6 times an hour.
+- Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
+- My account shows signed-in devices, with "Sign out all other devices".
+- Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
 
 ## Team
 - M. Zain Khan (66157)

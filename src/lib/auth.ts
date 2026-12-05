@@ -24,7 +24,7 @@ export type SessionUser = {
   subscription: string | null;
 };
 
-const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 export async function hashPassword(pw: string) {
   return bcrypt.hash(pw, 10);
@@ -113,7 +113,9 @@ export async function destroySession() {
   jar.delete(SESSION_COOKIE);
 }
 
-export async function createToken(userId: number, kind: "reset" | "verify" | "otp", minutes: number) {
+export type TokenKind = "reset" | "verify" | "otp" | "mfa";
+
+export async function createToken(userId: number, kind: TokenKind, minutes: number) {
   const token = kind === "otp" ? String(randomInt(100000, 999999)) : randomBytes(24).toString("hex");
   await sql`update auth_tokens set used_at = now() where user_id = ${userId} and kind = ${kind} and used_at is null`;
   await sql`
@@ -124,7 +126,7 @@ export async function createToken(userId: number, kind: "reset" | "verify" | "ot
 
 export type TokenCheck = { ok: true; userId: number; tokenId: number } | { ok: false; reason: "invalid" | "expired" | "used" | "too_many" };
 
-export async function checkToken(kind: "reset" | "verify" | "otp", token: string, userId?: number): Promise<TokenCheck> {
+export async function checkToken(kind: TokenKind, token: string, userId?: number): Promise<TokenCheck> {
   const rows = await sql<{ id: number; user_id: number; expires_at: Date; used_at: Date | null; attempts: number }[]>`
     select id, user_id, expires_at, used_at, attempts from auth_tokens
     where kind = ${kind} and token = ${hashToken(token)} ${userId ? sql`and user_id = ${userId}` : sql``}

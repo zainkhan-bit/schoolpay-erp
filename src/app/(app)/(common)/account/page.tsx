@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/shell/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { requireUser } from "@/lib/auth";
@@ -10,6 +10,9 @@ import { sql } from "@/lib/db";
 import { ago, date } from "@/lib/format";
 import { roleConfig } from "@/lib/roles";
 import { getSetting } from "@/lib/settings";
+import { mailEnabled } from "@/lib/mailer";
+import { PasswordConfirmForm } from "./security-forms";
+import { signOutOtherDevices } from "./security-actions";
 import { changePassword, saveProfile, signOutSession, toggleMfa } from "../actions";
 
 export const metadata: Metadata = { title: "My account · School Pay" };
@@ -17,12 +20,13 @@ const ERR: Record<string, string> = {
   name: "Name must be 3–80 characters.", phone: "Enter a valid phone number.", current: "Your current password is incorrect.", mismatch: "The new passwords do not match.",
   same: "Choose a password you have not just used.", mfa_required: "Your school requires two-step verification for your role.",
 };
-const SAVED: Record<string, string> = { profile: "Profile saved.", password: "Password changed. Other devices have been signed out.", mfa: "Two-step verification updated.", session: "Device signed out." };
+const SAVED: Record<string, string> = { profile: "Profile saved.", password: "Password changed. Other devices have been signed out.", mfa: "Two-step verification updated.", session: "Device signed out.", others: "All other devices have been signed out." };
 
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const user = await requireUser();
   const sp = await searchParams;
-  const [u] = await sql<{ phone: string; locale: string; mfa_enabled: boolean; created_at: string; last_login_at: string | null }[]>`select phone, locale, mfa_enabled, created_at::text, last_login_at::text from users where id = ${user.id}`;
+  const [u] = await sql<{ phone: string; locale: string; mfa_enabled: boolean; totp: boolean; backups: number; created_at: string; last_login_at: string | null }[]>`select phone, locale, mfa_enabled, totp_enabled_at is not null as totp, (select count(*) from backup_codes b where b.user_id = users.id and b.used_at is null)::int as backups, created_at::text, last_login_at::text from users where id = ${user.id}`;
+  const mailOn = mailEnabled();
   const sessions = await sql<{ id: string; user_agent: string; ip: string; last_seen_at: string }[]>`select id, user_agent, ip, last_seen_at::text from sessions where user_id = ${user.id} and expires_at > now() order by last_seen_at desc`;
   const sec = user.schoolId ? await getSetting(user.schoolId, "security") : null;
   const mfaForced = Boolean(sec?.mfaRequiredRoles.includes(user.role));
@@ -56,15 +60,38 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
         <Card className="p-6 xl:col-span-2" id="security">
           <CardHeader title="Sign-in security" subtitle="Two-step verification and devices signed in to your account" />
-          <form action={toggleMfa} className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-12 bg-canvas p-4">
-            <label className="flex items-center gap-2 text-[13px] font-bold text-ink"><input type="checkbox" name="mfa" defaultChecked={u.mfa_enabled || mfaForced} disabled={mfaForced} /> Ask for a one-time code when I sign in {mfaForced && <Badge tone="blue">Required by school</Badge>}</label>
-            {!mfaForced && <Button size="sm" variant="secondary">Update</Button>}
-          </form>
-          <ul className="mt-4 divide-y divide-line">
-            {sessions.map((s, i) => (
+          {!mailOn && <p className="mt-3 text-[11px] text-muted">Email is in demo mode on this server, so email codes are shown on screen at sign-in.</p>}
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            <div className="rounded-12 bg-canvas p-4">
+              <p className="flex items-center justify-between gap-2 text-[13px] font-bold text-ink">Authenticator app <Badge tone={u.totp ? "mint" : "gray"}>{u.totp ? "On" : "Off"}</Badge></p>
+              <p className="mt-1 text-[12px] text-muted">Codes from Google or Microsoft Authenticator. The strongest option.</p>
+              <div className="mt-3">
+                {u.totp ? <details><summary className="text-[12px] font-bold text-brand">Turn off</summary><div className="mt-3"><PasswordConfirmForm kind="disable" /></div></details>
+                  : <ButtonLink href="/account/authenticator" size="sm">Set up</ButtonLink>}
+              </div>
+            </div>
+            <form action={toggleMfa} className="rounded-12 bg-canvas p-4">
+              <p className="flex items-center justify-between gap-2 text-[13px] font-bold text-ink">Email code <Badge tone={u.mfa_enabled || mfaForced ? "mint" : "gray"}>{u.mfa_enabled || mfaForced ? "On" : "Off"}</Badge></p>
+              <label className="mt-1 flex items-start gap-2 text-[12px] text-muted"><input type="checkbox" name="mfa" className="mt-[2px]" defaultChecked={u.mfa_enabled || mfaForced} disabled={mfaForced || u.totp} /> Ask for a one-time code sent to {user.email} when I sign in</label>
+              {mfaForced && <p className="mt-2"><Badge tone="blue">Required by school</Badge></p>}
+              {!mfaForced && !u.totp && <div className="mt-3"><Button size="sm" variant="secondary">Update</Button></div>}
+              {u.totp && <p className="mt-2 text-[11px] text-muted">Always available as a fallback while the app is on.</p>}
+            </form>
+            <div className="rounded-12 bg-canvas p-4">
+              <p className="flex items-center justify-between gap-2 text-[13px] font-bold text-ink">Backup codes <Badge tone={u.backups > 2 ? "mint" : u.totp ? "amber" : "gray"}>{u.totp ? `${u.backups} left` : "None"}</Badge></p>
+              <p className="mt-1 text-[12px] text-muted">One-time codes for when you do not have your phone.</p>
+              {u.totp && <details className="mt-3"><summary className="text-[12px] font-bold text-brand">Make new codes</summary><div className="mt-3"><PasswordConfirmForm kind="regenerate" /></div></details>}
+            </div>
+          </div>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13px] font-bold text-ink">Signed-in devices</p>
+            {sessions.length > 1 && <form action={signOutOtherDevices}><Button size="sm" variant="secondary">Sign out all other devices</Button></form>}
+          </div>
+          <ul className="mt-2 divide-y divide-line">
+            {sessions.map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-3 py-3 text-[12px]">
-                <div><p className="font-bold text-ink">{device(s.user_agent)} {i === 0 && <Badge tone="mint">Most recent</Badge>}</p><p className="text-muted">{s.ip || "Local network"} · active {ago(s.last_seen_at)}</p></div>
-                {i > 0 && <form action={signOutSession.bind(null, s.id)}><Button size="sm" variant="secondary">Sign out</Button></form>}
+                <div><p className="font-bold text-ink">{device(s.user_agent)} {s.id === user.sessionId && <Badge tone="mint">This device</Badge>}</p><p className="text-muted">{s.ip || "Local network"} · active {ago(s.last_seen_at)}</p></div>
+                {s.id !== user.sessionId && <form action={signOutSession.bind(null, s.id)}><Button size="sm" variant="secondary">Sign out</Button></form>}
               </li>
             ))}
           </ul>
