@@ -56,6 +56,11 @@ export function StudentForm({
               {["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"].map((b) => <option key={b}>{b}</option>)}
             </Select>
           </FormField>
+          {!editing && (
+            <FormField label="Existing SchoolPay ID" name="schoolpay_id" error={e.schoolpay_id} className="sm:col-span-2" hint="(optional, for students transferring from another SchoolPay school)">
+              <Input id="schoolpay_id" name="schoolpay_id" inputMode="numeric" pattern="[0-9]{8,12}" placeholder="e.g. 24011989" />
+            </FormField>
+          )}
           <FormField label="Address" name="address" error={e.address} className="sm:col-span-2">
             <Input id="address" name="address" defaultValue={v("address")} />
           </FormField>

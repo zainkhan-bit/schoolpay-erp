@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { ensureInstitutionalEmail } from "@/lib/identity";
+import { periodPrice, planChangeBlocker } from "@/lib/subscription";
 import { emailInvite } from "@/lib/mailer";
 import { getSetting, saveSetting } from "@/lib/settings";
 import { typeMatches } from "@/lib/file-type";
@@ -134,6 +136,7 @@ async function upsertStaffUser(schoolId: number, data: z.infer<typeof userSchema
     insert into users (school_id, name, email, password_hash, role, status, campus_id, access_expires_on)
     values (${schoolId}, ${data.name}, ${data.email}, ${hash}, ${data.role}::user_role, ${status}, ${campus}, ${data.access_expires_on || null})
     returning id`;
+  await ensureInstitutionalEmail(u.id);
   return u.id;
 }
 
@@ -263,7 +266,8 @@ export async function requestRestore(form: FormData) {
 
 // ── Subscription checkout ──────────────────────────────────────────────
 export async function checkoutSubscription(form: FormData) {
-  const user = await admin();
+  // Billing must keep working while the subscription is lapsed, so the school can renew.
+  const user = await requireSchoolUser(["school_admin"], { allowLapsed: true });
   const d = z.object({
     plan_id: z.coerce.number().int().positive(),
     cycle: z.enum(["monthly", "yearly"]),
@@ -272,20 +276,24 @@ export async function checkoutSubscription(form: FormData) {
     terms: z.literal("on"),
   }).safeParse(Object.fromEntries(form));
   if (!d.success) return fail("/admin/billing", d.error);
-  const [plan] = await sql<{ id: number; name: string; price: number; max_students: number }[]>`select id, name, price_monthly::float as price, max_students from subscription_plans where id = ${d.data.plan_id} and is_active`;
+  const [plan] = await sql<{ id: number; name: string; price_monthly: number; price_yearly: number | null }[]>`
+    select id, name, price_monthly::float, price_yearly::float from subscription_plans where id = ${d.data.plan_id} and is_active`;
   if (!plan) redirect("/admin/billing?error=plan_id");
-  const [{ students }] = await sql<{ students: number }[]>`select count(*)::int as students from students where school_id = ${user.schoolId} and status = 'active'`;
-  if (students > plan.max_students) redirect(`/admin/billing?error=too_small&plan=${plan.id}`);
-  const amount = d.data.cycle === "yearly" ? plan.price * 10 : plan.price; // two months free on yearly
+  const blocker = await planChangeBlocker(user.schoolId, plan.id);
+  if (blocker) redirect(`/admin/billing?error=${blocker === "students" ? "too_small" : `too_small_${blocker}`}&plan=${plan.id}`);
+  const amount = periodPrice(plan, d.data.cycle);
   const months = d.data.cycle === "yearly" ? 12 : 1;
+  // The plan changes and the period extends only when this invoice is paid (never on a click).
   const invoiceNo = await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext('schoolpay.platform_invoice_no'))`;
+    // One open checkout at a time: a new choice replaces the previous unpaid one.
+    await tx`update platform_invoices set status = 'void' where school_id = ${user.schoolId} and status = 'open' and kind = 'upgrade' and applied_at is null`;
     const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(invoice_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from platform_invoices`;
     const no = `SP-INV-${String(n).padStart(5, "0")}`;
-    const period = d.data.cycle === "yearly" ? `${new Date().getFullYear()}–${String(new Date().getFullYear() + 1).slice(2)} (annual)` : new Date().toLocaleDateString("en-GB", { month: "short", year: "numeric" });
-    await tx`insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on) values (${user.schoolId}, ${no}, ${period}, ${amount}, 'open', current_date, current_date + 10)`;
-    await tx`update subscriptions set plan_id = ${plan.id}, amount = ${amount}, billing_cycle = ${d.data.cycle}, status = 'active',
-      renews_on = greatest(renews_on, current_date) + make_interval(months => ${months}) where school_id = ${user.schoolId}`;
-    await tx`update schools set plan_id = ${plan.id}, status = case when status = 'trial' then 'active' else status end where id = ${user.schoolId}`;
+    const period = d.data.cycle === "yearly" ? `${plan.name} · 12 months` : `${plan.name} · 1 month`;
+    await tx`insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, plan_id, billing_cycle, months, kind)
+      values (${user.schoolId}, ${no}, ${period}, ${amount}, 'open', current_date, current_date + 10, ${plan.id}, ${d.data.cycle}, ${months}, 'upgrade')`;
+    await tx`update subscriptions set pending_plan_id = ${plan.id} where school_id = ${user.schoolId}`;
     return no;
   });
   await saveSetting(user.schoolId, "billing", { contact: d.data.contact, method: d.data.method });

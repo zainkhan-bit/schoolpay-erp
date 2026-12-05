@@ -1,0 +1,23 @@
+import { cronAuthorized } from "@/lib/cron-auth";
+import { sql } from "@/lib/db";
+import { flushDeliveries, linkBase } from "@/lib/delivery";
+import { deliverDueJobs } from "@/lib/notify";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/**
+ * Backstop for alerts: runs scheduled campaigns for every school and drains the email/WhatsApp queue.
+ * Vercel Cron calls it with "Authorization: Bearer $CRON_SECRET"; any other scheduler can do the same.
+ */
+export async function GET(req: Request) {
+  if (!cronAuthorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const schools = await sql<{ school_id: number }[]>`select distinct school_id from notification_jobs where status = 'scheduled' and scheduled_for <= now()`;
+  let jobs = 0;
+  for (const s of schools) jobs += await deliverDueJobs(s.school_id);
+  const base = await linkBase();
+  const started = Date.now();
+  let sent = 0;
+  for (let n = -1; n !== 0 && Date.now() - started < 45_000; ) sent += n = await flushDeliveries(base, 200);
+  return Response.json({ jobs, processed: sent });
+}

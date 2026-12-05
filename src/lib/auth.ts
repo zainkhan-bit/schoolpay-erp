@@ -5,7 +5,9 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { sql } from "./db";
+import { kickDeliveries } from "./delivery";
 import { roleConfig, type Role } from "./roles";
+import { effectiveSubscription, type SubscriptionState } from "./subscription-core";
 
 export const SESSION_COOKIE = "sp_session";
 const SESSION_DAYS = 7;
@@ -22,6 +24,9 @@ export type SessionUser = {
   /** Interface language and the school's subscription status, read with the session to save round trips. */
   locale: string;
   subscription: string | null;
+  /** Effective subscription state (dates and grace period applied) and whether the school is read-only. */
+  subscriptionState: SubscriptionState;
+  readOnly: boolean;
 };
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -64,20 +69,24 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   if (!token) return null;
   const id = hashToken(token);
   const [row] = await sql<
-    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; stale: boolean }[]
+    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; renews_on: string | null; grace_days: number | null; school_status: string | null; stale: boolean }[]
   >`
     select u.id, u.name, u.email, u.role, u.school_id, s.name as school_name, u.locale,
-      (select sub.status from subscriptions sub where sub.school_id = u.school_id limit 1) as subscription,
+      sub.status as subscription, sub.renews_on::text as renews_on, sp.grace_days, s.status as school_status,
       se.last_seen_at < now() - interval '1 minute' as stale
     from sessions se
     join users u on u.id = se.user_id
     left join schools s on s.id = u.school_id
+    left join subscriptions sub on sub.school_id = u.school_id
+    left join subscription_plans sp on sp.id = sub.plan_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
     where se.id = ${id} and se.expires_at > now() and u.status = 'active' and (u.access_expires_on is null or u.access_expires_on >= current_date) and coalesce(s.status, 'active') <> 'suspended'
       and (ss.value->>'sessionTimeoutMinutes' is null or se.last_seen_at > now() - make_interval(mins => (ss.value->>'sessionTimeoutMinutes')::int))`;
   if (!row) return null;
   // touch at most once a minute, and only spend the round trip when it is due
   if (row.stale) await sql`update sessions set last_seen_at = now() where id = ${id}`;
+  // send queued email and WhatsApp alerts once this response is out
+  await kickDeliveries().catch(() => {});
   return {
     id: row.id,
     name: row.name,
@@ -88,6 +97,10 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     sessionId: id,
     locale: row.locale,
     subscription: row.subscription,
+    ...(() => {
+      const e = effectiveSubscription({ status: row.subscription, renewsOn: row.renews_on, graceDays: row.grace_days ?? 7, schoolStatus: row.school_status, today: new Date().toISOString().slice(0, 10) });
+      return { subscriptionState: e.state, readOnly: row.school_id !== null && e.readOnly };
+    })(),
   };
 });
 
@@ -99,10 +112,16 @@ export async function requireUser(roles?: Role[]): Promise<SessionUser> {
   return user;
 }
 
-/** Same as requireUser but also guarantees a school tenant. */
-export async function requireSchoolUser(roles?: Role[]) {
+/**
+ * Same as requireUser but also guarantees a school tenant. Inside a server action (a write), a school whose
+ * subscription has lapsed past its grace period is read-only: the action is refused centrally here, so no
+ * individual action can forget the check. Reading and exporting keep working; nothing is deleted.
+ * Billing actions pass `allowLapsed` so the school can renew.
+ */
+export async function requireSchoolUser(roles?: Role[], opts: { allowLapsed?: boolean } = {}) {
   const user = await requireUser(roles);
   if (!user.schoolId) redirect(roleConfig[user.role].home);
+  if (user.readOnly && !opts.allowLapsed && (await headers()).has("next-action")) redirect("/subscription-lapsed");
   return user as SessionUser & { schoolId: number };
 }
 
@@ -113,7 +132,7 @@ export async function destroySession() {
   jar.delete(SESSION_COOKIE);
 }
 
-export type TokenKind = "reset" | "verify" | "otp" | "mfa";
+export type TokenKind = "reset" | "verify" | "otp" | "mfa" | "activate";
 
 export async function createToken(userId: number, kind: TokenKind, minutes: number) {
   const token = kind === "otp" ? String(randomInt(100000, 999999)) : randomBytes(24).toString("hex");

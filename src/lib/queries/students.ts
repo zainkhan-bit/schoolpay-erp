@@ -17,7 +17,7 @@ export async function listStudents(schoolId: number, opts: { q?: string; section
     ${opts.classId ? sql`and se.class_id = ${opts.classId}` : sql``}
     ${opts.gender ? sql`and s.gender = ${opts.gender}` : sql``}
     ${opts.overdue ? sql`and exists (select 1 from invoices i where i.student_id = s.id and i.status = 'overdue')` : sql``}
-    ${q ? sql`and (s.full_name ilike ${"%" + q + "%"} or s.admission_no ilike ${"%" + q + "%"} or g.name ilike ${"%" + q + "%"} or g.phone ilike ${"%" + q + "%"})` : sql``}`;
+    ${q ? sql`and (s.full_name ilike ${"%" + q + "%"} or s.admission_no ilike ${"%" + q + "%"} or s.learner_id = (select id from learners where uid = ${q.trim()}) or g.name ilike ${"%" + q + "%"} or g.phone ilike ${"%" + q + "%"})` : sql``}`;
   const rows = await sql<(StudentRow & { total: number })[]>`
     select s.id, s.admission_no, s.full_name, s.roll_no, s.status, s.gender, s.section_id,
       coalesce(c.name || se.name, '—') as class_label, g.name as guardian_name, g.phone as guardian_phone,

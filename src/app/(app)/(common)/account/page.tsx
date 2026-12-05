@@ -46,6 +46,10 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             <FormField label="Language" name="locale"><Select id="locale" name="locale" defaultValue={u.locale}><option value="en">English</option><option value="ur">اردو (Urdu)</option></Select></FormField>
             <div className="flex items-end justify-end"><Button>Save profile</Button></div>
           </form>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-12 bg-canvas p-4">
+            <div><p className="text-[13px] font-bold text-ink">Email and WhatsApp alerts</p><p className="text-[12px] text-muted">Choose which updates reach you outside the app</p></div>
+            <ButtonLink href="/account/notifications" size="sm" variant="secondary">Alert settings</ButtonLink>
+          </div>
         </Card>
         <Card className="p-6" id="password">
           <CardHeader title="Change password" subtitle={`At least ${sec?.passwordMinLength ?? 10} characters, with letters and numbers`} />

@@ -14,6 +14,8 @@ const schema = z.object({
   amount: z.coerce.number().positive("Enter an amount greater than zero."),
   method: z.enum(["cash", "bank", "card", "cheque", "online"]),
   reference: z.string().trim().max(60).optional().default(""),
+  // One-time key from the form: a double click or a resubmitted page records the payment once.
+  idempotency_key: z.string().regex(/^[A-Za-z0-9-]{16,80}$/).optional(),
   back: z.string().optional(),
 });
 
@@ -31,12 +33,23 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
   }
 
   const result = await sql.begin(async (tx) => {
+    if (d.idempotency_key) {
+      const [claimed] = await tx`insert into payment_requests (school_id, key, created_by) values (${user.schoolId}, ${d.idempotency_key}, ${user.id}) on conflict do nothing returning key`;
+      if (!claimed) {
+        const [prev] = await tx<{ receipt_no: string | null }[]>`select receipt_no from payment_requests where school_id = ${user.schoolId} and key = ${d.idempotency_key}`;
+        return prev?.receipt_no ? ({ receipt: prev.receipt_no, replay: true } as const) : ({ error: "This payment is already being recorded." } as const);
+      }
+    }
     const open = await tx<{ id: number; balance: number }[]>`
       select id, (amount - discount + fine - paid) as balance from invoices
       where student_id = ${d.student_id} and school_id = ${user.schoolId} and status in ('unpaid','partial','overdue')
       order by due_on, id for update`;
     const plan = allocatePayment(open, d.amount);
-    if ("error" in plan) return plan;
+    if ("error" in plan) {
+      // release the key so the corrected form can be submitted again
+      if (d.idempotency_key) await tx`delete from payment_requests where school_id = ${user.schoolId} and key = ${d.idempotency_key}`;
+      return plan;
+    }
 
     let first: string | null = null;
     for (const { id: invoiceId, apply } of plan.lines) {
@@ -61,10 +74,12 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
       insert into notifications (user_id, title, body, link)
       select g.user_id, 'Payment received', ${"PKR " + d.amount.toLocaleString() + " received. Receipt " + first}, ${"/receipts/" + first}
       from students s join guardians g on g.id = s.guardian_id where s.id = ${d.student_id} and g.user_id is not null`;
-    return { receipt: first! } as const;
+    if (d.idempotency_key) await tx`update payment_requests set receipt_no = ${first} where school_id = ${user.schoolId} and key = ${d.idempotency_key}`;
+    return { receipt: first!, replay: false } as const;
   });
 
   if ("error" in result) return { error: result.error };
+  if (result.replay) redirect(`/receipts/${result.receipt}`);
   await audit(user, "payment.recorded", "payment", result.receipt, { student_id: d.student_id, amount: d.amount, method: d.method });
   revalidatePath("/admin/fees");
   revalidatePath("/accountant/collect");

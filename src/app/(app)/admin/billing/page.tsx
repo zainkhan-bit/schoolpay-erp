@@ -8,15 +8,18 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { DataTable } from "@/components/ui/table";
 import { SubmitButton } from "@/components/ui/submit";
 import { checkoutSubscription } from "@/lib/actions/school";
+import { getEntitlements } from "@/lib/subscription";
+import { Meter } from "@/components/ui/bars";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, num, pkr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Subscription · School Pay" };
-const ERR: Record<string, string> = { plan_id: "Choose a plan.", cycle: "Choose monthly or annual billing.", contact: "Enter the billing contact.", method: "Choose a payment method.", terms: "Confirm the subscription terms.", too_small: "That plan allows fewer students than you have enrolled." };
+const ERR: Record<string, string> = { plan_id: "Choose a plan.", cycle: "Choose monthly or annual billing.", contact: "Enter the billing contact.", method: "Choose a payment method.", terms: "Confirm the subscription terms.", too_small: "That plan allows fewer students than you have enrolled.", too_small_staff: "That plan allows fewer staff than you have.", too_small_campuses: "That plan allows fewer campuses than you run." };
 
 export default async function BillingPage({ searchParams }: PageProps<"/admin/billing">) {
   const user = await requireSchoolUser(["school_admin"]);
+  const ent = await getEntitlements(user.schoolId);
   const sp = await searchParams;
   const [sub] = await sql<{ plan_id: number; plan: string; status: string; renews_on: string; amount: number; billing_cycle: string; students: number; max_students: number }[]>`
     select s.plan_id, p.name as plan, s.status, s.renews_on::text, s.amount::float, s.billing_cycle,
@@ -32,7 +35,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
     <>
       <PageHeader title="Subscription checkout" subtitle="Review your school’s plan, billing cycle and invoices" actions={sub && ["expired", "past_due", "cancelled"].includes(sub.status) ? <ButtonLink href="/admin/billing/expired" size="sm" variant="danger">Subscription {sub.status.replace("_", " ")}</ButtonLink> : undefined} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Please check the form."}</Notice></div>}
-      {typeof sp.done === "string" && <div className="mb-4"><Notice>Subscription updated. Invoice {sp.done} has been issued; pay it by bank transfer or card within 10 days.</Notice></div>}
+      {typeof sp.done === "string" && <div className="mb-4"><Notice>Invoice {sp.done} has been issued. Your new plan starts as soon as it is paid (bank transfer or card, within 10 days); until then your current plan stays in place.</Notice></div>}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {plans.map((p) => (
           <Card key={p.id} className={`p-5 ${p.id === sub?.plan_id ? "border-brand" : ""}`}>
@@ -43,6 +46,22 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
           </Card>
         ))}
       </div>
+      <Card className="mb-4 p-5" aria-label="Plan usage">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[14px] font-bold text-ink">{ent.plan?.name ?? "No plan"} · <StatusBadge status={ent.state === "grace" ? "past_due" : ent.state} label={ent.state === "grace" ? "Grace period" : ent.readOnly ? "Expired (read-only)" : undefined} /></p>
+          <p className="text-[12px] text-muted">
+            {ent.state === "trial" && ent.daysLeft !== null ? `Trial ends in ${ent.daysLeft} day(s).` : ent.state === "grace" ? `Grace period ends ${ent.graceEndsOn}. Renew to avoid read-only mode.` : ent.readOnly ? "Read-only until renewed. No data has been deleted." : ent.renewsOn ? `Paid until ${ent.renewsOn}.` : ""}
+          </p>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          {([["Students", ent.usage.students, ent.plan?.max_students], ["Staff", ent.usage.staff, ent.plan?.max_staff], ["Campuses", ent.usage.campuses, ent.plan?.max_campuses]] as const).map(([label, used, max]) => (
+            <div key={label}>
+              <div className="flex justify-between text-[11px] font-bold text-ink"><span>{label}</span><span>{num(used)} / {max == null ? "unlimited" : num(max)}</span></div>
+              <Meter value={max ? Math.min(100, (used / max) * 100) : 0} />
+            </div>
+          ))}
+        </div>
+      </Card>
       <form action={checkoutSubscription}>
         <BuilderLayout
           summary={[["Current plan", sub?.plan ?? "—"], ["Status", sub ? <StatusBadge key="s" status={sub.status} /> : "—"], ["Renews", sub ? date(sub.renews_on) : "—"], ["Enrolled students", sub ? `${num(sub.students)} / ${num(sub.max_students)}` : "—"]]}
