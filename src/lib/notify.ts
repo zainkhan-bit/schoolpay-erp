@@ -48,7 +48,15 @@ export async function deliverDueJobs(schoolId: number) {
     const list = await recipients(schoolId, job.audience);
     const reachable = list.filter((r) => (job.channel === "email" ? r.email : job.channel === "push" ? r.user_id : r.phone));
     const inApp = list.filter((r) => r.user_id);
-    if (inApp.length) await sql`insert into notifications ${sql(inApp.map((r) => ({ user_id: r.user_id!, title: job.title, body: fill(job.body, r.vars), link: "" })))}`;
+    if (inApp.length) await sql`insert into notifications ${sql(inApp.map((r) => ({ user_id: r.user_id!, title: job.title, body: fill(job.body, r.vars), link: "", category: "general" })))}`;
+    // Email and WhatsApp campaigns go out through the delivery queue (logged as demo until a provider is set up).
+    if ((job.channel === "email" || job.channel === "whatsapp") && reachable.length) {
+      const [ss] = await sql<{ on: boolean | null }[]>`select (value->>${job.channel})::boolean as on from school_settings where school_id = ${schoolId} and key = 'notifications'`;
+      if (ss?.on !== false) {
+        const rows = reachable.map((r) => ({ school_id: schoolId, job_id: job.id, user_id: r.user_id, channel: job.channel, recipient: job.channel === "email" ? r.email : r.phone, category: "announcements", title: job.title, body: fill(job.body, r.vars).replace(/\\n/g, "\n"), link: "" }));
+        for (let i = 0; i < rows.length; i += 1000) await sql`insert into notification_deliveries ${sql(rows.slice(i, i + 1000))}`;
+      }
+    }
     await sql`update notification_jobs set recipients = ${list.length}, delivered = ${reachable.length} where id = ${job.id}`;
   }
   return due.length;

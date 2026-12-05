@@ -98,7 +98,7 @@ Measured on a 4-core machine with the demo data: about 170 pages per second with
 ## Demo integrations
 No real money moves and no messages leave the system in the demo:
 - **Online payments** open a stand-in provider page where you approve, decline or cancel. A live integration would confirm payments with the provider's signed webhook.
-- **SMS / WhatsApp / email** are recorded as delivered notification jobs.
+- **SMS** campaigns are recorded as delivered notification jobs. **Email and WhatsApp alerts** are queued and logged as "demo" until their keys are set (see below).
 - **Sign-in emails** (two-step codes, password reset and invite links) are shown on screen until SMTP is set up (see below).
 - **Bus GPS** is simulated from the trip's start time along the route's stops.
 
@@ -107,6 +107,34 @@ No real money moves and no messages leave the system in the demo:
 - **Academic calendar** (`/calendar`, every school role): term dates, holidays, exams, parent-teacher meetings, staff meetings and events, with a month grid and an upcoming list. The school admin adds, edits and deletes dates, chooses who sees each one (everyone, staff, teachers only, parents or students) and can notify them. "Add standard dates" fills in term start and end plus Pakistan's fixed national holidays.
 - **Cover & substitutes** (`/cover`, school admin and coordinators with staff access): when HR approves a teacher's leave, the admin and those coordinators get an "Arrange cover" notification. The planner lists every lesson the absent teacher would teach that day and suggests free teachers, same subject first and then whoever has covered least this week. Assign one by one or auto-assign all; the substitute is notified and sees the lesson on their dashboard. Holidays on the calendar need no cover.
 - **Teachers-only announcements**: announcements can target teachers only, in addition to everyone, staff, parents or students.
+
+## Email and WhatsApp alerts
+
+Whenever something changes, the people concerned get an app notification, and the same alert goes out by **email** and **WhatsApp**:
+fee vouchers issued, payments received, fee reminders, absences, leave requests and decisions, results and date sheets, calendar events,
+announcements, homework, bus updates, cover lessons and payslips, library reminders, new messages and new admission applications.
+Applicants without an account get admission decisions by email.
+
+- **Alert settings** (`/account/notifications`, every user): turn email and WhatsApp on or off, set the WhatsApp number (defaults to the profile phone) and tick which topics go to each channel. WhatsApp is off until the person opts in, as WhatsApp's rules require. "Send me a test alert" checks both channels.
+- **School switches and log** (`/admin/notifications` → Email and WhatsApp alerts): the admin can turn either channel off for the whole school, see the last deliveries with their status, and push the queue out now.
+- How it works: a database trigger turns every new notification into queued deliveries (one statement per bulk insert), following each person's choices. The queue is sent in the background after signed-in requests and by a daily cron (`/api/cron/notifications`, protected by `CRON_SECRET`); failures are retried up to 3 times.
+- Email uses the same SMTP settings as sign-in emails. Demo accounts (`DEMO_EMAIL_DOMAINS`) are never emailed.
+
+### Getting WhatsApp keys (WhatsApp Business Cloud API, Meta)
+1. Go to developers.facebook.com → My Apps → Create app → choose **Business**, then add the **WhatsApp** product.
+2. In WhatsApp → API Setup you get a free test number. Copy the **Phone number ID**. Add up to 5 of your own numbers as test recipients.
+3. Make a permanent token: business.facebook.com → Settings → Users → **System users** → add an admin system user → Assign assets (your app, full control) → **Generate token** with `whatsapp_business_messaging` and `whatsapp_business_management`, expiry "Never".
+4. Create the message template: WhatsApp Manager → Message templates → Create → Category **Utility**, name `school_update`, language **English**, body:
+   ```
+   New update from {{1}}:
+   *{{2}}*
+   {{3}}
+   Details: {{4}}
+   Thank you.
+   ```
+   Give sample values (e.g. "Cedar School", "Fee voucher issued", "December fee voucher for Ali: PKR 8,500, due 10 Dec.", "https://schoolpay-erp.vercel.app/parent/fees") and submit. Approval usually takes minutes.
+5. In Vercel → Project → Settings → Environment Variables add `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `CRON_SECRET` (any long random text), then redeploy. If you named the template differently, also set `WHATSAPP_TEMPLATE` (and `WHATSAPP_TEMPLATE_LANG`).
+6. To message any parent (not only test numbers), add your school's own phone number in WhatsApp Manager, verify the business and add a payment method. Meta charges per utility message.
 
 ## Sign-in security
 - Passwords hashed with bcrypt; 5 wrong passwords lock the account for 15 minutes (a password reset unlocks it); every sign-in event is in the audit log.

@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { sql } from "./db";
+import { kickDeliveries } from "./delivery";
 import { roleConfig, type Role } from "./roles";
 
 export const SESSION_COOKIE = "sp_session";
@@ -78,6 +79,8 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   if (!row) return null;
   // touch at most once a minute, and only spend the round trip when it is due
   if (row.stale) await sql`update sessions set last_seen_at = now() where id = ${id}`;
+  // send queued email and WhatsApp alerts once this response is out
+  await kickDeliveries().catch(() => {});
   return {
     id: row.id,
     name: row.name,

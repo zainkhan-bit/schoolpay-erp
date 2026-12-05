@@ -93,6 +93,14 @@ export async function generateInvoices(form: FormData) {
     return rows.length;
   });
   if (n < 0) redirect(`/accountant/invoices?error=exists&period=${encodeURIComponent(period)}`);
+  // tell every family that the voucher is out (one alert per child)
+  await sql`
+    insert into notifications (user_id, title, body, link, category)
+    select g.user_id, 'Fee voucher issued',
+      ${period} || ' fee voucher for ' || s.full_name || ': PKR ' || to_char(i.amount - i.discount, 'FM999,999,990') || ', due ' || to_char(i.due_on, 'DD Mon') || '.',
+      '/parent/fees', 'fees'
+    from invoices i join students s on s.id = i.student_id join guardians g on g.id = s.guardian_id
+    where i.school_id = ${user.schoolId} and i.period = ${period} and g.user_id is not null`;
   await audit(user, "invoices.generated", "invoice", period, { count: n, due });
   revalidatePath("/accountant/invoices");
   redirect(`/accountant/invoices?generated=${n}&period=${encodeURIComponent(period)}`);
