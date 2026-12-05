@@ -26,13 +26,16 @@ export default async function ParentTransport({ searchParams }: PageProps<"/pare
   const header = <PageHeader title="Transport tracking" subtitle={`View your child’s authorised transport updates · ${child.full_name}`} />;
   if (!a) return <>{header}<ChildSwitcher kids={children} current={child.id} base="/parent/transport" /><Card className="p-6"><EmptyState title="Not using school transport" body="Contact the transport office to request a seat on a route." action={<ButtonLink href="/inbox" variant="secondary">Message the school</ButtonLink>} /></Card></>;
   await simulateGps(user.schoolId);
-  const [routes, trips] = await Promise.all([listRoutes(user.schoolId), tripsOn(user.schoolId, todayISO())]);
+  const [routes, trips, [v], [contact]] = await Promise.all([
+    listRoutes(user.schoolId),
+    tripsOn(user.schoolId, todayISO()),
+    sql<{ reg_no: string; driver_name: string; driver_phone: string; status: string; gps_device_id: string; last_ping_at: string | null; last_speed: number | null }[]>`
+      select reg_no, driver_name, driver_phone, status, gps_device_id, last_ping_at::text, last_speed from vehicles where route_id = ${a.route_id} order by status = 'active' desc limit 1`,
+    sql<{ phone: string | null }[]>`select phone from schools where id = ${user.schoolId}`,
+  ]);
   const route = routes.find((r) => r.id === a.route_id)!;
-  const [v] = await sql<{ reg_no: string; driver_name: string; driver_phone: string; status: string; gps_device_id: string; last_ping_at: string | null; last_speed: number | null }[]>`
-    select reg_no, driver_name, driver_phone, status, gps_device_id, last_ping_at::text, last_speed from vehicles where route_id = ${route.id} order by status = 'active' desc limit 1`;
   const trip = trips.find((t) => t.route_id === route.id && t.status === "in_progress") ?? [...trips].reverse().find((t) => t.route_id === route.id);
   const [board] = trip ? await sql<{ status: string; at: string }[]>`select status, at::text from trip_boardings where trip_id = ${trip.id} and student_id = ${child.id}` : [];
-  const [contact] = await sql<{ phone: string | null }[]>`select phone from schools where id = ${user.schoolId}`;
   const online = v ? isOnline(v) : false;
   const path = trip?.direction === "drop" ? [...route.stops].reverse() : route.stops;
   const passed = trip ? (trip.status === "completed" ? path.length : Math.floor(trip.progress * Math.max(1, path.length - 1)) + 1) : 0;

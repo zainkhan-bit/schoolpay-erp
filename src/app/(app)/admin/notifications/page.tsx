@@ -22,15 +22,17 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
   await deliverDueJobs(user.schoolId);
-  const templates = await sql<T[]>`select id, key, name, channel, subject, body, enabled from notification_templates where school_id = ${user.schoolId} order by id`;
+  const [templates, jobs] = await Promise.all([
+    sql<T[]>`select id, key, name, channel, subject, body, enabled from notification_templates where school_id = ${user.schoolId} order by id`,
+    sql<{ id: number; title: string; channel: string; audience: string; scheduled_for: string; status: string; recipients: number; delivered: number }[]>`
+    select id, title, channel, audience, scheduled_for::text, status, recipients, delivered from notification_jobs where school_id = ${user.schoolId} order by scheduled_for desc limit 12`,
+  ]);
   const tpl = templates.find((t) => t.id === Number(sp.template)) ?? templates[0];
   const channel = (typeof sp.channel === "string" && sp.channel in CHANNELS ? sp.channel : tpl?.channel ?? "sms") as keyof typeof CHANNELS;
   const audience = (typeof sp.audience === "string" && sp.audience in AUDIENCES ? sp.audience : "outstanding") as Audience;
   const list = await recipients(user.schoolId, audience);
   const reachable = list.filter((r) => (channel === "email" ? r.email : channel === "push" ? r.user_id : r.phone)).length;
   const preview = tpl && list[0] ? fill(tpl.body, list[0].vars) : tpl?.body ?? "";
-  const jobs = await sql<{ id: number; title: string; channel: string; audience: string; scheduled_for: string; status: string; recipients: number; delivered: number }[]>`
-    select id, title, channel, audience, scheduled_for::text, status, recipients, delivered from notification_jobs where school_id = ${user.schoolId} order by scheduled_for desc limit 12`;
   const editing = templates.find((t) => t.id === Number(sp.edit));
   return (
     <>

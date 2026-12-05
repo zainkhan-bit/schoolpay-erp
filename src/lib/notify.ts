@@ -48,7 +48,7 @@ export async function deliverDueJobs(schoolId: number) {
     const list = await recipients(schoolId, job.audience);
     const reachable = list.filter((r) => (job.channel === "email" ? r.email : job.channel === "push" ? r.user_id : r.phone));
     const inApp = list.filter((r) => r.user_id);
-    for (const r of inApp) await sql`insert into notifications (user_id, title, body, link) values (${r.user_id}, ${job.title}, ${fill(job.body, r.vars)}, '')`;
+    if (inApp.length) await sql`insert into notifications ${sql(inApp.map((r) => ({ user_id: r.user_id!, title: job.title, body: fill(job.body, r.vars), link: "" })))}`;
     await sql`update notification_jobs set recipients = ${list.length}, delivered = ${reachable.length} where id = ${job.id}`;
   }
   return due.length;

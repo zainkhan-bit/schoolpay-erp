@@ -49,19 +49,25 @@ export const isOnline = (v: { last_ping_at: string | null; gps_device_id: string
  * (about one stop every 8 minutes since the trip started) and records a fresh ping for vehicles with a GPS unit.
  */
 export async function simulateGps(schoolId: number) {
-  const live = await sql<{ id: number; vehicle_id: number; route_id: number; direction: string; started_at: string | null; gps: string; status: string }[]>`
-    select t.id, t.vehicle_id, t.route_id, t.direction, t.started_at::text, v.gps_device_id as gps, v.status from trips t join vehicles v on v.id = t.vehicle_id
-    where t.school_id = ${schoolId} and t.status = 'in_progress'`;
-  for (const t of live) {
-    if (!t.gps || t.status !== "active") continue;
-    const stops = await sql<{ lat: number; lng: number }[]>`select lat, lng from route_stops where route_id = ${t.route_id} order by sort`;
-    if (!stops.length) continue;
+  // At most one position update per bus every 10 seconds, however many people are watching, and all in one round trip.
+  const live = await sql<{ id: number; vehicle_id: number; direction: string; started_at: string | null; stops: { lat: number; lng: number }[] | null }[]>`
+    select t.id, t.vehicle_id, t.direction, t.started_at::text,
+      (select json_agg(json_build_object('lat', st.lat, 'lng', st.lng) order by st.sort) from route_stops st where st.route_id = t.route_id) as stops
+    from trips t join vehicles v on v.id = t.vehicle_id
+    where t.school_id = ${schoolId} and t.status = 'in_progress' and v.gps_device_id <> '' and v.status = 'active'
+      and (v.last_ping_at is null or v.last_ping_at < now() - interval '10 seconds')`;
+  const updates = live.flatMap((t) => {
+    const stops = t.stops ?? [];
+    if (!stops.length) return [];
     const path = t.direction === "drop" ? [...stops].reverse() : stops;
     const mins = t.started_at ? (Date.now() - new Date(t.started_at).getTime()) / 60e3 : 0;
     const progress = Math.min(0.999, mins / (8 * Math.max(1, path.length - 1)));
     const seg = progress * (path.length - 1);
     const a = path[Math.floor(seg)], b = path[Math.min(path.length - 1, Math.floor(seg) + 1)], f = seg - Math.floor(seg);
-    await sql`update trips set progress = ${progress} where id = ${t.id}`;
-    await sql`update vehicles set last_lat = ${a.lat + (b.lat - a.lat) * f}, last_lng = ${a.lng + (b.lng - a.lng) * f}, last_speed = ${20 + Math.round(Math.random() * 25)}, last_ping_at = now() where id = ${t.vehicle_id}`;
-  }
+    return [
+      sql`update trips set progress = ${progress} where id = ${t.id}`,
+      sql`update vehicles set last_lat = ${a.lat + (b.lat - a.lat) * f}, last_lng = ${a.lng + (b.lng - a.lng) * f}, last_speed = ${20 + Math.round(Math.random() * 25)}, last_ping_at = now() where id = ${t.vehicle_id}`,
+    ];
+  });
+  await Promise.all(updates);
 }
