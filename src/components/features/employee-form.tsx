@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionForm } from "@/components/ui/action-form";
 import { useActionState } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -20,7 +21,7 @@ export function EmployeeForm({
   const e = state?.errors ?? {};
   const v = (k: string) => String(defaults[k] ?? "");
   return (
-    <form action={formAction} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
+    <ActionForm action={formAction} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
       <Card className="p-6">
         {state?.message && <div className="mb-4"><Notice tone="coral">{state.message}</Notice></div>}
         <CardTitle>Employee details</CardTitle>
@@ -55,6 +56,6 @@ export function EmployeeForm({
         </Card>
         <div className="flex gap-3"><SubmitButton pendingText="Saving…" className="flex-1">Save employee</SubmitButton><ButtonLink href={cancelHref} variant="secondary">Cancel</ButtonLink></div>
       </div>
-    </form>
+    </ActionForm>
   );
 }

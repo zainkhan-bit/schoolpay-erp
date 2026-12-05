@@ -33,6 +33,12 @@ export async function approveApplication(ref: string) {
   if (pending.n > 0) redirect(`/admin/admissions/${ref}?error=checks`);
 
   const studentId = await sql.begin(async (tx) => {
+    // Claim the application first so a double click or a second admin can't enrol the same child twice,
+    // and number admissions under a per-school lock so two approvals at once can't collide.
+    const [claimed] = await tx`update applications set status = 'approved', reviewed_by = ${user.id}, reviewed_at = now()
+      where id = ${a.id} and status in ('submitted','under_review') returning id`;
+    if (!claimed) return null;
+    await tx`select pg_advisory_xact_lock(${user.schoolId}, 1001)`;
     const [section] = await tx<{ id: number }[]>`
       select se.id from sections se where se.class_id = ${a.applying_class_id}
       order by (se.name = ${a.applying_section}) desc, (select count(*) from students s where s.section_id = se.id), se.name limit 1`;
@@ -48,7 +54,7 @@ export async function approveApplication(ref: string) {
       insert into students (school_id, admission_no, roll_no, full_name, gender, date_of_birth, section_id, guardian_id, address)
       values (${user.schoolId}, ${"ADM-" + n}, (select coalesce(max(roll_no), 0) + 1 from students where section_id = ${section?.id ?? null}),
         ${a.student_name}, ${a.gender}, ${a.date_of_birth}, ${section?.id ?? null}, ${guardianId}, ${a.address}) returning id`;
-    await tx`update applications set status = 'approved', reviewed_by = ${user.id}, reviewed_at = now(), student_id = ${st.id} where id = ${a.id}`;
+    await tx`update applications set student_id = ${st.id} where id = ${a.id}`;
     // first fee invoice: this month's tuition from the fee structure
     const lines = await tx<{ name: string; amount: number }[]>`
       select name, amount from fee_structures where school_id = ${user.schoolId} and class_id = ${a.applying_class_id} and frequency in ('monthly','once','yearly')`;
@@ -62,6 +68,7 @@ export async function approveApplication(ref: string) {
     }
     return st.id;
   });
+  if (studentId === null) redirect(`/admin/admissions/${ref}`);
   await audit(user, "admission.approved", "application", ref, { student_id: studentId });
   revalidatePath("/admin/admissions");
   redirect(`/admin/admissions/${ref}?approved=1`);
@@ -73,7 +80,7 @@ export async function requestChanges(ref: string, form: FormData) {
   if (!note) redirect(`/admin/admissions/${ref}?error=note`);
   const a = await load(user.schoolId, ref);
   if (!a) return;
-  await sql`update applications set status = 'changes_requested', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id}`;
+  await sql`update applications set status = 'changes_requested', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status <> 'approved'`;
   await audit(user, "admission.changes_requested", "application", ref, { note });
   revalidatePath("/admin/admissions");
   redirect(`/admin/admissions/${ref}`);
@@ -84,7 +91,7 @@ export async function rejectApplication(ref: string, form: FormData) {
   const note = String(form.get("note") ?? "").trim().slice(0, 500);
   const a = await load(user.schoolId, ref);
   if (!a) return;
-  await sql`update applications set status = 'rejected', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id}`;
+  await sql`update applications set status = 'rejected', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status <> 'approved'`;
   await audit(user, "admission.rejected", "application", ref, { note }, "warning");
   revalidatePath("/admin/admissions");
   redirect(`/admin/admissions/${ref}`);

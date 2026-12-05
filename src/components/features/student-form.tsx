@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionForm } from "@/components/ui/action-form";
 import { useActionState } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -26,7 +27,7 @@ export function StudentForm({
   const e = state?.fieldErrors ?? {};
   const v = (k: string) => (defaults[k] ?? "") as string;
   return (
-    <form action={formAction} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
+    <ActionForm action={formAction} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
       <Card className="p-6">
         {state?.error && <div className="mb-4"><Notice tone="coral">{state.error}</Notice></div>}
         <CardTitle>Student details</CardTitle>
@@ -104,6 +105,6 @@ export function StudentForm({
           <ButtonLink href={cancelHref} variant="secondary">Cancel</ButtonLink>
         </div>
       </Card>
-    </form>
+    </ActionForm>
   );
 }

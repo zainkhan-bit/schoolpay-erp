@@ -144,17 +144,28 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
   const d = employeeSchema.safeParse(Object.fromEntries(form));
   if (!d.success) return { errors: z.flattenError(d.error).fieldErrors, message: "Check the highlighted fields." };
   const v = d.data;
+  // Check the login email before saving anything, so a clash doesn't leave a saved employee behind on a "new" form
+  // (submitting again would then create the same person twice).
+  if (v.account_role && v.email) {
+    const [taken] = await sql`select 1 from users where email = ${v.email.toLowerCase()}`;
+    if (taken) return { errors: { email: ["A login already uses this email."] }, message: "Use another email for the login, or leave the login role empty." };
+  }
   let empId = id;
   if (id) {
     await sql`update employees set name = ${v.name}, designation = ${v.designation}, department = ${v.department}, phone = ${v.phone}, email = ${v.email}, cnic = ${v.cnic},
       joined_on = ${v.joined_on}, basic_salary = ${v.basic_salary}, allowances = ${v.allowances}, status = ${v.status} where id = ${id} and school_id = ${user.schoolId}`;
     await audit(user, "employee.updated", "employee", id);
   } else {
-    const [{ n }] = await sql<{ n: number }[]>`select coalesce(max(substring(employee_no from 5)::int), 0) + 1 as n from employees where school_id = ${user.schoolId}`;
-    const [e] = await sql<{ id: number }[]>`
-      insert into employees (school_id, employee_no, name, designation, department, phone, email, cnic, joined_on, basic_salary, allowances, status)
-      values (${user.schoolId}, ${`EMP-${String(n).padStart(3, "0")}`}, ${v.name}, ${v.designation}, ${v.department}, ${v.phone}, ${v.email}, ${v.cnic}, ${v.joined_on}, ${v.basic_salary}, ${v.allowances}, ${v.status})
-      returning id`;
+    // Number under a per-school lock so two HR users adding staff at once can't collide on the employee number.
+    const e = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(${user.schoolId}, 1002)`;
+      const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(substring(employee_no from 5)::int), 0) + 1 as n from employees where school_id = ${user.schoolId}`;
+      const [row] = await tx<{ id: number }[]>`
+        insert into employees (school_id, employee_no, name, designation, department, phone, email, cnic, joined_on, basic_salary, allowances, status)
+        values (${user.schoolId}, ${`EMP-${String(n).padStart(3, "0")}`}, ${v.name}, ${v.designation}, ${v.department}, ${v.phone}, ${v.email}, ${v.cnic}, ${v.joined_on}, ${v.basic_salary}, ${v.allowances}, ${v.status})
+        returning id`;
+      return row;
+    });
     empId = e.id;
     await audit(user, "employee.created", "employee", e.id);
   }

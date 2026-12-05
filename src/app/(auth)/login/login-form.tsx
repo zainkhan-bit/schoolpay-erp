@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionForm } from "@/components/ui/action-form";
 import { useActionState, useState } from "react";
 import { FormField, Input } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
@@ -23,7 +24,7 @@ export function LoginForm({ next, showDemo }: { next?: string; showDemo: boolean
   const [password, setPassword] = useState("");
   return (
     <>
-      <form action={action} className="flex flex-col gap-4" noValidate>
+      <ActionForm action={action} className="flex flex-col gap-4" noValidate>
         <input type="hidden" name="next" value={next ?? ""} />
         <FormField label="Email" name="email" error={state?.fieldErrors?.email}>
           <Input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!state?.fieldErrors?.email} />
@@ -32,7 +33,7 @@ export function LoginForm({ next, showDemo }: { next?: string; showDemo: boolean
           <Input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={!!state?.fieldErrors?.password} />
         </FormField>
         <SubmitButton pendingText="Signing in…" className="mt-2">Sign in</SubmitButton>
-      </form>
+      </ActionForm>
       {showDemo && (
         <div className="mt-6 rounded-12 bg-canvas p-4">
           <p className="text-[10px] font-bold text-muted uppercase">Demo accounts · password SchoolPay#2026</p>

@@ -67,14 +67,22 @@ export async function getTemplate(schoolId: number, kind: string) {
 }
 
 export async function issueDocument(input: { schoolId: number; userId: number; kind: string; title: string; studentId?: number | null; employeeId?: number | null; data?: Record<string, string> }) {
-  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int + 1 as n from documents where school_id = ${input.schoolId}`;
   const [sc] = await sql<{ slug: string }[]>`select slug from schools where id = ${input.schoolId}`;
   const prefix = (sc?.slug ?? "sch").replace(/[^a-z]/gi, "").slice(0, 3).toUpperCase();
-  const serial = `${prefix}-${new Date().getFullYear()}-${String(n + 100).padStart(4, "0")}-${randomBytes(1).toString("hex").toUpperCase()}`;
-  const code = randomBytes(5).toString("hex").toUpperCase();
-  const [d] = await sql<{ id: number; serial_no: string }[]>`
-    insert into documents (school_id, kind, serial_no, verify_code, student_id, employee_id, title, data, issued_by)
-    values (${input.schoolId}, ${input.kind}, ${serial}, ${code}, ${input.studentId ?? null}, ${input.employeeId ?? null}, ${input.title}, ${sql.json(input.data ?? {})}, ${input.userId})
-    returning id, serial_no`;
-  return d;
+  // Serials and verify codes are unique across all schools; two schools can share a prefix and two issues can run at once,
+  // so a clash just retries with fresh random parts instead of failing the request.
+  for (let attempt = 0; ; attempt++) {
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int + 1 as n from documents where school_id = ${input.schoolId}`;
+    const serial = `${prefix}-${new Date().getFullYear()}-${String(n + 100).padStart(4, "0")}-${randomBytes(attempt ? 3 : 1).toString("hex").toUpperCase()}`;
+    const code = randomBytes(5).toString("hex").toUpperCase();
+    try {
+      const [d] = await sql<{ id: number; serial_no: string }[]>`
+        insert into documents (school_id, kind, serial_no, verify_code, student_id, employee_id, title, data, issued_by)
+        values (${input.schoolId}, ${input.kind}, ${serial}, ${code}, ${input.studentId ?? null}, ${input.employeeId ?? null}, ${input.title}, ${sql.json(input.data ?? {})}, ${input.userId})
+        returning id, serial_no`;
+      return d;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "23505" || attempt >= 4) throw e;
+    }
+  }
 }

@@ -77,6 +77,7 @@ export async function sendMessage(form: FormData) {
   const body = String(form.get("body") ?? "").trim();
   if (!to || !(await canMessage(user, to))) redirect("/inbox?error=recipient");
   if (body.length < 2 || body.length > 2000) redirect(`/inbox?with=${to}&error=body`);
+  if (!(await rateLimit(`message:${user.id}`, 40, 600))) redirect(`/inbox?with=${to}&error=rate`);
   await sql`insert into messages (school_id, sender_id, recipient_id, subject, body) values (${user.schoolId}, ${user.id}, ${to}, ${subject}, ${body})`;
   await sql`insert into notifications (user_id, title, body, link) values (${to}, ${`New message from ${user.name}`}, ${body.slice(0, 140)}, ${`/inbox?with=${user.id}`})`;
   revalidatePath("/inbox");

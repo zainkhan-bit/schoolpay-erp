@@ -1,5 +1,6 @@
 "use server";
 
+import { sql } from "@/lib/db";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
@@ -24,6 +25,7 @@ export async function createLetter(form: FormData) {
   const qs = new URLSearchParams(Object.fromEntries([...form.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)])));
   if (!d.success || (!d.data.employee_id && d.data.candidate_name.length < 3)) redirect(`/hr/letters?${qs}&error=1`);
   const v = d.data;
+  if (v.employee_id && !(await sql`select 1 from employees where id = ${v.employee_id} and school_id = ${user.schoolId}`).length) redirect(`/hr/letters?${qs}&error=1`);
   const data: Record<string, string> = {
     designation: v.designation, department: v.department, joining_date: longDate(v.joining_date), salary: pkr(v.salary), approver: v.approver,
     deadline: v.deadline ? longDate(v.deadline) : "seven days from the date of this letter",

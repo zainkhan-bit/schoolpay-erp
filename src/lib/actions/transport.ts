@@ -101,6 +101,7 @@ export async function saveVehicle(form: FormData) {
   const v = d.data!;
   if (v.status === "active" && [v.license_expiry, v.insurance_due, v.fitness_due].some((d) => d && d < todayISO())) redirect(`${back}&error=expired`);
   const route = v.route_id || null;
+  if (route) await ownRoute(user.schoolId, route);
   if (id) {
     await sql`update vehicles set reg_no = ${v.reg_no.toUpperCase()}, model = ${v.model}, capacity = ${v.capacity}, route_id = ${route}, driver_name = ${v.driver_name}, driver_phone = ${v.driver_phone}, driver_license = ${v.driver_license},
       gps_device_id = ${v.gps_device_id}, status = ${v.status}, fitness_due = ${v.fitness_due}, insurance_due = ${v.insurance_due}, license_expiry = ${v.license_expiry}, emergency_contact = ${v.emergency_contact}
@@ -136,6 +137,10 @@ export async function assignStudent(form: FormData) {
   if (!s) redirect(`${back}&error=student`);
   const [stop] = await sql`select 1 from route_stops st join routes r on r.id = st.route_id where st.id = ${stopId} and r.id = ${routeId} and r.school_id = ${user.schoolId}`;
   if (!stop) redirect(`${back}&error=stop`);
+  if (dropId) {
+    const [drop] = await sql`select 1 from route_stops where id = ${dropId} and route_id = ${routeId}`;
+    if (!drop) redirect(`${back}&error=stop`);
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) redirect(`${back}&error=starts_on`);
   if (form.get("consent") !== "on") redirect(`${back}&error=consent`);
   if (!s.phone) redirect(`${back}&error=contact`);

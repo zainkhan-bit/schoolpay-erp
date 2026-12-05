@@ -1,9 +1,8 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { startTransition, useActionState, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/form";
-import { SubmitButton } from "@/components/ui/submit";
 import type { RegisterState } from "@/lib/actions/attendance";
 
 type Row = { student_id: number; roll_no: number | null; full_name: string; admission_no: string; status: string | null; time: string | null; note: string };
@@ -15,7 +14,7 @@ const OPTIONS = [
 ];
 
 export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: (s: RegisterState, f: FormData) => Promise<RegisterState>; disabled?: boolean }) {
-  const [state, formAction] = useActionState(action, undefined);
+  const [state, formAction, pending] = useActionState(action, undefined);
   const [values, setValues] = useState<Record<number, string>>(() => Object.fromEntries(rows.map((r) => [r.student_id, r.status ?? ""])));
   const counts = useMemo(() => {
     const c = { present: 0, absent: 0, late: 0, leave: 0, missing: 0 };
@@ -28,7 +27,14 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
   }, [values, rows]);
 
   return (
-    <form action={formAction}>
+    // Submit by hand: a plain form action makes React reset the radios after saving, so a second save would send nothing.
+    <form
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        const data = new FormData(ev.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-bold text-ink">Student register</h2>
@@ -38,7 +44,7 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
           <Button type="button" variant="secondary" disabled={disabled} onClick={() => setValues(Object.fromEntries(rows.map((r) => [r.student_id, "present"])))}>
             Mark all present
           </Button>
-          <SubmitButton disabled={disabled} pendingText="Saving…">Save attendance</SubmitButton>
+          <Button type="submit" disabled={disabled || pending} aria-busy={pending}>{pending ? "Saving…" : "Save attendance"}</Button>
         </div>
       </div>
       <div className="mt-3 flex flex-col gap-2" aria-live="polite">
