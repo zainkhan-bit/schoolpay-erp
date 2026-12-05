@@ -33,7 +33,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const contacts = other ? [] : await contactsFor(user);
   const notices = user.schoolId ? await sql<{ id: number; title: string; body: string; published_at: string; pinned: boolean }[]>`
     select id, title, body, published_at::text, pinned from notices where school_id = ${user.schoolId} and status <> 'draft' and published_at <= now()
-      and audience in ('all', ${user.role === "parent" ? "parents" : user.role === "student" ? "students" : "staff"}) order by pinned desc, published_at desc limit 5` : [];
+      and audience in ('all', ${user.role === "parent" ? "parents" : user.role === "student" ? "students" : "staff"}, ${user.role === "teacher" ? "teachers" : "staff"}) order by pinned desc, published_at desc limit 5` : [];
   return (
     <>
       <PageHeader title="Messages" subtitle="Conversations with teachers, families and the school office" />

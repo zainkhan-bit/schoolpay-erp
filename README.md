@@ -102,6 +102,12 @@ No real money moves and no messages leave the system in the demo:
 - **Sign-in emails** (two-step codes, password reset and invite links) are shown on screen until SMTP is set up (see below).
 - **Bus GPS** is simulated from the trip's start time along the route's stops.
 
+## Academic calendar and teacher cover
+
+- **Academic calendar** (`/calendar`, every school role): term dates, holidays, exams, parent-teacher meetings, staff meetings and events, with a month grid and an upcoming list. The school admin adds, edits and deletes dates, chooses who sees each one (everyone, staff, teachers only, parents or students) and can notify them. "Add standard dates" fills in term start and end plus Pakistan's fixed national holidays.
+- **Cover & substitutes** (`/cover`, school admin and coordinators with staff access): when HR approves a teacher's leave, the admin and those coordinators get an "Arrange cover" notification. The planner lists every lesson the absent teacher would teach that day and suggests free teachers, same subject first and then whoever has covered least this week. Assign one by one or auto-assign all; the substitute is notified and sees the lesson on their dashboard. Holidays on the calendar need no cover.
+- **Teachers-only announcements**: announcements can target teachers only, in addition to everyone, staff, parents or students.
+
 ## Sign-in security
 - Passwords hashed with bcrypt; 5 wrong passwords lock the account; every sign-in event is in the audit log.
 - Two-step verification with three methods: **authenticator app** (Google or Microsoft Authenticator, RFC 6238 codes, set up by QR code), **email code** (6 digits, 10 minutes), and **10 one-time backup codes**.

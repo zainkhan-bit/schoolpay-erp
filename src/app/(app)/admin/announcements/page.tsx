@@ -12,7 +12,7 @@ import { sql } from "@/lib/db";
 import { dateTime, num } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Announcements · School Pay" };
-const AUD: Record<string, string> = { all: "Everyone", parents: "Parents", students: "Students", staff: "Staff" };
+const AUD: Record<string, string> = { all: "Everyone", parents: "Parents", students: "Students", staff: "All staff", teachers: "Teachers only" };
 const ERR: Record<string, string> = { title: "Enter a title (5–120 characters).", audience: "Choose who should see it.", body: "Write the announcement (at least 10 characters).", publish_on: "Choose a valid publish date.", missing: "That announcement was not found." };
 
 type Row = { id: number; title: string; body: string; audience: string; pinned: boolean; status: string; published_at: string; author: string | null; reached: number };

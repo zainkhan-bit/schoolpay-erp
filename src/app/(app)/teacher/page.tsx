@@ -10,6 +10,7 @@ import { sql } from "@/lib/db";
 import { date, greeting, todayISO } from "@/lib/format";
 import { DAY_NAMES, getTeacherWeek } from "@/lib/queries/timetable";
 import { getTeacher, myHomework, mySections } from "@/lib/queries/teacher";
+import { myCoverLessons } from "@/lib/queries/cover";
 
 export const metadata: Metadata = { title: "My dashboard · School Pay" };
 
@@ -33,7 +34,8 @@ export default async function TeacherHome() {
     select c.name || se.name as section, ts.period, su.name as subject from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id
     join sections se on se.id = ts.section_id join classes c on c.id = se.class_id left join subjects su on su.id = ts.subject_id
     where ca.cover_teacher_id = ${t.employeeId} and ca.on_date = ${today}`;
-  const [registers, [exam], cover] = await Promise.all([q0, q1, q2]);
+  const [registers, [exam], cover, upcoming] = await Promise.all([q0, q1, q2, myCoverLessons(t.employeeId, 7)]);
+  const nextCovers = upcoming.filter((c) => c.on_date > today);
   const pendingRegisters = registers.filter((r) => r.marked < r.students);
   const toMark = homework.reduce((a, h) => a + h.to_mark, 0);
   return (
@@ -61,6 +63,19 @@ export default async function TeacherHome() {
           )}
         </Card>
         <div className="space-y-6">
+          {nextCovers.length > 0 && (
+            <Card className="p-6">
+              <CardHeader title="Upcoming cover lessons" subtitle="Lessons you are taking for a colleague on leave" />
+              <ul className="mt-3 divide-y divide-line">
+                {nextCovers.map((c, i) => (
+                  <li key={i} className="py-2 text-[12px]">
+                    <p><span className="font-bold text-ink">{date(c.on_date + "T12:00:00")} · P{c.period} {c.starts_at}</span> <span className="text-muted">· {c.section} · {c.subject}</span></p>
+                    <p className="text-[11px] text-muted">For {c.absent ?? "a colleague"}{c.note ? ` · ${c.note}` : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card className="p-6">
             <CardHeader title="My classes" />
             <ul className="mt-3 divide-y divide-line">

@@ -24,7 +24,7 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
   const feePct = k.billed ? (k.collected / k.billed) * 100 : 0;
   const outstandingMonth = k.billed - k.collected;
   const priorityItems = [
-    { count: uncovered.length, title: "Teaching cover required", meta: "Academic lead · before next period", action: "Arrange cover", href: "/admin/timetable?view=cover" },
+    { count: uncovered.length, title: "Teaching cover required", meta: "Academic lead · before next period", action: "Arrange cover", href: "/cover" },
     { count: k.overdue_accounts, title: "Overdue fee accounts", meta: "Accounts office · due today", action: "Review balances", href: "/accountant/invoices?status=overdue" },
     { count: k.admissions_pending, title: "Admission applications", meta: `Admissions · ${k.admissions_ready} ready for approval`, action: "Review applications", href: "/admin/admissions" },
     { count: k.leave_pending, title: "Leave requests", meta: "HR · awaiting decision", action: "Review leave", href: "/hr/leave" },
@@ -183,7 +183,7 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
         </Card>
 
         <Card className="p-5">
-          <CardHeader title="Teacher coverage" subtitle={`${k.teachers_present} / ${k.teachers} present`} action={<ArrowLink href="/admin/timetable?view=cover">Manage cover</ArrowLink>} />
+          <CardHeader title="Teacher coverage" subtitle={`${k.teachers_present} / ${k.teachers} present`} action={<ArrowLink href="/cover">Manage cover</ArrowLink>} />
           <div className="mt-3 rounded-12 bg-mint px-4 py-3">
             <p className="text-[12px] font-bold text-brand-dark">
               {uncovered.length ? `${uncovered.length} period${uncovered.length === 1 ? "" : "s"} need cover` : "All periods covered"}

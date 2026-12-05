@@ -106,6 +106,16 @@ export async function decideLeave(id: number, decision: "approved" | "rejected",
         select ${user.schoolId}, ${l.employee_id}, d::date, 'leave', 'leave' from generate_series(${l.from_date}::date, ${l.to_date}::date, '1 day') d
         where extract(isodow from d) < 7
         on conflict (employee_id, on_date) do update set status = 'leave', source = 'leave'`;
+      // A teacher with lessons needs cover: tell the school admin and coordinators who manage staff.
+      const [t] = await sql<{ name: string; slots: number }[]>`
+        select e.name, (select count(*) from timetable_slots ts where ts.teacher_id = e.id)::int as slots from employees e where e.id = ${l.employee_id}`;
+      if (t && t.slots > 0) {
+        await sql`
+          insert into notifications (user_id, title, body, link)
+          select u.id, 'Arrange cover', ${`${t.name} is on ${l.kind} leave from ${l.from_date} to ${l.to_date}. Choose substitutes for their lessons.`}, ${`/cover?date=${l.from_date}`}
+          from users u left join coordinator_grants g on g.user_id = u.id
+          where u.school_id = ${user.schoolId} and u.status = 'active' and (u.role = 'school_admin' or (u.role = 'coordinator' and g.staff))`;
+      }
     }
     await notifyEmployee(l.employee_id, `Leave ${decision}`, `Your ${l.kind} leave from ${l.from_date} to ${l.to_date} was ${decision}.`, "/account");
     await audit(user, `leave.${decision}`, "leave_request", id);
