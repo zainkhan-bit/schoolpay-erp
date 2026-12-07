@@ -15,6 +15,7 @@ import {
   getSiblings, getStudent, getStudentActivity, getStudentAttendance, getStudentFees, getStudentSubjectAverages,
 } from "@/lib/queries/students";
 import { restoreStudent } from "./archive/actions";
+import { IdentityPanel } from "@/components/features/identity-panel";
 
 export async function generateMetadata({ params }: PageProps<"/admin/students/[id]">): Promise<Metadata> {
   return { title: `Student ${(await params).id} · School Pay` };
@@ -67,6 +68,8 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
           {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/archive`} variant="ghost" className="text-[#a23b22]">Archive record</ButtonLink>}
         </div>
       </Card>
+
+      <IdentityPanel studentId={s.id} schoolId={user.schoolId} sp={sp} />
 
       <div className="mt-5 grid gap-4 lg:grid-cols-3">
         <Card className="p-5">

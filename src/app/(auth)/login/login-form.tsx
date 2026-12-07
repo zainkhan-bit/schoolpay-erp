@@ -26,8 +26,8 @@ export function LoginForm({ next, showDemo }: { next?: string; showDemo: boolean
     <>
       <ActionForm action={action} className="flex flex-col gap-4" noValidate>
         <input type="hidden" name="next" value={next ?? ""} />
-        <FormField label="Email" name="email" error={state?.fieldErrors?.email}>
-          <Input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!state?.fieldErrors?.email} />
+        <FormField label="Email or student ID" name="email" error={state?.fieldErrors?.email} hint="Your email, school email (e.g. 26000017@students.yourschool.edu.pk) or SchoolPay student ID">
+          <Input id="email" name="email" type="text" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!state?.fieldErrors?.email} />
         </FormField>
         <FormField label="Password" name="password" error={state?.fieldErrors?.password}>
           <Input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={!!state?.fieldErrors?.password} />

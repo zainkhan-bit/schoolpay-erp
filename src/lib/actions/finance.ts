@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
+import { applyLateFees } from "../finance";
+import { saveSetting } from "../settings";
 import { pkr, todayISO } from "../format";
 import { safePath } from "@/lib/safe-path";
 
@@ -47,7 +49,7 @@ export async function reversePayment(paymentId: number, form: FormData) {
     const [p] = await tx<{ id: number; invoice_id: number | null; amount: number; method: string; receipt_no: string }[]>`
       update payments set status = 'reversed', reversal_reason = ${reason} where id = ${paymentId} and school_id = ${user.schoolId} and status = 'completed' returning id, invoice_id, amount::float, method, receipt_no`;
     if (!p) return null;
-    if (p.invoice_id) await tx`update invoices set paid = greatest(paid - ${p.amount}, 0), status = case when paid - ${p.amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end where id = ${p.invoice_id}`;
+    if (p.invoice_id) await tx`update invoices set paid = greatest(paid - ${p.amount}, 0), status = case when status = 'void' then status when paid - ${p.amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end where id = ${p.invoice_id} and school_id = ${user.schoolId}`;
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, current_date, ${`Reversal of ${p.receipt_no}`}, 'out', ${p.amount}, ${p.method === "cash" ? "cash" : "bank"}, 'reversal', ${p.id}, ${user.id})`;
     return p;
   });
@@ -109,8 +111,9 @@ export async function generateInvoices(form: FormData) {
 export async function markOverdue() {
   const user = await fin();
   const rows = await sql`update invoices set status = 'overdue' where school_id = ${user.schoolId} and status in ('unpaid','partial') and due_on < current_date returning id`;
-  await audit(user, "invoices.overdue_marked", "invoice", "", { count: rows.length });
-  redirect(`/accountant/invoices?overdue=${rows.length}`);
+  const fined = await applyLateFees(user.schoolId);
+  await audit(user, "invoices.overdue_marked", "invoice", "", { count: rows.length, lateFees: fined });
+  redirect(`/accountant/invoices?overdue=${rows.length}&fined=${fined}`);
 }
 
 export async function remindFamilies(form: FormData) {
@@ -207,8 +210,13 @@ export async function decideRefund(id: number, decision: "approved" | "rejected"
     const [rf] = await tx<{ payment_id: number; amount: number }[]>`update refunds set status = ${decision === "approved" ? "paid" : "rejected"}, decided_by = ${user.id}
       where id = ${id} and school_id = ${user.schoolId} and status = 'pending' returning payment_id, amount::float`;
     if (!rf || decision === "rejected") return rf;
-    const [p] = await tx<{ invoice_id: number | null; method: string; receipt_no: string }[]>`update payments set status = 'refunded' where id = ${rf.payment_id} returning invoice_id, method, receipt_no`;
-    if (p?.invoice_id) await tx`update invoices set paid = greatest(paid - ${rf.amount}, 0), status = case when paid - ${rf.amount} <= 0 then 'unpaid' else 'partial' end where id = ${p.invoice_id}`;
+    // A partial refund keeps the payment "completed" (its remaining amount still counts); only a full refund marks it refunded.
+    const [p] = await tx<{ invoice_id: number | null; method: string; receipt_no: string }[]>`
+      update payments set status = case when (select coalesce(sum(amount), 0) from refunds where payment_id = ${rf.payment_id} and status = 'paid') >= amount - 0.005 then 'refunded' else status end
+      where id = ${rf.payment_id} and school_id = ${user.schoolId} returning invoice_id, method, receipt_no`;
+    if (p?.invoice_id) await tx`update invoices set paid = greatest(paid - ${rf.amount}, 0),
+      status = case when status = 'void' then status when paid - ${rf.amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end
+      where id = ${p.invoice_id} and school_id = ${user.schoolId}`;
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, current_date, ${`Refund of ${p?.receipt_no ?? ""}`}, 'out', ${rf.amount}, 'bank', 'refund', ${id}, ${user.id})`;
     return rf;
   });
@@ -285,4 +293,14 @@ export async function decideConcession(id: number, decision: "approved" | "rejec
   await sql`update concessions set status = ${decision}, approved_by = ${user.id} where id = ${id} and school_id = ${user.schoolId} and status = 'pending'`;
   await audit(user, `concession.${decision}`, "concession", id);
   redirect(`/accountant/concessions?decided=${decision}`);
+}
+
+/** Late fee policy: flat amount added once to each invoice still unpaid `grace_days` after its due date. */
+export async function saveLateFee(form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const d = z.object({ late_fee: z.coerce.number().min(0).max(100_000), grace_days: z.coerce.number().int().min(0).max(90) }).safeParse(Object.fromEntries(form));
+  if (!d.success) redirect("/accountant/fee-structure?error=late_fee");
+  await saveSetting(user.schoolId, "fees", { lateFee: d.data.late_fee, lateFeeGraceDays: d.data.grace_days });
+  await audit(user, "fees.late_fee_saved", "school", user.schoolId, d.data, "warning");
+  redirect("/accountant/fee-structure?late_fee=1");
 }

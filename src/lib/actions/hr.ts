@@ -6,6 +6,8 @@ import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
+import { ensureInstitutionalEmail } from "@/lib/identity";
+import { checkLimit } from "@/lib/subscription";
 import { emailInvite } from "@/lib/mailer";
 import { safePath } from "@/lib/safe-path";
 
@@ -150,6 +152,10 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
     const [taken] = await sql`select 1 from users where email = ${v.email.toLowerCase()}`;
     if (taken) return { errors: { email: ["A login already uses this email."] }, message: "Use another email for the login, or leave the login role empty." };
   }
+  if (!id) {
+    const limit = await checkLimit(user.schoolId, "staff");
+    if (!limit.ok) return { errors: {}, message: limit.message };
+  }
   let empId = id;
   if (id) {
     await sql`update employees set name = ${v.name}, designation = ${v.designation}, department = ${v.department}, phone = ${v.phone}, email = ${v.email}, cnic = ${v.cnic},
@@ -175,6 +181,7 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
     const [u] = await sql<{ id: number }[]>`
       insert into users (school_id, name, email, phone, password_hash, role, status) values (${user.schoolId}, ${v.name}, ${v.email.toLowerCase()}, ${v.phone}, ${await hashPassword(randomBytes(18).toString("hex"))}, ${v.account_role}, 'invited') returning id`;
     await sql`update employees set user_id = ${u.id} where id = ${empId}`;
+    await ensureInstitutionalEmail(u.id);
     await audit(user, "user.invited", "user", u.id, { role: v.account_role });
     const token = await createToken(u.id, "reset", 60 * 24 * 7);
     await emailInvite(u.id, token);
