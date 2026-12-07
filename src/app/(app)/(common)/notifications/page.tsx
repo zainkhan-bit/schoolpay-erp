@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/shell/page-header";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty";
 import { Tabs } from "@/components/ui/tabs";
@@ -21,7 +21,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
   const [c] = await sql<{ unread: number; total: number }[]>`select count(*) filter (where read_at is null)::int as unread, count(*)::int as total from notifications where user_id = ${user.id}`;
   return (
     <>
-      <PageHeader title="Notifications" subtitle={c.unread ? `${c.unread} unread` : "You're all caught up"} actions={c.unread ? <form action={markAllRead}><Button size="sm" variant="secondary">Mark all as read</Button></form> : undefined} />
+      <PageHeader title="Notifications" subtitle={c.unread ? `${c.unread} unread` : "You're all caught up"} actions={<div className="flex gap-2">{c.unread ? <form action={markAllRead}><Button size="sm" variant="secondary">Mark all as read</Button></form> : null}<ButtonLink href="/account/notifications" size="sm" variant="secondary">Alert settings</ButtonLink></div>} />
       <div className="mb-4"><Tabs current={unreadOnly ? "unread" : "all"} items={[{ label: "All", href: "/notifications", value: "all", count: c.total }, { label: "Unread", href: "/notifications?show=unread", value: "unread", count: c.unread }]} /></div>
       <Card className="p-2">
         {rows.length === 0 ? <EmptyState title={unreadOnly ? "No unread notifications" : "No notifications yet"} body="Reminders, approvals and messages will appear here." /> : (

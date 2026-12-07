@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { queueDirect } from "@/lib/delivery";
+
+/** Applicants have no account yet, so their updates go to the email address on the form. */
+async function tellApplicant(schoolId: number, a: { guardian_email: string; guardian_name: string; student_name: string }, ref: string, title: string, body: string) {
+  if (!a.guardian_email) return;
+  await queueDirect({ schoolId, channel: "email", recipient: a.guardian_email, category: "admissions", title: `${title} (${ref})`, body: `Dear ${a.guardian_name}, ${body}`, link: "/" });
+}
 
 async function load(schoolId: number, ref: string) {
   const [a] = await sql<{ id: number; status: string; student_name: string; gender: string; date_of_birth: Date | null; applying_class_id: number; applying_section: string; guardian_name: string; guardian_relationship: string; guardian_phone: string; guardian_email: string; guardian_cnic: string; address: string; needs_transport: boolean }[]>`
@@ -69,6 +76,7 @@ export async function approveApplication(ref: string) {
     return st.id;
   });
   if (studentId === null) redirect(`/admin/admissions/${ref}`);
+  await tellApplicant(user.schoolId, a, ref, "Admission approved", `${a.student_name}'s admission has been approved. The school office will share the fee voucher and parent portal sign-in with you.`);
   await audit(user, "admission.approved", "application", ref, { student_id: studentId });
   revalidatePath("/admin/admissions");
   redirect(`/admin/admissions/${ref}?approved=1`);
@@ -81,6 +89,7 @@ export async function requestChanges(ref: string, form: FormData) {
   const a = await load(user.schoolId, ref);
   if (!a) return;
   await sql`update applications set status = 'changes_requested', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status <> 'approved'`;
+  await tellApplicant(user.schoolId, a, ref, "Changes needed on your application", `the school needs a few changes to ${a.student_name}'s application: ${note}`);
   await audit(user, "admission.changes_requested", "application", ref, { note });
   revalidatePath("/admin/admissions");
   redirect(`/admin/admissions/${ref}`);
@@ -92,6 +101,7 @@ export async function rejectApplication(ref: string, form: FormData) {
   const a = await load(user.schoolId, ref);
   if (!a) return;
   await sql`update applications set status = 'rejected', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status <> 'approved'`;
+  await tellApplicant(user.schoolId, a, ref, "Admission decision", `we are sorry, ${a.student_name}'s application was not accepted this time.${note ? ` Note from the school: ${note}` : ""}`);
   await audit(user, "admission.rejected", "application", ref, { note }, "warning");
   revalidatePath("/admin/admissions");
   redirect(`/admin/admissions/${ref}`);

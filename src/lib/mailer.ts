@@ -40,18 +40,23 @@ export async function appUrl() {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-function layout(title: string, bodyHtml: string) {
+const SAFE_NOTE = "If you did not ask for this, you can ignore this email. Your account stays safe.";
+
+function layout(title: string, bodyHtml: string, footer = esc(SAFE_NOTE)) {
   return `<!doctype html><html><body style="margin:0;background:#f4f7f6;font-family:Arial,sans-serif;color:#172b33">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;border:1px solid #dfe7e5">
 <tr><td style="padding:28px 32px 8px"><span style="display:inline-block;width:36px;height:36px;border-radius:18px;background:#0d5f59;color:#fff;font-weight:bold;text-align:center;line-height:36px;font-size:13px">SP</span>
 <span style="font-weight:bold;font-size:16px;margin-left:8px;vertical-align:middle">School Pay</span></td></tr>
 <tr><td style="padding:8px 32px 28px"><h1 style="font-size:20px;margin:12px 0">${esc(title)}</h1>${bodyHtml}
-<p style="font-size:12px;color:#52646b;margin-top:28px">If you did not ask for this, you can ignore this email. Your account stays safe.</p></td></tr>
+<p style="font-size:12px;color:#52646b;margin-top:28px">${footer}</p></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 export type MailResult = "sent" | "demo" | "failed";
+
+/** Demo accounts use made-up domains: never send real mail to them. */
+export const isDemoAddress = (email: string) => demoDomains().includes(email.split("@")[1]?.toLowerCase() ?? "");
 
 async function send(to: string, subject: string, text: string, html: string): Promise<MailResult> {
   if (!mailEnabled()) return "demo";
@@ -62,6 +67,18 @@ async function send(to: string, subject: string, text: string, html: string): Pr
     console.error("[mail] send failed:", e instanceof Error ? e.message : e);
     return "failed";
   }
+}
+
+/** Email copy of an in-app notification (fee voucher, absence, results, events and so on). */
+export function sendNotificationEmail(to: string, v: { name: string; school: string; title: string; body: string; link: string; settings: string }) {
+  return send(
+    to,
+    `${v.title} · ${v.school}`,
+    `Hi ${v.name},\n\n${v.title}\n${v.body}\n\nOpen in School Pay: ${v.link}\n\nChange which alerts you get: ${v.settings}`,
+    layout(v.title, `<p style="font-size:14px">Hi ${esc(v.name)},</p><p style="font-size:14px;white-space:pre-wrap">${esc(v.body)}</p>
+<p style="margin:24px 0"><a href="${esc(v.link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">Open in School Pay</a></p>
+<p style="font-size:12px;color:#52646b">${esc(v.school)}</p>`, `You get this because alerts are on for your account. <a href="${esc(v.settings)}" style="color:#0d5f59">Change your alert settings</a>.`),
+  );
 }
 
 export function sendCodeEmail(to: string, name: string, code: string) {
