@@ -1,6 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import nodemailer, { type Transporter } from "nodemailer";
+import { LEGAL } from "./legal";
 
 /**
  * Outgoing email over SMTP (Gmail app password, Outlook, Brevo, any provider).
@@ -62,10 +63,10 @@ export type MailResult = "sent" | "demo" | "failed";
 /** Demo accounts use made-up domains: never send real mail to them. */
 export const isDemoAddress = (email: string) => demoDomains().includes(email.split("@")[1]?.toLowerCase() ?? "");
 
-async function send(to: string, subject: string, text: string, html: string): Promise<MailResult> {
+async function send(to: string, subject: string, text: string, html: string, replyTo?: string): Promise<MailResult> {
   if (!mailEnabled()) return "demo";
   try {
-    await getTransport().sendMail({ from: process.env.MAIL_FROM || `School Pay <${process.env.SMTP_USER}>`, to, subject, text, html });
+    await getTransport().sendMail({ from: process.env.MAIL_FROM || `School Pay <${process.env.SMTP_USER}>`, to, subject, text, html, ...(replyTo ? { replyTo } : {}) });
     return "sent";
   } catch (e) {
     console.error("[mail] send failed:", e instanceof Error ? e.message : e);
@@ -129,4 +130,24 @@ export async function emailInvite(userId: number, token: string): Promise<MailRe
     select u.email, u.name, s.name as school from users u left join schools s on s.id = u.school_id where u.id = ${userId}`;
   if (!u) return "failed";
   return sendLinkEmail(u.email, u.name, "invite", `${await appUrl()}/reset-password?token=${token}`, u.school);
+}
+
+/** Where demo bookings and website messages are emailed: TEAM_EMAIL, else the public support address. */
+export const teamEmail = () => process.env.TEAM_EMAIL?.trim() || LEGAL.email;
+
+/** Tell the School Pay team about a new demo booking or website message. Replying goes straight to the visitor. */
+export function sendTeamRequestEmail(r: { kind: "contact" | "demo"; name: string; email: string; phone: string; school: string; city: string; when: string; message: string; link: string }) {
+  const demo = r.kind === "demo";
+  const title = demo ? `New demo booking: ${r.school}` : `New website message from ${r.name}`;
+  const rows: [string, string][] = [["Name", r.name], ["Email", r.email], ["Phone", r.phone || "—"], ["School", r.school || "—"], ...(demo ? [["City", r.city || "—"], ["Preferred time", r.when || "Any time"]] as [string, string][] : [])];
+  const text = `${title}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${r.message || "(no message)"}\n\nOpen in School Pay: ${r.link}\nReply to this email to answer ${r.name} directly.`;
+  const table = rows.map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#52646b;font-size:13px">${esc(k)}</td><td style="padding:4px 0;font-size:13px;font-weight:bold">${esc(v)}</td></tr>`).join("");
+  return send(
+    teamEmail(),
+    title,
+    text,
+    layout(title, `<table cellpadding="0" cellspacing="0">${table}</table>${r.message ? `<p style="font-size:14px;white-space:pre-wrap;background:#f4f7f6;border-radius:12px;padding:12px">${esc(r.message)}</p>` : ""}
+<p style="margin:24px 0"><a href="${esc(r.link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">Open in School Pay</a></p>`, "Reply to this email to answer the visitor directly."),
+    r.email,
+  );
 }
