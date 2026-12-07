@@ -1,7 +1,9 @@
 /**
  * Apply migrations or the seed to DATABASE_URL.
  *   npm run db:migrate   – runs every file in db/migrations in order (idempotent)
- *   npm run db:seed      – regenerates db/seed.sql and loads it (wipes demo data)
+ *   npm run db:seed      – regenerates db/seed.sql and loads it (wipes ALL data first)
+ * The seed refuses to run against a non-local database unless ALLOW_DEMO_SEED=yes,
+ * so the live database can't be wiped and refilled with demo schools by accident.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,8 +26,21 @@ const sql = postgres(url, {
   connection: schema ? { search_path: `${schema},public,extensions` } : {},
 });
 
+const isLocal = (u: string) => {
+  try {
+    return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+};
+
 async function main() {
   const cmd = process.argv[2];
+  if (cmd === "seed" && !isLocal(url!) && process.env.ALLOW_DEMO_SEED !== "yes") {
+    console.error("Refusing to load demo data: DATABASE_URL is not a local database. The seed wipes every table first.");
+    console.error("If this really is a demo database, run again with ALLOW_DEMO_SEED=yes.");
+    process.exit(1);
+  }
   const files =
     cmd === "seed"
       ? [join("db", "seed.sql")]

@@ -9,8 +9,12 @@ import nodemailer, { type Transporter } from "nodemailer";
  */
 export const mailEnabled = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
-/** Email domains of the public demo accounts. Their codes and links may be shown on screen when no email provider is set up. */
-const demoDomains = () => (process.env.DEMO_EMAIL_DOMAINS ?? "cedar.edu.pk,beacon.edu.pk,schoolpay.pk").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+/**
+ * Email domains of the public demo accounts. Their codes and links may be shown on screen when no email provider is set up.
+ * In production none are, unless DEMO_EMAIL_DOMAINS is set on purpose (for a separate demo deployment).
+ */
+const DEV_DEMO_DOMAINS = "cedar.edu.pk,beacon.edu.pk,schoolpay.pk";
+const demoDomains = () => (process.env.DEMO_EMAIL_DOMAINS ?? (process.env.NODE_ENV === "production" ? "" : DEV_DEMO_DOMAINS)).split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
 export const showCodesOnScreen = (email: string) => !mailEnabled() && demoDomains().includes(email.split("@")[1]?.toLowerCase() ?? "");
 
 let transport: Transporter | null = null;

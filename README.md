@@ -146,7 +146,7 @@ Applicants without an account get admission decisions by email.
 - Each sign-in challenge allows 5 wrong codes; email codes can be resent once a minute and at most 6 times an hour.
 - Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
 - My account shows signed-in devices, with "Sign out all other devices".
-- Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`, default `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`). Every other account needs real email, an authenticator app or a backup code.
+- Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`: in development `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`, in production none unless set). The demo sign-in buttons on /login follow `SHOW_DEMO_ACCOUNTS` the same way, and `npm run db:seed` refuses to wipe a non-local database unless `ALLOW_DEMO_SEED=yes`. Every other account needs real email, an authenticator app or a backup code.
 - The built-in payment provider page is a simulator. Before taking real payments, set `PAYMENTS_LIVE=1` so only the provider's signed webhook can confirm a payment.
 - Local test servers can set `RATE_LIMITS=off` so the test suite can sign in many times from the same machine.
 - Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
