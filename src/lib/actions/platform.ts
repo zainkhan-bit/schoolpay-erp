@@ -7,6 +7,7 @@ import { z } from "zod";
 import { audit, createToken, hashPassword, requireUser } from "../auth";
 import { sql } from "../db";
 import { emailInvite } from "../mailer";
+import { defaultRolePermissionRows } from "../role-defaults";
 
 const superAdmin = () => requireUser(["super_admin"]);
 
@@ -23,7 +24,7 @@ const tenantSchema = z.object({
 type Tenant = z.infer<typeof tenantSchema>;
 
 /**
- * Provision a tenant: school, main campus, current academic year, a 14-day trial subscription and the principal's account.
+ * Provision a tenant: school, main campus, current academic year, a 14-day trial subscription, default staff role permissions and the principal's account.
  * The principal sets their own password from a one-time link (valid 7 days); no password is ever shown or emailed in clear.
  */
 async function provision(t: Tenant, actorId: number) {
@@ -40,6 +41,10 @@ async function provision(t: Tenant, actorId: number) {
     await tx`insert into campuses (school_id, name, address, is_main) values (${s.id}, 'Main campus', ${t.city}, true)`;
     await tx`insert into academic_years (school_id, name, starts_on, ends_on, current_term, is_current) values (${s.id}, ${`${year}–${String(year + 1).slice(2)}`}, ${`${year}-08-01`}, ${`${year + 1}-07-31`}, 'Term 1', true)`;
     await tx`insert into subscriptions (school_id, plan_id, status, started_on, renews_on, amount, billing_cycle) values (${s.id}, ${plan.id}, 'trial', current_date, current_date + 14, ${plan.price_monthly}, 'monthly')`;
+    const perms = defaultRolePermissionRows(s.id);
+    await tx`insert into role_permissions (school_id, role, permission, allowed)
+      select ${s.id}, r::user_role, p, a from unnest(${perms.map((r) => r.role)}::text[], ${perms.map((r) => r.permission)}::text[], ${perms.map((r) => r.allowed)}::boolean[]) as t(r, p, a)
+      on conflict do nothing`;
     const [u] = await tx<{ id: number }[]>`insert into users (school_id, name, email, phone, password_hash, role, status) values (${s.id}, ${t.admin_name}, ${t.admin_email}, ${t.phone}, ${await hashPassword(randomBytes(24).toString("hex"))}, 'school_admin', 'active') returning id`;
     return { schoolId: s.id, userId: u.id };
   });
