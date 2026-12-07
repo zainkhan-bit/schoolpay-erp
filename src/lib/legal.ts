@@ -1,14 +1,13 @@
 /**
  * Owner and contact details shown on the Privacy Policy and Terms of Service.
- * Replace the bracketed placeholders before launch.
  */
 export const LEGAL = {
   owner: "Muhammad Zain Khan",
   service: "School Pay",
   website: "schoolpay-erp.vercel.app",
-  email: "[support email, e.g. support@yourdomain.pk]",
-  privacyEmail: "[privacy email, e.g. privacy@yourdomain.pk]",
-  address: "[business address, city, Pakistan]",
-  courts: "[city]",
+  email: "muhammadzainkhan009@gmail.com",
+  privacyEmail: "muhammadzainkhan009@gmail.com",
+  address: "I-14, Islamabad, Pakistan",
+  courts: "Islamabad",
   updated: "7 December 2026",
 } as const;
