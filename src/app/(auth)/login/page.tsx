@@ -40,6 +40,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <Link href="/find-school" className="text-brand hover:underline">Find your school</Link>
         <Link href="/register" className="text-brand hover:underline">Register a new school</Link>
       </div>
+      <p className="mt-4 text-center text-[11px] text-muted">
+        By signing in you agree to the <Link href="/terms" className="font-bold text-brand hover:underline">terms of service</Link> and{" "}
+        <Link href="/privacy" className="font-bold text-brand hover:underline">privacy policy</Link>.
+      </p>
     </AuthShell>
   );
 }
