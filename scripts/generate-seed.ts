@@ -9,6 +9,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { defaultRolePermissionRows, ROLE_PERMISSION_KEYS } from "../src/lib/role-defaults";
 
 export const DEMO_PASSWORD = "SchoolPay#2026";
 const HASH = "$2b$10$I2AivqVZsk7Hyc44mGPjQOSzWzJTd4DTgCHHeN5iI55ukH65WBkdm";
@@ -839,17 +840,10 @@ insert("school_settings", [
   { school_id: S, key: "ai", value: raw(`'{"enabled":true,"allowStudentData":true,"allowFinanceData":true,"allowedRoles":["school_admin","accountant"],"retentionDays":30,"approvalRequired":true}'::jsonb`) },
   { school_id: S, key: "branding", value: raw(`'{"primary":"#0d5f59","logoText":"SP","tagline":"Learning with character"}'::jsonb`) },
 ]);
-const permissions = ["students.view", "students.edit", "admissions.approve", "fees.collect", "fees.refund", "attendance.mark", "attendance.edit", "exams.enter_marks", "exams.publish", "payroll.approve", "documents.issue", "settings.manage", "reports.view", "transport.manage", "library.manage"];
-const defaults: Record<string, string[]> = {
-  school_admin: permissions,
-  teacher: ["students.view", "attendance.mark", "exams.enter_marks", "reports.view"],
-  accountant: ["students.view", "fees.collect", "fees.refund", "reports.view"],
-  hr_officer: ["payroll.approve", "documents.issue", "reports.view"],
-  librarian: ["students.view", "library.manage"],
-  transport_manager: ["students.view", "transport.manage"],
-};
-const perms: Record<string, unknown>[] = [];
-for (const [role, allowed] of Object.entries(defaults)) for (const p of permissions) perms.push({ school_id: S, role: raw(`'${role}'::user_role`), permission: p, allowed: allowed.includes(p) });
+const perms: Record<string, unknown>[] = [
+  ...ROLE_PERMISSION_KEYS.map((p) => ({ school_id: S, role: raw(`'school_admin'::user_role`), permission: p, allowed: true })),
+  ...defaultRolePermissionRows(S).map((r) => ({ ...r, role: raw(`'${r.role}'::user_role`) })),
+];
 insert("role_permissions", perms);
 
 // ── audit log ─────────────────────────────────────────────────────────

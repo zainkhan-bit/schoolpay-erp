@@ -27,6 +27,13 @@ test("super admin provisions, suspends and reactivates a school", async ({ brows
   expect(new URL(principal.url()).pathname).toBe("/welcome");
   await Promise.all([principal.waitForURL((u) => u.pathname === "/admin"), principal.click("button:has-text('Go to my workspace')")]);
 
+  // a new school starts with sensible staff permissions (teachers can mark attendance, not collect fees)
+  await principal.goto("/admin/roles?role=teacher");
+  await expect(principal.locator('input[name=perm][value="attendance.mark"]')).toBeChecked();
+  await expect(principal.locator('input[name=perm][value="fees.collect"]')).not.toBeChecked();
+  await principal.goto("/admin/roles?role=accountant");
+  await expect(principal.locator('input[name=perm][value="fees.collect"]')).toBeChecked();
+
   await admin.click('summary:has-text("Suspend")');
   await admin.fill("#reason", "End-to-end test");
   await admin.fill("#confirm", name);
