@@ -34,7 +34,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         {sp.signedout && <Notice>You have signed out.</Notice>}
         {sp.reset && <Notice>Your password has been changed. Sign in with the new password.</Notice>}
       </div>
-      <LoginForm next={sp.next as string | undefined} showDemo={process.env.SHOW_DEMO_ACCOUNTS !== "false"} />
+      <LoginForm next={sp.next as string | undefined} showDemo={showDemoAccounts()} />
       <div className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] font-bold">
         <Link href="/forgot-password" className="text-brand hover:underline">Forgot password?</Link>
         <Link href="/find-school" className="text-brand hover:underline">Find your school</Link>
@@ -42,4 +42,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </div>
     </AuthShell>
   );
+}
+
+/** The demo sign-in buttons are off in production unless SHOW_DEMO_ACCOUNTS=true (for a separate demo deployment). */
+function showDemoAccounts() {
+  const v = process.env.SHOW_DEMO_ACCOUNTS;
+  return v ? v === "true" : process.env.NODE_ENV !== "production";
 }
