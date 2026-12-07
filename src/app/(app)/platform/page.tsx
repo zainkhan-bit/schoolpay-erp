@@ -28,7 +28,8 @@ export default async function PlatformOverview({ searchParams }: PageProps<"/pla
       from generate_series(date_trunc('month', current_date) - interval '5 months', date_trunc('month', current_date), interval '1 month') m order by m`,
     sql<{ id: number; subject: string; priority: string; status: string; school: string; created_at: string }[]>`
       select t.id, t.subject, t.priority, t.status, s.name as school, t.created_at::text from support_tickets t join schools s on s.id = t.school_id where t.status <> 'resolved' order by t.created_at desc limit 5`,
-    sql<{ n: number; ready: number }[]>`select count(*) filter (where status in ('new','ready','needs_info'))::int as n, count(*) filter (where status = 'ready')::int as ready from signup_requests`,
+    sql<{ n: number; ready: number; demos: number }[]>`select count(*) filter (where status in ('new','ready','needs_info'))::int as n, count(*) filter (where status = 'ready')::int as ready,
+      (select count(*) from contact_requests where kind = 'demo' and status = 'new')::int as demos from signup_requests`,
   ]);
   const mrr = tenants.filter((t) => t.sub_status === "active").reduce((a, t) => a + (t.billing_cycle === "yearly" ? (t.amount ?? 0) / 12 : t.amount ?? 0), 0);
   const attention = tenants.map((t) => ({ t, f: tenantFlag(t, today) })).filter((x) => !["active", "trial"].includes(x.f.label.toLowerCase()) || x.f.label === "Trial due");
@@ -40,7 +41,7 @@ export default async function PlatformOverview({ searchParams }: PageProps<"/pla
         <StatCard label="Schools" value={tenants.length} note={`${tenants.filter((t) => t.status === "active").length} active · ${tenants.filter((t) => t.status === "trial").length} trial`} live />
         <StatCard label="Students on platform" value={num(tenants.reduce((a, t) => a + t.students, 0))} note={`${num(tenants.reduce((a, t) => a + t.staff, 0))} staff accounts`} tone="blue" />
         <StatCard label="Monthly recurring revenue" value={pkr(mrr, { compact: true })} note={`${tenants.filter((t) => t.overdue).length} schools overdue`} />
-        <StatCard label="Signup requests" value={signups[0].n} note={`${signups[0].ready} ready to approve`} tone={signups[0].ready ? "amber" : "brand"} />
+        <StatCard label="Signup requests" value={signups[0].n} note={`${signups[0].ready} ready to approve · ${signups[0].demos} new demo bookings`} tone={signups[0].ready || signups[0].demos ? "amber" : "brand"} />
       </div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_388px]">
         <div className="space-y-6">

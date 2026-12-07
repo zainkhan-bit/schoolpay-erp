@@ -230,3 +230,23 @@ export async function resolveTicket(id: number) {
   await audit({ id: user.id, schoolId: null }, "ticket.resolved", "support_ticket", id);
   redirect("/platform?resolved=1");
 }
+
+// ── Demo bookings and website messages ──────────────────────────────────
+const requestUpdate = z.object({
+  status: z.enum(["new", "scheduled", "done", "closed"]),
+  notes: z.string().trim().max(1000).optional().default(""),
+});
+
+export async function updateContactRequest(id: number, form: FormData) {
+  const user = await superAdmin();
+  const back = `/platform/demo-requests?open=${id}`;
+  const d = requestUpdate.safeParse(Object.fromEntries(form));
+  if (!d.success) redirect(`${back}&error=status`);
+  const [r] = await sql<{ id: number }[]>`
+    update contact_requests set status = ${d.data.status}, notes = ${d.data.notes}, handled_by = ${user.id}, handled_at = now()
+    where id = ${id} returning id`;
+  if (!r) redirect("/platform/demo-requests");
+  await audit(user, "website.request_updated", "contact_request", id, { status: d.data.status });
+  revalidatePath("/platform");
+  redirect(`${back}&saved=1`);
+}

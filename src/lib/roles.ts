@@ -37,6 +37,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Platform overview", href: "/platform" },
           { label: "Schools", href: "/platform/schools" },
           { label: "Signup requests", href: "/platform/signup-requests" },
+          { label: "Demo requests", href: "/platform/demo-requests" },
           { label: "Subscription plans", href: "/platform/plans" },
           { label: "Subscriptions & billing", href: "/platform/billing" },
           { label: "Audit & health", href: "/platform/audit" },
