@@ -8,9 +8,9 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ago, dateTime } from "@/lib/format";
+import { ago } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
-import { revokeOtherSessions, revokeSession, runBackup, saveSecurity } from "./actions";
+import { revokeOtherSessions, revokeSession, saveSecurity } from "./actions";
 import { SettingsTabs } from "./tabs";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 
@@ -22,7 +22,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
   const sp = await searchParams;
   const sec = await getSetting(user.schoolId, "security");
   const [school] = await sql<{ name: string }[]>`select name from schools where id = ${user.schoolId}`;
-  const [backup] = await sql<{ created_at: string }[]>`select created_at::text from audit_log where school_id = ${user.schoolId} and action = 'tenant.backup' order by created_at desc limit 1`;
   const sessions = await sql<{ id: string; name: string; role: string; user_agent: string; ip: string; last_seen_at: string; mine: boolean }[]>`
     select se.id, u.name, u.role::text, se.user_agent, se.ip, se.last_seen_at::text, se.user_id = ${user.id} as mine
     from sessions se join users u on u.id = se.user_id
@@ -39,11 +38,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.saved && <div className="mb-4"><Notice>Settings saved. New sign-in rules apply from the next sign-in.</Notice></div>}
       {sp.revoked && <div className="mb-4"><Notice>Session{sp.revoked === "1" ? "" : "s"} signed out.</Notice></div>}
-      {sp.backup && <div className="mb-4"><Notice>Backup completed and recorded in the audit log.</Notice></div>}
       <form action={saveSecurity}>
         <BuilderLayout
-          summary={[["Last backup", backup ? ago(backup.created_at) : "Never"], ["Active sessions", sessions.length], ["MFA", sec.mfaRequiredRoles.length ? "Required" : "Optional"]]}
-          steps={[{ label: "Backup status", done: Boolean(backup) }, { label: "Audit logs", done: true }, { label: "Active sessions", done: true }, { label: "Export settings", done: false }]}
+          summary={[["Backup status", "Not verified"], ["Active sessions", sessions.length], ["MFA", sec.mfaRequiredRoles.length ? "Required" : "Optional"]]}
+          steps={[{ label: "Backup status", done: false }, { label: "Audit logs", done: true }, { label: "Active sessions", done: true }, { label: "Export settings", done: false }]}
           actions={<><ButtonLink href="/admin/settings/export" prefetch={false} variant="secondary">Export settings</ButtonLink><SubmitButton>Save settings</SubmitButton></>}
         >
           <Card className="p-6">
@@ -72,8 +70,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
         </Card>
         <div className="space-y-6">
           <Card className="p-5">
-            <CardHeader title="Backups" subtitle={backup ? `Last backup ${dateTime(backup.created_at)}` : "No backup recorded"} />
-            <form action={runBackup} className="mt-4"><Button size="sm">Back up now</Button></form>
+            <CardHeader title="Backups" subtitle="Backup availability is not verified in this application." />
+            <ButtonLink href="/admin/settings/backup" size="sm" variant="secondary" className="mt-4">Recovery information</ButtonLink>
           </Card>
           <Card className="p-5">
             <CardHeader title="Security events" subtitle="Warnings and critical events" />

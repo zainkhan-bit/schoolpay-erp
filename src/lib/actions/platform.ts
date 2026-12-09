@@ -135,9 +135,8 @@ export async function extendLicense(schoolId: number, form: FormData) {
 }
 
 export async function requestBackup(schoolId: number) {
-  const user = await superAdmin();
-  await audit({ id: user.id, schoolId }, "tenant.backup", "school", schoolId, { by: "platform" }, "info");
-  redirect(`/platform/schools/${schoolId}?backup=1`);
+  await superAdmin();
+  redirect(`/platform/schools/${schoolId}?backup_unavailable=1`);
 }
 
 export async function setSyncStatus(schoolId: number, status: "healthy" | "degraded" | "failing") {

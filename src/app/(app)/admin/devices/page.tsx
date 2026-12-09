@@ -25,17 +25,17 @@ export default async function DevicesPage({ searchParams }: PageProps<"/admin/de
   const removing = Number(sp.remove);
   return (
     <>
-      <PageHeader title="Biometric devices" subtitle={`${devices.filter((d) => d.status === "online").length} of ${devices.length} online · ${num(devices.reduce((a, d) => a + d.enrolled_count, 0))} enrolled`} actions={<ButtonLink href="/admin/attendance/exceptions" variant="secondary" size="sm">Sync & exceptions</ButtonLink>} />
+      <PageHeader title="Biometric devices" subtitle="Device status is not verified; hardware sync is not connected" actions={<ButtonLink href="/admin/attendance/exceptions" variant="secondary" size="sm">Sync & exceptions</ButtonLink>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
-      {sp.registered && <div className="mb-4"><Notice>Device registered. Run a connection test to bring it online.</Notice></div>}
-      {sp.synced && <div className="mb-4"><Notice>Sync complete. Punches imported and offline exceptions cleared.</Notice></div>}
+      {sp.registered && <div className="mb-4"><Notice>Device registered. A hardware integration is required before sync is available.</Notice></div>}
+      {sp.unavailable && <div className="mb-4"><Notice tone="amber">Device sync is not connected. No punches were imported or exceptions resolved.</Notice></div>}
       {sp.failed && <div className="mb-4"><Notice tone="coral">The device did not respond. Check power and network; manual attendance remains available.</Notice></div>}
       {sp.removed && <div className="mb-4"><Notice>Device removed.</Notice></div>}
 
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {devices.map((d) => (
           <Card key={d.id} className="p-5">
-            <div className="flex items-start justify-between gap-2"><div><p className="text-[14px] font-bold text-ink">{d.name}</p><p className="text-[11px] text-muted">{d.serial_no} · {d.location}</p></div><Badge tone={d.status === "online" ? "mint" : d.status === "offline" ? "amber" : "coral"}>{d.status}</Badge></div>
+            <div className="flex items-start justify-between gap-2"><div><p className="text-[14px] font-bold text-ink">{d.name}</p><p className="text-[11px] text-muted">{d.serial_no} · {d.location}</p></div><Badge tone={d.status === "online" ? "mint" : d.status === "offline" ? "amber" : "coral"}>Unverified</Badge></div>
             <dl className="mt-4 space-y-1 text-[12px]">
               <div className="flex justify-between"><dt className="text-muted">Enrolled</dt><dd className="font-bold">{num(d.enrolled_count)}</dd></div>
               <div className="flex justify-between"><dt className="text-muted">Last sync</dt><dd className="font-bold">{d.last_sync_at ? ago(d.last_sync_at) : "Never"}</dd></div>
@@ -43,7 +43,7 @@ export default async function DevicesPage({ searchParams }: PageProps<"/admin/de
               <div className="flex justify-between"><dt className="text-muted">Open exceptions</dt><dd className="font-bold">{d.open ? <Link href={`/admin/attendance/exceptions?device=${d.id}`} className="text-[#a23b22] underline">{d.open}</Link> : 0}</dd></div>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
-              <form action={syncDevice.bind(null, d.id)}><Button size="sm">{d.last_sync_at ? "Sync now" : "Connection test"}</Button></form>
+              <form action={syncDevice.bind(null, d.id)}><Button size="sm">Check sync availability</Button></form>
               {d.status === "online" && <form action={setDeviceStatus.bind(null, d.id, "offline")}><Button size="sm" variant="secondary">Take offline</Button></form>}
               <Link href={`/admin/devices?remove=${d.id}`} className="inline-flex h-8 items-center px-2 text-[11px] font-bold text-[#a23b22]">Remove</Link>
             </div>
@@ -59,12 +59,12 @@ export default async function DevicesPage({ searchParams }: PageProps<"/admin/de
 
       <form action={registerDevice}>
         <BuilderLayout
-          summary={[["Devices", devices.length], ["Online", devices.filter((d) => d.status === "online").length], ["Default interval", "5 minutes"]]}
+          summary={[["Devices", devices.length], ["Hardware sync", "Not connected"], ["Default interval", "5 minutes"]]}
           steps={[{ label: "Connection test", done: false }, { label: "Last sync", done: false }, { label: "Consent & retention", done: false }, { label: "Manual fallback", done: true }]}
           actions={<><ButtonLink href="/admin/attendance" variant="secondary">Cancel</ButtonLink><Button type="submit">Register device</Button></>}
         >
           <Card className="p-6">
-            <CardHeader title="Register a device" subtitle="ZKTeco and compatible fingerprint or face terminals" />
+            <CardHeader title="Register a device" subtitle="Register a device for future integration; hardware sync is not connected" />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <FormField label="Device name" name="name"><Input id="name" name="name" placeholder="Main gate terminal" required /></FormField>
               <FormField label="Device identifier" name="serial_no"><Input id="serial_no" name="serial_no" placeholder="BIO-001" required /></FormField>

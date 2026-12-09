@@ -49,6 +49,7 @@ export const isOnline = (v: { last_ping_at: string | null; gps_device_id: string
  * (about one stop every 8 minutes since the trip started) and records a fresh ping for vehicles with a GPS unit.
  */
 export async function simulateGps(schoolId: number) {
+  if (process.env.NODE_ENV === "production") return;
   // At most one position update per bus every 10 seconds, however many people are watching, and all in one round trip.
   const live = await sql<{ id: number; vehicle_id: number; direction: string; started_at: string | null; stops: { lat: number; lng: number }[] | null }[]>`
     select t.id, t.vehicle_id, t.direction, t.started_at::text,

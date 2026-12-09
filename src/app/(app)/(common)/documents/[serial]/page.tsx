@@ -20,7 +20,7 @@ export default async function DocumentPage({ params, searchParams }: PageProps<"
   const doc = await getDocumentBySerial(decodeURIComponent((await params).serial));
   if (!doc || doc.school_id !== user.schoolId) notFound();
   const staff = ["school_admin", "hr_officer"].includes(user.role);
-  const own = doc.student_id ? await canViewStudent(user, doc.student_id) : false;
+  const own = doc.student_id && ["parent", "student"].includes(user.role) ? await canViewStudent(user, doc.student_id) : false;
   if (!staff && !own) notFound();
   const host = (await headers()).get("host") ?? "localhost:3000";
   return (

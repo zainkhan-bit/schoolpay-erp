@@ -12,6 +12,16 @@ export async function canViewStudent(user: SessionUser, studentId: number) {
   if (!s) return false;
   if (user.role === "super_admin") return false;
   if (s.school_id !== user.schoolId) return false;
+  if (user.role === "teacher") {
+    const [assigned] = await sql`select 1 from students s
+      join employees e on e.user_id = ${user.id} and e.school_id = s.school_id
+      join sections se on se.id = s.section_id
+      where s.id = ${studentId} and s.school_id = ${user.schoolId}
+        and (se.class_teacher_id = e.id or exists (
+          select 1 from section_subjects ss where ss.section_id = se.id and ss.teacher_id = e.id
+        ))`;
+    return Boolean(assigned);
+  }
   if (STAFF.includes(user.role)) return true;
   if (user.role === "parent") return s.guardian_user_id === user.id;
   if (user.role === "student") return s.user_id === user.id;

@@ -44,10 +44,8 @@ export async function revokeOtherSessions() {
 }
 
 export async function runBackup() {
-  const user = await requireSchoolUser(["school_admin"]);
-  const [c] = await sql<{ n: number }[]>`select (select count(*) from students where school_id = ${user.schoolId}) + (select count(*) from invoices where school_id = ${user.schoolId}) + (select count(*) from payments where school_id = ${user.schoolId}) as n`;
-  await audit({ id: user.id, schoolId: user.schoolId }, "tenant.backup", "school", user.schoolId, { records: Number(c.n) });
-  redirect("/admin/settings?backup=1");
+  await requireSchoolUser(["school_admin"]);
+  redirect("/admin/settings/backup?unavailable=1");
 }
 
 export async function saveLocalization(form: FormData) {

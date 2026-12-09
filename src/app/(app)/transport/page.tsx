@@ -25,7 +25,7 @@ export default async function TransportHome() {
   const online = vehicles.filter(isOnline).length;
   return (
     <>
-      <PageHeader title="Transport" subtitle={`${routes.length} routes · ${vehicles.length} vehicles · ${riders} students`} actions={<ButtonLink href="/transport/tracking" size="sm">Live tracking</ButtonLink>} />
+      <PageHeader title="Transport" subtitle={`${routes.length} routes · ${vehicles.length} vehicles · ${riders} students`} actions={<ButtonLink href="/transport/tracking" size="sm">Transport tracking</ButtonLink>} />
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Students on buses" value={riders} note={`${seats} seats · ${seats ? Math.round((100 * riders) / seats) : 0}% full`} />
         <StatCard label="Vehicles online" value={`${online}/${vehicles.length}`} note={`${vehicles.filter((v) => v.status === "maintenance").length} in maintenance`} tone="blue" live />

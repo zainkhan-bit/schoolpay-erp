@@ -37,11 +37,18 @@ export async function POST(req: Request, ctx: RouteContext<"/api/payments/webhoo
   } catch {
     return Response.json({ error: "bad_payload" }, { status: 400 });
   }
-  const [stored] = await sql<{ id: number }[]>`
+  const [inserted] = await sql<{ id: number }[]>`
     insert into payment_webhook_events (provider, event_id, intent_id, signature_ok, payload)
     values (${provider}, ${event.event_id}, ${event.intent_id}, true, ${sql.json(event)})
     on conflict (provider, event_id) do nothing returning id`;
-  if (!stored) return Response.json({ ok: true, duplicate: true });
+  // A previous attempt may have committed the event but crashed before processing it.
+  // Always use the original persisted payload, including when a provider retries.
+  const [stored] = await sql<{ id: number; payload: unknown; processed_at: string | null }[]>`
+    select id, payload, processed_at::text from payment_webhook_events
+    where provider = ${provider} and event_id = ${event.event_id}`;
+  if (!stored) throw new Error("Webhook event could not be loaded");
+  if (stored.processed_at) return Response.json({ ok: true, duplicate: true });
+  if (!inserted) event = eventSchema.parse(stored.payload);
 
   const [intent] = await sql<{ gateway: string; school_id: number }[]>`select gateway, school_id from payment_intents where id = ${event.intent_id}`;
   let outcome: string;

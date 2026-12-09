@@ -10,7 +10,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { ago, time, todayISO, nowMs } from "@/lib/format";
 import { isOnline, listRoutes, listVehicles, simulateGps, tripsOn } from "@/lib/queries/transport";
 
-export const metadata: Metadata = { title: "GPS live tracking · School Pay" };
+export const metadata: Metadata = { title: "Transport tracking · School Pay" };
 
 export default async function Tracking({ searchParams }: PageProps<"/transport/tracking">) {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);
@@ -18,7 +18,7 @@ export default async function Tracking({ searchParams }: PageProps<"/transport/t
   await simulateGps(user.schoolId);
   const [vehicles, routes, trips] = await Promise.all([listVehicles(user.schoolId), listRoutes(user.schoolId), tripsOn(user.schoolId, todayISO())]);
   const v = vehicles.find((x) => x.id === Number(sp.vehicle)) ?? vehicles.find((x) => trips.some((t) => t.vehicle_id === x.id && t.status === "in_progress")) ?? vehicles[0];
-  if (!v) return <><PageHeader title="GPS live tracking" /><Notice tone="amber">Add a vehicle first.</Notice></>;
+  if (!v) return <><PageHeader title="Transport tracking" /><Notice tone="amber">Add a vehicle first.</Notice></>;
   const route = routes.find((r) => r.id === v.route_id);
   const trip = trips.find((t) => t.vehicle_id === v.id && t.status === "in_progress") ?? trips.find((t) => t.vehicle_id === v.id);
   const online = isOnline(v);
@@ -28,7 +28,8 @@ export default async function Tracking({ searchParams }: PageProps<"/transport/t
   const delayed = vehicles.filter((x) => x.status === "active" && x.gps_device_id && !isOnline(x));
   return (
     <>
-      <PageHeader title="GPS live tracking" subtitle={`${vehicles.length} vehicles · ${vehicles.filter(isOnline).length} online · ${vehicles.length - vehicles.filter(isOnline).length} offline`} />
+      <PageHeader title="Transport tracking" subtitle="Live GPS is not connected" />
+      <div className="mb-4"><Notice tone="amber">Positions and progress may be simulated or outdated. Do not use this screen for live vehicle tracking.</Notice></div>
       {!online && <div className="mb-4"><Notice tone="amber">Offline fallback: showing the last known position{v.last_ping_at ? ` from ${ago(v.last_ping_at)}` : ""}.</Notice></div>}
       <div className="mb-4 flex flex-wrap gap-2">
         {vehicles.map((x) => <ButtonLink key={x.id} href={`/transport/tracking?vehicle=${x.id}`} size="sm" variant={x.id === v.id ? "primary" : "secondary"}>{x.reg_no} {isOnline(x) ? "●" : "○"}</ButtonLink>)}

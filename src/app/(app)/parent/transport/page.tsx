@@ -46,8 +46,9 @@ export default async function ParentTransport({ searchParams }: PageProps<"/pare
   return (
     <>
       {header}
+      <div className="mb-4"><Notice tone="amber">Live GPS is not connected. Route progress may be simulated or outdated.</Notice></div>
       <ChildSwitcher kids={children} current={child.id} base="/parent/transport" />
-      {delayed && <div className="mb-4"><Notice tone="amber">The bus has not sent a location in the last 5 minutes. The transport office has been alerted.</Notice></div>}
+      {delayed && <div className="mb-4"><Notice tone="amber">Live vehicle location is unavailable. Contact the school transport office for updates.</Notice></div>}
       {!a.consent && <div className="mb-4"><Notice tone="amber">Transport consent is not on file. Please sign the consent form at the school office.</Notice></div>}
       <BuilderLayout
         summary={[["Last updated", v?.last_ping_at ? ago(v.last_ping_at) : "No GPS data"], ["School contact", contact?.phone ?? "Front office"], ["Driver", v ? `${v.driver_name} · ${v.driver_phone}` : "—"]]}
@@ -55,12 +56,12 @@ export default async function ParentTransport({ searchParams }: PageProps<"/pare
           { label: "Last updated time", done: !!v?.last_ping_at && online },
           { label: "School contact", done: !!contact?.phone },
           { label: `Pickup confirmation${board ? ` · ${board.status} ${time(board.at)}` : ""}`, done: board?.status === "boarded" || board?.status === "dropped" },
-          { label: delayed ? "Delay notification sent" : "No delays reported", done: !delayed },
+          { label: delayed ? "Location unavailable" : "Trip status", done: !delayed },
         ]}
         actions={<><ButtonLink href="/parent" variant="secondary">Back</ButtonLink><ButtonLink href={`/parent/transport?child=${child.id}`}>Refresh location</ButtonLink></>}
       >
         <Card className="p-6">
-          <CardHeader title="Details" subtitle="Updates come from the bus GPS and the conductor’s boarding list" />
+          <CardHeader title="Details" subtitle="Vehicle locations are not connected; boarding status is recorded by the school" />
           <div className="mt-4"><FieldGrid>
             <Field label="Child" value={child.full_name} />
             <Field label="Route" value={`${route.code} · ${route.name}`} />

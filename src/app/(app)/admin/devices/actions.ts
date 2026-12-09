@@ -21,17 +21,12 @@ export async function registerDevice(form: FormData) {
   redirect(`/admin/devices?registered=${dev.id}`);
 }
 
-/** Connection test / sync. Without real hardware the handshake is simulated: devices that report offline stay offline. */
+/** Device integration is not configured. Do not manufacture a successful sync. */
 export async function syncDevice(id: number) {
   const user = await requireSchoolUser(["school_admin"]);
-  const [dev] = await sql<{ status: string; serial_no: string }[]>`select status, serial_no from biometric_devices where id = ${id} and school_id = ${user.schoolId}`;
+  const [dev] = await sql<{ id: number }[]>`select id from biometric_devices where id = ${id} and school_id = ${user.schoolId}`;
   if (!dev) redirect("/admin/devices");
-  const reachable = dev.status !== "error";
-  await sql`update biometric_devices set status = ${reachable ? "online" : "error"}, last_sync_at = case when ${reachable} then now() else last_sync_at end where id = ${id}`;
-  if (reachable) await sql`update attendance_exceptions set status = 'resolved', resolution = 'Punches received after device sync' where device_id = ${id} and status = 'open' and issue like 'Device offline%'`;
-  await audit(user, reachable ? "device.synced" : "sync.biometric_failed", "device", dev.serial_no, {}, reachable ? "info" : "critical");
-  revalidatePath("/admin/devices");
-  redirect(`/admin/devices?${reachable ? "synced" : "failed"}=${id}`);
+  redirect("/admin/devices?unavailable=1");
 }
 
 export async function setDeviceStatus(id: number, status: "offline" | "error") {

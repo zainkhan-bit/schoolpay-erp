@@ -8,7 +8,7 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { RecordList, RecordRow } from "@/components/ui/list";
 import { StatCard } from "@/components/ui/stat";
 import { SubmitButton } from "@/components/ui/submit";
-import { extendLicense, requestBackup, setSchoolStatus, setSyncStatus } from "@/lib/actions/platform";
+import { extendLicense, setSchoolStatus, setSyncStatus } from "@/lib/actions/platform";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ago, date, dateTime, num, todayISO } from "@/lib/format";
@@ -25,7 +25,7 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
   const t = (await listTenants()).find((x) => x.id === id);
   if (!t) notFound();
   const today = todayISO();
-  const [[info], admins, [counts], [backup], events] = await Promise.all([
+  const [[info], admins, [counts], events] = await Promise.all([
     sql<{ phone: string | null; email: string | null; address: string | null; slug: string }[]>`select phone, email, address, slug from schools where id = ${id}`,
     sql<{ id: number; name: string; email: string; mfa_enabled: boolean; status: string; last_login_at: string | null }[]>`select id, name, email, mfa_enabled, status, last_login_at::text from users where school_id = ${id} and role = 'school_admin' order by id`,
     sql<{ sections: number; teachers: number; families: number; devices: number; last_sync: string | null; gateways: number; templates: number; cross: number }[]>`
@@ -37,12 +37,10 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
         (select count(*) from payment_gateways where school_id = ${id} and status = 'connected')::int as gateways,
         (select count(*) from notification_templates where school_id = ${id} and enabled)::int as templates,
         (select count(*) from students s join guardians g on g.id = s.guardian_id where s.school_id = ${id} and g.school_id <> s.school_id)::int as cross`,
-    sql<{ created_at: string }[]>`select created_at::text from audit_log where school_id = ${id} and action = 'tenant.backup' order by created_at desc limit 1`,
     sql<{ action: string; severity: string; created_at: string; actor: string | null }[]>`select a.action, a.severity, a.created_at::text, u.name as actor from audit_log a left join users u on u.id = a.user_id where a.school_id = ${id} order by a.created_at desc limit 6`,
   ]);
   const daysLeft = t.renews_on ? Math.round((Date.parse(t.renews_on) - Date.parse(today)) / 864e5) : null;
   const identity = !!(info.phone && info.email);
-  const backupDue = !backup || Date.parse(backup.created_at) < Date.parse(today) - 7 * 864e5;
   const mfaAll = admins.length > 0 && admins.every((a) => a.mfa_enabled);
   const err = typeof sp.error === "string" ? ERRORS[sp.error] : undefined;
   const invite = typeof sp.invite === "string" ? sp.invite : "";
@@ -53,7 +51,6 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
       {sp.created && <div className="mb-4"><Notice>Tenant provisioned with a 14-day trial.{invite && <> Send the principal this one-time link to set their password (valid 7 days): <code className="break-all font-bold">/reset-password?token={invite}</code></>}</Notice></div>}
       {sp.status && <div className="mb-4"><Notice tone={sp.status === "suspended" ? "amber" : "mint"}>School {String(sp.status) === "suspended" ? "suspended. All its users were signed out" : "reactivated"}.</Notice></div>}
       {sp.extended && <div className="mb-4"><Notice>Licence extended by {String(sp.extended)} days.</Notice></div>}
-      {sp.backup && <div className="mb-4"><Notice>Backup requested and recorded in the audit log.</Notice></div>}
       {sp.sync && <div className="mb-4"><Notice>Sync status set to {String(sp.sync)}.</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Students" value={num(t.students)} note={`${counts.sections} sections`} />
@@ -72,7 +69,7 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
                 <form action={setSyncStatus.bind(null, id, t.sync_status === "healthy" ? "degraded" : "healthy")}><button className="font-bold text-brand">{t.sync_status === "healthy" ? "Flag issue →" : "Mark resolved →"}</button></form>} />
               <RecordRow item="Parent portal" detail={`${num(counts.families)} linked families`} status={<StatusBadge status={counts.families ? "active" : "pending"} />} action={<span className="text-muted">—</span>} />
               <RecordRow item="Notifications & payments" detail={`${counts.templates} templates · ${counts.gateways} gateway(s) connected`} status={<StatusBadge status={counts.templates ? "active" : "pending"} />} action={<span className="text-muted">—</span>} />
-              <RecordRow item="Backup status" detail={backup ? `Last backup ${date(backup.created_at)}` : "No backup on record"} status={<StatusBadge status={backupDue ? "pending" : "completed"} label={backupDue ? "Due" : "Recent"} />} action={<form action={requestBackup.bind(null, id)}><button className="font-bold text-brand">Request →</button></form>} />
+              <RecordRow item="Backup status" detail="Not verified by this application" status={<StatusBadge status="pending" label="Unverified" />} action={<span className="text-muted">Check infrastructure</span>} />
             </RecordList>
           </Card>
           <Card className="p-6">
@@ -109,7 +106,7 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
           <Card className="p-6">
             <CardHeader title="Tenant safeguards" />
             <ul className="mt-3 space-y-2 text-[12px]">
-              {[["Database isolation verified", counts.cross === 0], [`MFA enabled for principal`, mfaAll], ["No cross-school links", counts.cross === 0], ["Audit retention active", true], ["Backup in last 7 days", !backupDue]].map(([label, ok]) => (
+              {[["Database isolation independently verified", false], [`MFA enabled for principal`, mfaAll], ["No cross-school links", counts.cross === 0], ["Audit retention active", true], ["Backup independently verified", false]].map(([label, ok]) => (
                 <li key={String(label)} className="flex items-center gap-2"><span className={`flex size-5 items-center justify-center rounded-full text-[10px] font-bold ${ok ? "bg-brand text-paper" : "bg-amber-soft text-[#8a5a12]"}`}>{ok ? "✓" : "!"}</span><span className="text-ink">{label}</span></li>
               ))}
             </ul>

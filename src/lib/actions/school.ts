@@ -249,19 +249,10 @@ export async function saveBranding(form: FormData) {
 }
 
 // ── Backup and restore ─────────────────────────────────────────────────
-export async function requestRestore(form: FormData) {
-  const user = await admin();
-  const d = z.object({ backup_at: z.string().min(10), reason: z.string().trim().min(15).max(500), confirm: z.literal("on") }).safeParse(Object.fromEntries(form));
-  if (!d.success) return fail("/admin/settings/backup", d.error);
-  const [b] = await sql<{ created_at: string }[]>`select created_at::text from audit_log where school_id = ${user.schoolId} and action = 'tenant.backup' and created_at::text = ${d.data.backup_at}`;
-  if (!b) redirect("/admin/settings/backup?error=backup_at");
-  const [open] = await sql`select 1 from restore_requests where school_id = ${user.schoolId} and status = 'pending'`;
-  if (open) redirect("/admin/settings/backup?error=pending");
-  const [r] = await sql<{ id: number }[]>`insert into restore_requests (school_id, backup_at, reason, requested_by) values (${user.schoolId}, ${b.created_at}, ${d.data.reason}, ${user.id}) returning id`;
-  await sql`insert into support_tickets (school_id, user_id, subject, body, priority, status, category)
-    values (${user.schoolId}, ${user.id}, ${`Restore request #${r.id}`}, ${`Restore to backup from ${b.created_at}. Reason: ${d.data.reason}`}, 'high', 'open', 'data')`;
-  await audit(user, "tenant.restore_requested", "restore_request", r.id, { backup: b.created_at }, "critical");
-  redirect("/admin/settings/backup?requested=1");
+export async function requestRestore() {
+  await admin();
+  // Legacy audit entries do not prove a recoverable backup exists.
+  redirect("/admin/settings/backup?unavailable=1");
 }
 
 // ── Subscription checkout ──────────────────────────────────────────────

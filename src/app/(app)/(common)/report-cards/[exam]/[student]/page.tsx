@@ -15,7 +15,7 @@ export default async function ReportCardPage({ params }: PageProps<"/report-card
   const user = await requireUser();
   const p = await params;
   const studentId = Number(p.student);
-  if (!user.schoolId || !(await canViewStudent(user, studentId))) notFound();
+  if (!user.schoolId || !["school_admin", "teacher", "parent", "student"].includes(user.role) || !(await canViewStudent(user, studentId))) notFound();
   const exam = (await listExams(user.schoolId)).find((e) => e.id === Number(p.exam));
   if (!exam) notFound();
   const family = user.role === "parent" || user.role === "student";
