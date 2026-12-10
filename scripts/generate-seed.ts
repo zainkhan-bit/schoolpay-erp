@@ -89,7 +89,6 @@ const schoolDefs = [
   ["Quaid Heritage School", "quaid", "Multan", "trial", 1, "degraded"],
   ["Orchard Hill School", "orchard", "Sialkot", "active", 2, "healthy"],
 ] as const;
-const studentCounts = [1248, 812, 1460, 210, 2210, 640, 380, 190, 520, 1720, 260, 470];
 insert(
   "schools",
   schoolDefs.map(([name, slug, city, status, plan, sync], i) => ({
@@ -262,11 +261,6 @@ for (const c of classRows)
 const g6a = sectionRows.find((s) => s.class_id === 6 && s.name === "A")!;
 g6a.class_teacher_id = 1;
 insert("sections", sectionRows);
-const sectionLabel = (id: number) => {
-  const s = sectionRows.find((x) => x.id === id)!;
-  return `Grade ${s.class_id}${s.name}`;
-};
-
 const subjectsForGrade = (g: number) =>
   g <= 5 ? [1, 2, 3, 4, 5, 6, 11, 12] : g <= 8 ? [1, 2, 3, 4, 5, 6, 7, 12] : [1, 2, 3, 7, 8, 9, 10, 5];
 const sectionSubjects: { section_id: number; subject_id: number; teacher_id: number; periods_per_week: number }[] = [];
