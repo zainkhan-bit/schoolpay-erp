@@ -13,6 +13,7 @@
     "test:e2e": "playwright test",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/db.ts migrate",
     "db:seed": "tsx scripts/generate-seed.ts && tsx --env-file-if-exists=.env.local scripts/db.ts seed",
+    "db:demo-extras": "tsx --env-file-if-exists=.env.local scripts/db.ts extras",
     "db:reset": "npm run db:migrate && npm run db:seed",
     "start:cluster": "node --env-file-if-exists=.env.local scripts/start-cluster.mjs",
     "load-test": "node scripts/load-test.mjs",
