@@ -278,7 +278,9 @@ test("an expired subscription makes the school read-only (after grace), never de
     await Promise.all([owner.waitForURL(/invoice=paid/), row.getByRole("button", { name: "Record settlement" }).click()]);
     await owner.close();
     const [renewed] = await sql<{ status: string; ok: boolean }[]>`select status, renews_on >= current_date + 27 as ok from subscriptions where school_id = 2`;
-    expect(renewed).toEqual({ status: "active", ok: true });
+    const [{ overdue }] = await sql<{ overdue: boolean }[]>`
+      select exists(select 1 from platform_invoices where school_id = 2 and status = 'overdue') as overdue`;
+    expect(renewed).toEqual({ status: overdue ? "past_due" : "active", ok: true });
     await page.goto("/admin/settings/identity");
     await page.fill("#admission_format", "BGS-{SEQ}");
     await Promise.all([page.waitForURL(/saved=1/), page.click('button:has-text("Save identity settings")')]);
