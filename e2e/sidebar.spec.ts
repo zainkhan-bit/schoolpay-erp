@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signIn, trackErrors } from "./helpers";
 
-test("desktop sidebar reflows the dashboard and remembers its collapsed state", async ({ page }) => {
+test("desktop sidebar stays fixed and scrolls without a visible scrollbar", async ({ page }) => {
   const errors = trackErrors(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page, "admin@cedar.edu.pk");
@@ -14,24 +14,13 @@ test("desktop sidebar reflows the dashboard and remembers its collapsed state", 
   await expect.poll(async () => (await main.boundingBox())?.x).toBe(260);
   await expect(overview).toHaveAttribute("aria-current", "page");
 
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(sidebar).toHaveCSS("width", "72px");
-  await expect.poll(async () => (await main.boundingBox())?.x).toBe(72);
-  await expect(overview).toHaveAttribute("aria-current", "page");
-  await expect(overview).toHaveAttribute("title", "Overview");
-  await expect(overview.locator(".sidebar-label")).toHaveCSS("max-width", "0px");
-  const iconPosition = await overview.evaluate((link) => {
-    const icon = link.querySelector("svg")!.getBoundingClientRect();
-    const bounds = link.getBoundingClientRect();
-    return Math.abs(icon.left + icon.width / 2 - (bounds.left + bounds.width / 2));
-  });
-  expect(iconPosition).toBeLessThan(1);
-  await page.reload();
-  await expect(sidebar).toHaveCSS("width", "72px");
-
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await expect(sidebar).toHaveCSS("width", "260px");
-  await expect.poll(async () => (await main.boundingBox())?.x).toBe(260);
+  await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveCount(0);
+  const scroll = sidebar.locator("[data-sidebar-scroll]");
+  await expect(scroll).toHaveCSS("scrollbar-width", "none");
+  await expect(scroll).toHaveCSS("overflow-y", "auto");
+  await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  expect(await scroll.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(sidebar).toHaveCSS("position", "sticky");
 
   for (const width of [1920, 1440, 1366, 1024]) {
     await page.setViewportSize({ width, height: width === 1920 ? 1080 : width === 1024 ? 768 : 900 });
@@ -77,7 +66,7 @@ test("tablet uses a compact rail with an overlay drawer", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(sidebar).toHaveAttribute("data-drawer-open", "false");
   await expect(sidebar).toHaveCSS("width", "260px");
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeFocused();
+  await expect(main).toBeFocused();
   expect(errors).toEqual([]);
 });
 

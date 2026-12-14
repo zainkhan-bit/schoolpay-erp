@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { NavGroup } from "@/lib/roles";
-import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/client-flags";
 import { translate } from "@/lib/i18n";
 import { Sidebar } from "./sidebar";
 
@@ -13,7 +12,6 @@ type Props = {
   groups: NavGroup[];
   home: string;
   footer: ReactNode;
-  initialCollapsed: boolean;
   locale: string;
   direction: "ltr" | "rtl";
   children: ReactNode;
@@ -24,27 +22,16 @@ export function WorkspaceFrame({
   groups,
   home,
   footer,
-  initialCollapsed,
   locale,
   direction,
   children,
 }: Props) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [drawerOn, setDrawerOn] = useState<string | null>(null);
   const drawerOpen = drawerOn === pathname;
   const mobileMenuButton = useRef<HTMLButtonElement>(null);
 
-  const toggleSidebar = () => {
-    if (window.matchMedia("(max-width: 1023px)").matches) {
-      setDrawerOn(drawerOpen ? null : pathname);
-      return;
-    }
-
-    const nextCollapsed = !collapsed;
-    setCollapsed(nextCollapsed);
-    document.cookie = `${SIDEBAR_COLLAPSED_COOKIE}=${nextCollapsed ? "1" : "0"}; Path=/; Max-Age=31536000; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
-  };
+  const openDrawer = () => setDrawerOn(pathname);
 
   const closeDrawer = () => {
     setDrawerOn(null);
@@ -52,7 +39,7 @@ export function WorkspaceFrame({
       const target = window.matchMedia("(max-width: 767px)").matches
         ? mobileMenuButton.current
         : window.matchMedia("(min-width: 1024px)").matches
-          ? document.querySelector<HTMLButtonElement>("[data-sidebar-toggle-desktop]")
+          ? document.getElementById("main")
           : document.querySelector<HTMLButtonElement>("[data-sidebar-toggle-compact]");
       target?.focus();
     });
@@ -118,7 +105,6 @@ export function WorkspaceFrame({
       lang={locale}
       dir={direction}
       className="app-shell"
-      data-sidebar-collapsed={collapsed}
     >
       <button
         type="button"
@@ -135,12 +121,11 @@ export function WorkspaceFrame({
         groups={groups}
         home={home}
         footer={footer}
-        collapsed={collapsed}
         drawerOpen={drawerOpen}
-        onToggle={toggleSidebar}
+        onToggle={openDrawer}
         onClose={closeDrawer}
       />
-      <main id="main" className="workspace-main min-w-0 px-4 py-[30px] md:px-8">
+      <main id="main" tabIndex={-1} className="workspace-main min-w-0 px-4 py-[30px] md:px-8">
         <div className="workspace-mobilebar md:hidden">
           <button
             ref={mobileMenuButton}

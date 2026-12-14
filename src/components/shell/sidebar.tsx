@@ -14,7 +14,6 @@ type Props = {
   /** Root path of the workspace; only matched exactly so it isn't always active. */
   home: string;
   footer: React.ReactNode;
-  collapsed: boolean;
   drawerOpen: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -59,7 +58,7 @@ function NavigationIcon({ href, home }: { href: string; home: string }) {
   );
 }
 
-export function Sidebar({ locale, brandSubtitle, groups, home, footer, collapsed, drawerOpen, onToggle, onClose }: Props) {
+export function Sidebar({ locale, brandSubtitle, groups, home, footer, drawerOpen, onToggle, onClose }: Props) {
   const pathname = usePathname();
 
   const isActive = (href: string) =>
@@ -70,7 +69,6 @@ export function Sidebar({ locale, brandSubtitle, groups, home, footer, collapsed
       id="workspace-sidebar"
       className="workspace-sidebar"
       data-sidebar-panel
-      data-collapsed={collapsed}
       data-drawer-open={drawerOpen}
       aria-label={translate(locale, drawerOpen ? "Navigation menu" : "Primary navigation")}
       role={drawerOpen ? "dialog" : undefined}
@@ -85,21 +83,6 @@ export function Sidebar({ locale, brandSubtitle, groups, home, footer, collapsed
             <span className="workspace-sidebar-brand-subtitle">{brandSubtitle}</span>
           </span>
         </Link>
-        <button
-          type="button"
-          className="workspace-sidebar-toggle workspace-sidebar-toggle-desktop"
-          data-sidebar-toggle-desktop
-          aria-label={translate(locale, collapsed ? "Expand sidebar" : "Collapse sidebar")}
-          aria-expanded={!collapsed}
-          aria-controls="workspace-sidebar"
-          title={translate(locale, collapsed ? "Expand sidebar" : "Collapse sidebar")}
-          onClick={onToggle}
-        >
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3.5" y="4" width="17" height="16" rx="2" />
-            <path d={collapsed ? "m10 8 4 4-4 4M7 4v16" : "m14 8-4 4 4 4M17 4v16"} />
-          </svg>
-        </button>
         <button
           type="button"
           className="workspace-sidebar-toggle workspace-sidebar-toggle-compact"
