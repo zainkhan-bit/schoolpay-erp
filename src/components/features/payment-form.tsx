@@ -12,7 +12,8 @@ type Inv = { id: number; student_id: number; invoice_no: string; status: string;
 
 const fmt = (n: number) => `PKR ${n.toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
 
-export function PaymentForm({ students: children, invoices, defaultStudent }: { students: Child[]; invoices: Inv[]; defaultStudent: number }) {
+/** `idempotencyKey` is minted per page render on the server: resubmitting the same form can't record the payment twice. */
+export function PaymentForm({ students: children, invoices, defaultStudent, idempotencyKey }: { students: Child[]; invoices: Inv[]; defaultStudent: number; idempotencyKey: string }) {
   const [state, action] = useActionState<PaymentState, FormData>(recordPayment, undefined);
   const [studentId, setStudentId] = useState(defaultStudent);
   const child = children.find((c) => c.id === studentId) ?? children[0];
@@ -31,6 +32,7 @@ export function PaymentForm({ students: children, invoices, defaultStudent }: { 
 
   return (
     <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="idempotency_key" value={idempotencyKey} />
       <div>
         <h2 className="text-[18px] font-bold text-ink">Record payment</h2>
         <p className="mt-1 text-[11px] text-muted">{child?.full_name} · {appliedTo}</p>

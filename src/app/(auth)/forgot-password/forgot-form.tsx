@@ -16,8 +16,8 @@ export function ForgotForm() {
           Demo mode: email is not connected. <Link href={state.devLink} className="underline">Open the reset link</Link>.
         </Notice>
       )}
-      <FormField label="Registered email" name="email" error={state?.fieldErrors?.email}>
-        <Input id="email" name="email" type="email" placeholder="name@school.edu.pk" required />
+      <FormField label="Registered email or student ID" name="email" error={state?.fieldErrors?.email}>
+        <Input id="email" name="email" type="text" inputMode="email" autoCapitalize="none" placeholder="name@school.edu.pk" required />
       </FormField>
       <SubmitButton pendingText="Sending…">Send reset link</SubmitButton>
     </form>

@@ -48,6 +48,7 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
         {sp.email === "queued" && <Notice>Guardian email queued.</Notice>}
         {sp.email === "unavailable" && <Notice tone="amber">Guardian email unavailable. Follow up with the guardian directly.</Notice>}
         {sp.error === "checks" && <Notice tone="coral">Complete every verification check before approving.</Notice>}
+        {sp.error === "plan_limit" && <Notice tone="coral">Your plan&apos;s student limit is reached. Upgrade the plan in Billing before admitting more students.</Notice>}
         {sp.error === "note" && <Notice tone="coral">Enter a decision reason of at least five characters.</Notice>}
       </div>
 

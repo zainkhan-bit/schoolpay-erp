@@ -1,0 +1,18 @@
+import { cronAuthorized } from "@/lib/cron-auth";
+import { sql } from "@/lib/db";
+import { runSubscriptionLifecycle } from "@/lib/subscription";
+import { applyLateFees } from "@/lib/finance";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/** Daily: subscription lifecycle (renewal invoices, past due, expiry → read-only) and school late fees. */
+export async function GET(req: Request) {
+  if (!cronAuthorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const subscriptions = await runSubscriptionLifecycle();
+  const schools = await sql<{ id: number }[]>`select id from schools where status <> 'suspended'`;
+  let lateFees = 0;
+  for (const s of schools) lateFees += await applyLateFees(s.id);
+  await sql`insert into audit_log (school_id, user_id, action, entity, entity_id, details, severity, ip) values (null, null, 'cron.daily', 'platform', '', ${sql.json({ ...subscriptions, lateFees })}, 'info', '')`;
+  return Response.json({ ...subscriptions, lateFees });
+}

@@ -21,7 +21,12 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
   const cfg = roleConfig[user.role];
   const [ctx, unread, localization] = await Promise.all([getSchoolContext(user.schoolId), getUnreadCounts(user.id), user.schoolId ? getSetting(user.schoolId, "localization") : null]);
   const initialCollapsed = (await cookies()).get(SIDEBAR_COLLAPSED_COOKIE)?.value === "1";
-  const lapsed = user.subscription && ["expired", "past_due", "cancelled"].includes(user.subscription);
+  const lapsed = ["expired", "past_due", "grace", "suspended"].includes(user.subscriptionState);
+  const lapsedText = user.readOnly
+    ? "Your school’s subscription has expired, so the workspace is read-only. All data is kept and can be viewed and exported."
+    : user.subscriptionState === "grace"
+      ? "Your school’s subscription period has ended. You are in the grace period; renew to avoid read-only mode."
+      : "Your school’s subscription has an unpaid invoice.";
   const locale = user.locale === "ur" ? "ur" : "en";
   const t = (label: string) => translate(locale, label);
   const direction = workspaceDirection(locale, localization?.direction ?? "auto", localization?.rtlForUrdu);
@@ -97,7 +102,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
       >
           {lapsed && (
             <p role="status" className="no-print mb-4 rounded-12 bg-amber-soft px-4 py-3 text-[12px] font-bold text-[#8a5a12]">
-              Your school’s subscription is {user.subscription?.replace("_", " ")}. Some features may be limited.{" "}
+              {lapsedText}{" "}
               {user.role === "school_admin" ? <Link href="/admin/billing/expired" className="underline">Review renewal</Link> : "Please contact your school administrator."}
             </p>
           )}

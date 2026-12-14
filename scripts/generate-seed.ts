@@ -9,6 +9,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { defaultRolePermissionRows, ROLE_PERMISSION_KEYS } from "../src/lib/role-defaults";
 
 export const DEMO_PASSWORD = "SchoolPay#2026";
 const HASH = "$2b$10$I2AivqVZsk7Hyc44mGPjQOSzWzJTd4DTgCHHeN5iI55ukH65WBkdm";
@@ -88,7 +89,6 @@ const schoolDefs = [
   ["Quaid Heritage School", "quaid", "Multan", "trial", 1, "degraded"],
   ["Orchard Hill School", "orchard", "Sialkot", "active", 2, "healthy"],
 ] as const;
-const studentCounts = [1248, 812, 1460, 210, 2210, 640, 380, 190, 520, 1720, 260, 470];
 insert(
   "schools",
   schoolDefs.map(([name, slug, city, status, plan, sync], i) => ({
@@ -261,11 +261,6 @@ for (const c of classRows)
 const g6a = sectionRows.find((s) => s.class_id === 6 && s.name === "A")!;
 g6a.class_teacher_id = 1;
 insert("sections", sectionRows);
-const sectionLabel = (id: number) => {
-  const s = sectionRows.find((x) => x.id === id)!;
-  return `Grade ${s.class_id}${s.name}`;
-};
-
 const subjectsForGrade = (g: number) =>
   g <= 5 ? [1, 2, 3, 4, 5, 6, 11, 12] : g <= 8 ? [1, 2, 3, 4, 5, 6, 7, 12] : [1, 2, 3, 7, 8, 9, 10, 5];
 const sectionSubjects: { section_id: number; subject_id: number; teacher_id: number; periods_per_week: number }[] = [];
@@ -839,17 +834,10 @@ insert("school_settings", [
   { school_id: S, key: "ai", value: raw(`'{"enabled":true,"allowStudentData":true,"allowFinanceData":true,"allowedRoles":["school_admin","accountant"],"retentionDays":30,"approvalRequired":true}'::jsonb`) },
   { school_id: S, key: "branding", value: raw(`'{"primary":"#0d5f59","logoText":"SP","tagline":"Learning with character"}'::jsonb`) },
 ]);
-const permissions = ["students.view", "students.edit", "admissions.approve", "fees.collect", "fees.refund", "attendance.mark", "attendance.edit", "exams.enter_marks", "exams.publish", "payroll.approve", "documents.issue", "settings.manage", "reports.view", "transport.manage", "library.manage"];
-const defaults: Record<string, string[]> = {
-  school_admin: permissions,
-  teacher: ["students.view", "attendance.mark", "attendance.edit", "exams.enter_marks", "reports.view"],
-  accountant: ["students.view", "fees.collect", "fees.refund", "payroll.approve", "reports.view"],
-  hr_officer: ["payroll.approve", "documents.issue", "reports.view"],
-  librarian: ["students.view", "library.manage"],
-  transport_manager: ["students.view", "transport.manage"],
-};
-const perms: Record<string, unknown>[] = [];
-for (const [role, allowed] of Object.entries(defaults)) for (const p of permissions) perms.push({ school_id: S, role: raw(`'${role}'::user_role`), permission: p, allowed: allowed.includes(p) });
+const perms: Record<string, unknown>[] = [
+  ...ROLE_PERMISSION_KEYS.map((p) => ({ school_id: S, role: raw(`'school_admin'::user_role`), permission: p, allowed: true })),
+  ...defaultRolePermissionRows(S).map((r) => ({ ...r, role: raw(`'${r.role}'::user_role`) })),
+];
 insert("role_permissions", perms);
 
 // ── audit log ─────────────────────────────────────────────────────────
@@ -927,9 +915,12 @@ where c.school_id = ${S} and c.grade_level between 6 and 10;`);
 
 // reset sequences
 const tables = ["subscription_plans", "schools", "subscriptions", "platform_invoices", "signup_requests", "campuses", "academic_years", "users", "employees", "classes", "sections", "subjects", "section_subjects", "guardians", "students", "timetable_slots", "calendar_events", "applications", "application_checks", "attendance", "staff_attendance", "biometric_devices", "attendance_exceptions", "exams", "exam_marks", "homework", "homework_submissions", "fee_structures", "concessions", "invoices", "invoice_lines", "payments", "refunds", "expenses", "cash_book", "payment_gateways", "leave_requests", "payroll_runs", "payslips", "books", "book_loans", "routes", "route_stops", "vehicles", "transport_assignments", "trips", "trip_boardings", "trip_incidents", "documents", "document_templates", "notices", "messages", "notifications", "notification_templates", "audit_log", "support_tickets", "support_replies", "complaints", "course_content", "qr_sessions", "attendance_corrections", "exam_schedule"];
-const reset = tables.map((t) => `select setval(pg_get_serial_sequence('${t}','id'), coalesce((select max(id) from ${t}), 1));`).join("\n");
+const reset = tables.map((t) => `select setval(pg_get_serial_sequence('${t}','id'), coalesce((select max(id) from ${t}), 1));`).join("\n") +
+  // admission numbers continue after the seeded ones
+  "\ninsert into identity_counters (school_id, kind, last_value) select school_id, 'admission', coalesce(max(nullif(regexp_replace(admission_no, '\\D', '', 'g'), '')::bigint), 1000)::int from students group by school_id on conflict (school_id, kind) do update set last_value = excluded.last_value;" +
+  "\nselect assign_institutional_email(id) from users where school_id is not null order by id;";
 
-const truncate = `truncate ${[...tables, "sessions", "auth_tokens", "cover_assignments", "notification_jobs", "school_settings", "role_permissions", "ai_messages", "contact_requests", "coordinator_grants", "student_transfers", "restore_requests", "application_files"].join(", ")} restart identity cascade;`;
+const truncate = `truncate ${[...tables, "sessions", "auth_tokens", "cover_assignments", "notification_jobs", "school_settings", "role_permissions", "ai_messages", "contact_requests", "coordinator_grants", "student_transfers", "restore_requests", "application_files", "learners", "identity_counters", "enrollment_events", "user_identities", "payment_requests", "payment_webhook_events", "finance_events", "subscription_events"].join(", ")} restart identity cascade;`;
 
 const sql = `-- Generated by scripts/generate-seed.ts. Do not edit by hand.\nbegin;\n${truncate}\n${out.join("\n\n")}\n${reset}\ncommit;\n`;
 const target = join(process.cwd(), "db", "seed.sql");

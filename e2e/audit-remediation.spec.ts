@@ -137,7 +137,7 @@ test("audit remediation: subscription request waits for recorded settlement", as
     await admin.goto("/admin/billing");
     await admin.locator("#cycle").selectOption(nextCycle);
     await admin.locator('input[name="terms"]').check();
-    await Promise.all([admin.waitForURL(/done=SP-REQ/), admin.getByRole("button", { name: "Review and confirm checkout" }).click()]);
+    await Promise.all([admin.waitForURL(/done=SP-INV/), admin.getByRole("button", { name: "Review and confirm checkout" }).click()]);
     await expect(admin.getByText(/awaiting settlement/)).toBeVisible();
     const [pending] = await sql<{ id: number; invoice_no: string; status: string }[]>`
       select id, invoice_no, status from platform_invoices where school_id = 1 and requested_plan_id is not null order by id desc limit 1`;

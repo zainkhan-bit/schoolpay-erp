@@ -31,7 +31,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
       const s = await sql<{ id: number; full_name: string; admission_no: string; label: string; status: string }[]>`
         select s.id, s.full_name, s.admission_no, coalesce(c.name || ' ' || se.name, '') as label, s.status from students s
         left join sections se on se.id = s.section_id left join classes c on c.id = se.class_id
-        where s.school_id = ${user.schoolId} and (s.full_name ilike ${like} or s.admission_no ilike ${like}) order by s.status = 'active' desc, s.full_name limit 8`;
+        where s.school_id = ${user.schoolId} and (s.full_name ilike ${like} or s.admission_no ilike ${like} or s.learner_id = (select id from learners where uid = ${q.trim()})) order by s.status = 'active' desc, s.full_name limit 8`;
       groups.push({ title: "Students", hits: s.map((r) => ({ href: (STUDENT_HREF[user.role] ?? (() => "#"))(r.id), title: r.full_name, detail: `${r.admission_no} · ${r.label}${r.status === "active" ? "" : ` · ${r.status}`}` })) });
       const e = await sql<{ id: number; name: string; designation: string; employee_no: string }[]>`
         select id, name, designation, employee_no from employees where school_id = ${user.schoolId} and (name ilike ${like} or employee_no ilike ${like}) order by name limit 6`;

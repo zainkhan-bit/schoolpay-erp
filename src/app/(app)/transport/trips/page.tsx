@@ -79,7 +79,7 @@ export default async function Trips({ searchParams }: PageProps<"/transport/trip
                 {incidents.length === 0 && <li className="py-2 text-muted">None reported.</li>}
                 {incidents.map((i) => <li key={i.id} className="flex items-center justify-between gap-2 py-2"><span><span className="font-bold capitalize text-ink">{i.kind}</span> · {i.description} <span className="text-muted">· {time(i.reported_at)}</span></span><span className="flex items-center gap-2"><Badge tone={i.status === "resolved" ? "mint" : i.severity === "high" ? "coral" : "amber"}>{i.status === "resolved" ? "resolved" : i.severity}</Badge>{i.status === "open" && <form action={resolveIncident.bind(null, i.id, t.id)}><Button size="sm" variant="ghost">Resolve</Button></form>}</span></li>)}
               </ul>
-              <p className="mt-3 text-[11px] text-muted"><Link href="/transport/tracking" className="font-bold text-brand">Open live tracking</Link></p>
+              <p className="mt-3 text-[11px] text-muted"><Link href="/transport/tracking" className="font-bold text-brand">Open transport tracking</Link></p>
             </Card>
           </div>
         </>

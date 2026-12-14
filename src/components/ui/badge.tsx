@@ -28,6 +28,7 @@ const statusTones: Record<string, Tone> = {
   degraded: "amber", maintenance: "amber", unpaid: "amber", returned: "blue", medium: "amber", warning: "amber", past_due: "coral",
   overdue: "coral", absent: "coral", failed: "coral", rejected: "coral", suspended: "coral", offline: "coral", error: "coral",
   failing: "coral", high: "coral", critical: "coral", refunded: "gray", reversed: "gray", void: "gray", cancelled: "gray",
+  done: "mint", closed: "gray",
   inactive: "gray", not_connected: "gray", low: "gray", info: "gray", ignored: "gray", revoked: "coral", expired: "coral",
 };
 

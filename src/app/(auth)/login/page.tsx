@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         {school && <Notice tone="blue">Signing in to {school.name}, {school.city}. <Link href="/find-school" className="underline">Not your school?</Link></Notice>}
         {error === "invalid" && (
           <Notice tone="coral">
-            Check your sign-in details. We could not sign you in with that email and password.
+            Check your sign-in details. We could not sign you in with those details.
             {" "}After 5 wrong tries the account is locked for 15 minutes.
           </Notice>
         )}
@@ -33,6 +33,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         {sp.expired && <Notice tone="amber">Your session has expired. Sign in again to continue.</Notice>}
         {sp.signedout && <Notice>You have signed out.</Notice>}
         {sp.reset && <Notice>Your password has been changed. Sign in with the new password.</Notice>}
+        {sp.activated && <Notice>Your account is active. Sign in with your school email or student ID and your new password.</Notice>}
       </div>
       <LoginForm next={sp.next as string | undefined} showDemo={showDemoAccounts()} />
       <div className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] font-bold">
@@ -40,6 +41,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <Link href="/find-school" className="text-brand hover:underline">Find your school</Link>
         <Link href="/register" className="text-brand hover:underline">Register a new school</Link>
       </div>
+      <p className="mt-4 text-center text-[11px] text-muted">
+        By signing in you agree to the <Link href="/terms" className="font-bold text-brand hover:underline">terms of service</Link> and{" "}
+        <Link href="/privacy" className="font-bold text-brand hover:underline">privacy policy</Link>.
+      </p>
     </AuthShell>
   );
 }

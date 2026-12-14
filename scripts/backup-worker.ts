@@ -45,7 +45,10 @@ async function snapshot(schoolId: number): Promise<Snapshot> {
           (select 1 from users u where u.id = r."${column_name}" and u.school_id = $1)
           then jsonb_build_object('${column_name}', null) else '{}'::jsonb end`;
       });
-      const doc = ["to_jsonb(r)", ...redact].join(" || ");
+      const localLearner = name === "learners" ? [
+        "(select jsonb_build_object('full_name', s.full_name, 'date_of_birth', s.date_of_birth, 'gender', s.gender) from students s where s.school_id = $1 and s.learner_id = r.id)",
+      ] : [];
+      const doc = ["to_jsonb(r)", ...localLearner, ...redact].join(" || ");
       const [table] = await tx.unsafe<{ rows: string; count: number }[]>(
         `select coalesce(jsonb_agg(${doc}),'[]'::jsonb)::text as rows, count(*)::int as count from "${name}" r where ${schoolBackupScope[name]}`, [schoolId]);
       tables[name] = table;

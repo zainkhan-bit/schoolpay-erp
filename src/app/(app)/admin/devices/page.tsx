@@ -31,7 +31,7 @@ export default async function DevicesPage({ searchParams }: PageProps<"/admin/de
     where m.device_id = ${mappingDevice.id} and e.school_id = ${user.schoolId} order by e.name, m.person_code` : [];
   return (
     <>
-      <PageHeader title="Biometric devices" subtitle={`${devices.filter((d) => d.status === "online").length} of ${devices.length} online · ${num(devices.reduce((a, d) => a + d.enrolled_count, 0))} enrolled`} actions={<ButtonLink href="/admin/attendance/exceptions" variant="secondary" size="sm">Sync & exceptions</ButtonLink>} />
+      <PageHeader title="Biometric devices" subtitle="Device status is not verified; hardware sync is not connected" actions={<ButtonLink href="/admin/attendance/exceptions" variant="secondary" size="sm">Sync & exceptions</ButtonLink>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.registered && <div className="mb-4"><Notice>Device registered. Attendance import requires a configured connector.</Notice></div>}
       <Notice tone="blue">Connect a supported bridge to receive verified imports. Manual and QR attendance are available.</Notice>

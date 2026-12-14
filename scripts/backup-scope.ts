@@ -4,17 +4,18 @@ const direct = [
   "audit_log", "biometric_devices", "books", "book_loans", "calendar_events", "campuses", "cash_book",
   "cash_handovers", "classes", "complaints", "concessions", "coordinator_grants", "course_content",
   "cover_assignments", "device_events", "document_templates", "documents", "employees", "exams",
-  "expenses", "fee_structures", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
+  "enrollment_events", "expenses", "fee_structures", "finance_events", "identity_counters", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
   "notification_templates", "payment_gateways", "payment_intents", "payments", "payroll_runs",
   "platform_invoices", "qr_sessions", "refunds", "role_permissions", "routes", "school_settings",
   "staff_attendance", "student_leave", "student_transfers", "students", "subjects", "subscriptions",
-  "support_tickets", "trip_incidents", "trips", "users", "vehicles",
+  "subscription_events", "support_tickets", "trip_incidents", "trips", "user_identities", "users", "vehicles",
 ];
 
 export const schoolBackupScope: Readonly<Record<string, string>> = {
   ...Object.fromEntries(direct.map((table) => [table, "r.school_id = $1"])),
   schools: "r.id = $1",
-  subscription_plans: "r.id in (select plan_id from schools where id=$1 union select plan_id from subscriptions where school_id=$1 union select requested_plan_id from platform_invoices where school_id=$1)",
+  learners: "exists (select 1 from students s where s.learner_id = r.id and s.school_id = $1)",
+  subscription_plans: "r.id in (select plan_id from schools where id=$1 union select plan_id from subscriptions where school_id=$1 union select requested_plan_id from platform_invoices where school_id=$1 union select pending_plan_id from subscriptions where school_id=$1 union select plan_id from platform_invoices where school_id=$1)",
   messages: "r.school_id=$1 and exists(select 1 from users u where u.id=r.sender_id and u.school_id=$1) and exists(select 1 from users u where u.id=r.recipient_id and u.school_id=$1)",
   sections: "exists (select 1 from classes c where c.id=r.class_id and c.school_id=$1)",
   section_subjects: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",

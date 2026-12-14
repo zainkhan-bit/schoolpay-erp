@@ -146,6 +146,29 @@ Applicants without an account get admission decisions by email.
 - Local test servers can set `RATE_LIMITS=off` so the test suite can sign in many times from the same machine.
 - Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
 
+## Student IDs, school email and accounts
+
+* Every student gets a permanent **SchoolPay ID** (8 digits with a check digit) at admission. It never changes through
+  promotions, re-admission or transfers between SchoolPay schools. Search works by name, admission number or this ID.
+* Every account gets an institutional sign-in address: `<ID>@students.<domain>`, `tch00012@staff.<domain>`,
+  `parent00012@parents.<domain>` (domain set in **Settings → IDs & school email**, default `<slug>.schoolpay.pk`).
+  These are sign-in identities, not mailboxes.
+* Sign in with personal email, school email or student ID. Student and parent accounts are created from the student profile
+  (or a whole class at once with printable activation slips) and activated by the person choosing their own password.
+
+## Subscriptions and plan limits
+
+Plans set prices, student/staff/campus limits, trial and grace days (Platform → Plans). Limits are enforced on the server.
+After the period plus grace ends the school becomes read-only (nothing is deleted) until a renewal invoice is paid.
+A daily job (`/api/cron/subscriptions`, needs `CRON_SECRET`) issues renewal invoices, flags overdue ones, expires lapsed
+subscriptions and applies school late fees.
+
+## Payment webhooks
+
+With `PAYMENTS_LIVE=1`, online fee payments are confirmed only by `POST /api/payments/webhook/<jazzcash|easypaisa|stripe|bank>`
+signed with `x-schoolpay-signature: t=<unix>,v1=<hex HMAC-SHA256("t.body", PAYMENT_WEBHOOK_SECRET_<PROVIDER>)>` and a JSON body
+`{ event_id, intent_id, status: "succeeded" | "failed", amount, provider_ref }`. See docs/ARCHITECTURE.md.
+
 ## Team
 - M. Zain Khan (66157)
 - Sameer Abdullah (64860)
@@ -162,6 +185,8 @@ Applicant status requires access to the email supplied on the application. Confi
 
 Bank statement imports use a normalized UTF-8 CSV with the header `reference,amount`. Amounts are positive PKR credits with up to two decimal places. Upload at Finance → Reconciliation → Import bank statement, review the preview, then confirm exact matches. Unmatched or ambiguous items stay available for manual review. Imports match existing completed online or bank payments and never create payments.
 
-Automatic student profile retention is off until a School Admin enables it under Settings & security. Use the student profile to place or remove a hold. The authenticated notifications cron processes up to 250 eligible archived profiles per run. It removes identifying fields on the student profile and detaches account and guardian links, preserving academic and finance rows, admission identifiers and the audit trail. Linked accounts, guardian records, source documents and prior encrypted backups have their own lifecycle and are outside this worker. Apply migration 0026 before enabling.
+Automatic student profile retention is off until a School Admin enables it under Settings & security. Use the student profile to place or remove a hold. The authenticated notifications cron processes up to 250 eligible archived profiles per run. It removes identifying fields on the student profile and detaches account and guardian links, preserving academic and finance rows, admission identifiers and the audit trail. Linked accounts, guardian records, source documents and prior encrypted backups have their own lifecycle and are outside this worker. Apply migration 0030 before enabling.
 
 Urdu workspace settings apply to the shared navigation, standard page headings, language preferences and bank import controls. English remains the fallback for untranslated workflow text. The school’s direction setting can override automatic right-to-left layout. Payroll and platform billing record verified or manually confirmed accounting outcomes within their existing role workflows.
+
+Production migration order keeps the existing main history through 0020 and installs the audit features as 0021–0030. Migrations are replayable on local audit databases. Encrypted snapshots made with the older migration catalog require the matching pre-merge worker for recovery.

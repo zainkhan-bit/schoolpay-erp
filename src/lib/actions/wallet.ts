@@ -45,7 +45,7 @@ async function verify(user: User, order: Order, customer?: { mobile: string; cni
     await tx`update invoices set paid = paid + ${order.amount}, status = case when paid + ${order.amount} >= amount - discount + fine then 'paid' else 'partial' end where id = ${order.invoice_id}`;
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id)
       values (${user.schoolId}, current_date, ${`Online receipt ${receipt} (${order.gateway})`}, 'in', ${order.amount}, 'bank', 'payment', ${payment.id})`;
-    await tx`update payment_intents set status = 'succeeded', payment_id = ${payment.id} where id = ${order.intent_id}`;
+    await tx`update payment_intents set status = 'succeeded', payment_id = ${payment.id}, settled_via = 'wallet_inquiry', provider_ref = ${reference} where id = ${order.intent_id}`;
     await tx`update live_wallet_orders set status = 'paid', provider_reference = ${reference} where intent_id = ${order.intent_id}`;
     await tx`insert into notifications (user_id, title, body, link) values (${user.id}, 'Payment received', ${`${pkr(Number(order.amount))} received. Receipt ${receipt}`}, ${`/receipts/${receipt}`})`;
   });

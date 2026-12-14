@@ -8,6 +8,8 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { DataTable } from "@/components/ui/table";
 import { SubmitButton } from "@/components/ui/submit";
 import { checkoutSubscription } from "@/lib/actions/school";
+import { getEntitlements } from "@/lib/subscription";
+import { Meter } from "@/components/ui/bars";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, num, pkr } from "@/lib/format";
@@ -17,6 +19,7 @@ const ERR: Record<string, string> = { pending: "A plan change is already waiting
 
 export default async function BillingPage({ searchParams }: PageProps<"/admin/billing">) {
   const user = await requireSchoolUser(["school_admin"]);
+  const ent = await getEntitlements(user.schoolId);
   const sp = await searchParams;
   const [sub] = await sql<{ plan_id: number; plan: string; status: string; renews_on: string; amount: number; billing_cycle: string; students: number; max_students: number }[]>`
     select s.plan_id, p.name as plan, s.status, s.renews_on::text, s.amount::float, s.billing_cycle,
@@ -43,6 +46,22 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
           </Card>
         ))}
       </div>
+      <Card className="mb-4 p-5" aria-label="Plan usage">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[14px] font-bold text-ink">{ent.plan?.name ?? "No plan"} · <StatusBadge status={ent.state === "grace" ? "past_due" : ent.state} label={ent.state === "grace" ? "Grace period" : ent.readOnly ? "Expired (read-only)" : undefined} /></p>
+          <p className="text-[12px] text-muted">
+            {ent.state === "trial" && ent.daysLeft !== null ? `Trial ends in ${ent.daysLeft} day(s).` : ent.state === "grace" ? `Grace period ends ${ent.graceEndsOn}. Renew to avoid read-only mode.` : ent.readOnly ? "Read-only until renewed. No data has been deleted." : ent.renewsOn ? `Paid until ${ent.renewsOn}.` : ""}
+          </p>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          {([["Students", ent.usage.students, ent.plan?.max_students], ["Staff", ent.usage.staff, ent.plan?.max_staff], ["Campuses", ent.usage.campuses, ent.plan?.max_campuses]] as const).map(([label, used, max]) => (
+            <div key={label}>
+              <div className="flex justify-between text-[11px] font-bold text-ink"><span>{label}</span><span>{num(used)} / {max == null ? "unlimited" : num(max)}</span></div>
+              <Meter value={max ? Math.min(100, (used / max) * 100) : 0} />
+            </div>
+          ))}
+        </div>
+      </Card>
       <form action={checkoutSubscription}>
         <BuilderLayout
           summary={[["Current plan", sub?.plan ?? "—"], ["Status", sub ? <StatusBadge key="s" status={sub.status} /> : "—"], ["Renews", sub ? date(sub.renews_on) : "—"], ["Enrolled students", sub ? `${num(sub.students)} / ${num(sub.max_students)}` : "—"]]}

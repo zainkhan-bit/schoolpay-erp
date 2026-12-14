@@ -47,6 +47,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "System & Configuration",
         items: [
           { label: "Signup requests", href: "/platform/signup-requests" },
+          { label: "Demo requests", href: "/platform/demo-requests" },
           { label: "Subscription plans", href: "/platform/plans" },
           { label: "Subscriptions & billing", href: "/platform/billing" },
         ],

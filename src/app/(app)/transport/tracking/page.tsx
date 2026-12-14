@@ -10,7 +10,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { ago, time, todayISO, nowMs } from "@/lib/format";
 import { isOnline, listRoutes, listVehicles, tripsOn } from "@/lib/queries/transport";
 
-export const metadata: Metadata = { title: "GPS live tracking · School Pay" };
+export const metadata: Metadata = { title: "Transport tracking · School Pay" };
 
 export default async function Tracking({ searchParams }: PageProps<"/transport/tracking">) {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);

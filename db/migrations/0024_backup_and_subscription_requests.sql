@@ -26,3 +26,9 @@ alter table platform_invoices add column if not exists requested_billing_cycle t
 alter table platform_invoices add column if not exists settlement_reference text;
 create unique index if not exists platform_invoices_pending_plan_idx on platform_invoices(school_id)
 where requested_plan_id is not null and status in ('open','overdue');
+
+-- Preserve pre-merge plan requests and do not apply their settled plans a second time.
+update platform_invoices set plan_id = requested_plan_id, billing_cycle = requested_billing_cycle,
+  months = case when requested_billing_cycle = 'yearly' then 12 else 1 end, kind = 'upgrade',
+  applied_at = case when status = 'paid' then coalesce(paid_on::timestamptz, now()) else applied_at end
+where requested_plan_id is not null and plan_id is null;

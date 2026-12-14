@@ -45,6 +45,7 @@ export default async function ParentTransport({ searchParams }: PageProps<"/pare
   return (
     <>
       {header}
+      <div className="mb-4"><Notice tone="amber">Live GPS is not connected. Route progress may be simulated or outdated.</Notice></div>
       <ChildSwitcher kids={children} current={child.id} base="/parent/transport" />
       {delayed && <div className="mb-4"><Notice tone="amber">Verified GPS updates are unavailable. Contact the school transport office for the latest location.</Notice></div>}
       {!a.consent && <div className="mb-4"><Notice tone="amber">Transport consent is not on file. Please sign the consent form at the school office.</Notice></div>}

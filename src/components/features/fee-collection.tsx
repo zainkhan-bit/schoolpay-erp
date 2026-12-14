@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -127,6 +128,7 @@ export async function FeeCollection({ schoolId, basePath, cashierName, q, guardi
               students={account.children.map((c) => ({ id: c.id, full_name: c.full_name, balance: Number(c.balance) }))}
               invoices={account.openInvoices.map((i) => ({ id: i.id, student_id: i.student_id, invoice_no: i.invoice_no, period: i.period, status: i.status, balance: Number(i.balance), due_on: new Date(i.due_on).toISOString() }))}
               defaultStudent={defaultStudent}
+              idempotencyKey={randomUUID()}
             />
           </Card>
         </div>
