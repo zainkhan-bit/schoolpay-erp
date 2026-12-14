@@ -99,11 +99,12 @@ export async function kickDeliveries() {
 
 /** Queue a message for someone without an account (an applicant, a guardian with no portal login). */
 export async function queueDirect(v: { schoolId: number; channel: "email" | "whatsapp"; recipient: string; title: string; body: string; link?: string; category: string; jobId?: number }) {
-  if (!v.recipient.trim()) return;
+  if (!v.recipient.trim()) return false;
   const [ss] = await sql<{ on: boolean | null }[]>`select (value->>${v.channel})::boolean as on from school_settings where school_id = ${v.schoolId} and key = 'notifications'`;
-  if (ss?.on === false) return;
+  if (ss?.on === false) return false;
   await sql`insert into notification_deliveries (school_id, job_id, channel, recipient, category, title, body, link)
     values (${v.schoolId}, ${v.jobId ?? null}, ${v.channel}, ${v.recipient.trim()}, ${v.category}, ${v.title}, ${v.body}, ${v.link ?? ""})`;
+  return true;
 }
 
 export const channelStatus = () => ({ email: mailEnabled(), whatsapp: whatsappEnabled() });

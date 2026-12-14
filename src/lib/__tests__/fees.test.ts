@@ -24,6 +24,13 @@ describe("allocatePayment", () => {
   it("clears the oldest invoices first", () => {
     expect(allocatePayment(open, 6000)).toEqual({ lines: [{ id: 1, apply: 3000, settles: true }, { id: 2, apply: 3000, settles: false }] });
   });
+  it("previews a partial split and rejects an overpayment", () => {
+    const invoices = [{ id: 1, balance: 2000 }, { id: 2, balance: 1500 }];
+    expect(allocatePayment(invoices, 5000)).toHaveProperty("error");
+    expect(allocatePayment(invoices, 3000)).toEqual({ lines: [
+      { id: 1, apply: 2000, settles: true }, { id: 2, apply: 1000, settles: false },
+    ] });
+  });
   it("settles everything with the exact balance", () => {
     const r = allocatePayment(open, 10000);
     expect("lines" in r && r.lines.every((l) => l.settles)).toBe(true);
@@ -44,5 +51,14 @@ describe("invoiceStatus", () => {
     expect(invoiceStatus(5000, 1000, "2026-12-10", "2026-12-05")).toBe("partial");
     expect(invoiceStatus(5000, 0, "2026-12-10", "2026-12-05")).toBe("unpaid");
     expect(invoiceStatus(5000, 0, "2026-12-01", "2026-12-05")).toBe("overdue");
+  });
+});
+
+describe("invoice presentation", () => {
+  it("classifies a past-due unpaid invoice and keeps void invoices ineligible", async () => {
+    const { payableInvoice, displayInvoiceStatus } = await import("../fees-core");
+    expect(displayInvoiceStatus({ status: "unpaid", balance: 500, due_on: "2026-12-12" }, "2026-12-13")).toBe("overdue");
+    expect(payableInvoice({ status: "void", balance: 500 })).toBe(false);
+    expect(payableInvoice({ status: "partial", balance: 0 })).toBe(false);
   });
 });

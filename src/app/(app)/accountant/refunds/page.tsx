@@ -1,3 +1,4 @@
+import { requirePermission } from "@/lib/permissions";
 import type { Metadata } from "next";
 import { BuilderLayout } from "@/components/features/builder";
 import { PageHeader } from "@/components/shell/page-header";
@@ -22,6 +23,7 @@ type Row = { id: number; receipt_no: string; student: string; method: string; am
 
 export default async function RefundsPage({ searchParams }: PageProps<"/accountant/refunds">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
+  await requirePermission(user, "fees.refund");
   const sp = await searchParams;
   const rows = await sql<Row[]>`
     select r.id, p.receipt_no, s.full_name as student, p.method, r.amount::float, r.reason, r.status, r.created_at::text, r.requested_by, u.name as by, d.name as decider

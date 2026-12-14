@@ -106,3 +106,10 @@ test("every inner page has a back link to its section", async ({ page }) => {
   await Promise.all([page.waitForURL(/\/admin\/students$/), page.getByRole("link", { name: "Back to Students" }).click()]);
   await Promise.all([page.waitForURL(/\/admin$/), page.getByRole("link", { name: "Back to dashboard" }).click()]);
 });
+
+test("admin report navigation and calendar point to their workspaces", async ({ page }) => {
+  await signIn(page, "admin@cedar.edu.pk");
+  await page.goto("/admin");
+  await expect(page.getByRole("link", { name: "Full calendar" })).toHaveAttribute("href", "/calendar");
+  await expect(page.locator('aside a[href="/admin/reports"]').first()).toBeAttached();
+});

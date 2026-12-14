@@ -29,6 +29,7 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
     <>
       <Hero eyebrow="Online admission" title="Apply to a participating school" body="Select the school, then give the applicant’s and guardian’s details. The school’s admissions office reviews every application and contacts you." />
       <Section>
+        <Link className="mb-4 inline-block font-bold text-brand underline" href="/apply/status">Check an existing application</Link>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div id="form" className="rounded-16 border border-line bg-paper p-6 shadow-card">
             {typeof sp.sent === "string" && (

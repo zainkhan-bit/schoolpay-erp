@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/permissions";
 import { sql } from "@/lib/db";
 import { getGeofences, saveGeofences } from "@/lib/queries/staff-attendance";
 
@@ -151,12 +152,13 @@ export async function correctStaffAttendance(form: FormData) {
 // ── GPS tracker connection ─────────────────────────────────────────────
 export async function connectTracker(vehicleId: number, form: FormData) {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);
+  await requirePermission(user, "transport.manage");
   const back = `/transport/vehicles/${vehicleId}/tracker`;
   const tracker = String(form.get("tracker") ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9-]{6,24}$/.test(tracker)) redirect(`${back}?error=tracker`);
   const [dup] = await sql`select 1 from vehicles where gps_device_id = ${tracker} and id <> ${vehicleId}`;
   if (dup) redirect(`${back}?error=taken`);
-  const r = await sql`update vehicles set gps_device_id = ${tracker}, tracker_status = 'not_verified', tracker_verified_at = null where id = ${vehicleId} and school_id = ${user.schoolId}`;
+  const r = await sql`update vehicles set gps_device_id = ${tracker}, verified_ping_at = null, tracker_status = 'not_verified', tracker_verified_at = null where id = ${vehicleId} and school_id = ${user.schoolId}`;
   if (!r.count) redirect("/transport/vehicles");
   await audit(user, "tracker.assigned", "vehicle", vehicleId, { tracker });
   redirect(`${back}?saved=1`);
@@ -165,8 +167,9 @@ export async function connectTracker(vehicleId: number, form: FormData) {
 /** Test the tracker: verified once it has reported a position in the last 10 minutes. */
 export async function testTracker(vehicleId: number) {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);
+  await requirePermission(user, "transport.manage");
   const [v] = await sql<{ gps_device_id: string | null; fresh: boolean }[]>`
-    select gps_device_id, coalesce(last_ping_at > now() - interval '10 minutes', false) as fresh from vehicles where id = ${vehicleId} and school_id = ${user.schoolId}`;
+    select gps_device_id, coalesce(verified_ping_at > now() - interval '10 minutes', false) as fresh from vehicles where id = ${vehicleId} and school_id = ${user.schoolId}`;
   if (!v?.gps_device_id) redirect(`/transport/vehicles/${vehicleId}/tracker?error=tracker`);
   const status = v.fresh ? "verified" : "no_signal";
   await sql`update vehicles set tracker_status = ${status}, tracker_verified_at = case when ${v.fresh} then now() else tracker_verified_at end where id = ${vehicleId}`;

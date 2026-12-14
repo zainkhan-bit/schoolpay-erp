@@ -12,7 +12,7 @@ export default async function EditStudentPage({ params }: PageProps<"/admin/stud
   const user = await requireSchoolUser(["school_admin"]);
   const id = Number((await params).id);
   const [s, sections] = await Promise.all([getStudent(user.schoolId, id), listSectionsWithClass(user.schoolId)]);
-  if (!s) notFound();
+  if (!s || s.retention_applied_at) notFound();
   const dob = s.date_of_birth ? new Date(s.date_of_birth).toISOString().slice(0, 10) : "";
   return (
     <>

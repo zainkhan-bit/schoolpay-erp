@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { canViewStudent } from "../access";
 import { audit, requireSchoolUser } from "../auth";
+import { demoCheckoutEnabled, OPEN_INVOICE_STATUSES, payableInvoice } from "../fees-core";
 import { sql } from "../db";
 import { pkr, todayISO } from "../format";
 
@@ -52,7 +53,7 @@ async function invoiceFor(userId: number, schoolId: number, invoiceNo: string) {
   const [inv] = await sql<{ id: number; student_id: number; balance: number; guardian_user: number | null; student_user: number | null }[]>`
     select i.id, i.student_id, (i.amount - i.discount + i.fine - i.paid)::float as balance, g.user_id as guardian_user, s.user_id as student_user
     from invoices i join students s on s.id = i.student_id left join guardians g on g.id = s.guardian_id
-    where i.invoice_no = ${invoiceNo} and i.school_id = ${schoolId} and i.status in ('unpaid','partial','overdue')`;
+    where i.invoice_no = ${invoiceNo} and i.school_id = ${schoolId} and i.status in ${sql(OPEN_INVOICE_STATUSES)}`;
   if (!inv || (inv.guardian_user !== userId && inv.student_user !== userId)) return null;
   return inv;
 }
@@ -60,8 +61,9 @@ async function invoiceFor(userId: number, schoolId: number, invoiceNo: string) {
 export async function startCheckout(invoiceNo: string, form: FormData) {
   const user = await requireSchoolUser(["parent"]);
   const back = `/parent/fees/pay/${invoiceNo}`;
+  if (!demoCheckoutEnabled()) redirect(`${back}?error=unavailable`);
   const inv = await invoiceFor(user.id, user.schoolId, invoiceNo);
-  if (!inv) redirect("/parent/fees?error=invoice");
+  if (!inv || inv.balance <= 0) redirect("/parent/fees?error=invoice");
   const amount = Number(form.get("amount"));
   const gateway = String(form.get("gateway") ?? "");
   if (!Number.isFinite(amount) || amount < Math.min(500, inv.balance) || amount > inv.balance + 0.001) redirect(`${back}?error=amount`);
@@ -76,22 +78,23 @@ export async function startCheckout(invoiceNo: string, form: FormData) {
 /** The provider's hosted page posts back here. In production this is confirmed by the provider's signed webhook. */
 export async function completeCheckout(intentId: string, outcome: "succeeded" | "failed" | "cancelled") {
   const user = await requireSchoolUser(["parent"]);
+  if (!demoCheckoutEnabled()) redirect("/parent/fees?error=unavailable");
   const [pi] = await sql<{ invoice_id: number; amount: number; gateway: string; status: string; invoice_no: string; student_id: number }[]>`
     select p.invoice_id, p.amount::float, p.gateway, p.status, i.invoice_no, i.student_id from payment_intents p join invoices i on i.id = p.invoice_id
     where p.id = ${intentId} and p.created_by = ${user.id} and p.created_at > now() - interval '30 minutes'`;
   if (!pi || pi.status !== "created") redirect("/parent/fees?error=session");
-  // The built-in provider page is a simulator. Once real gateways are connected (PAYMENTS_LIVE=1), only the
-  // provider's signed webhook may mark a payment as succeeded, never the family's browser.
-  if (outcome === "succeeded" && process.env.PAYMENTS_LIVE === "1") redirect(`/parent/fees/pay/${pi.invoice_no}/pending?intent=${intentId}`);
   if (outcome !== "succeeded") {
-    await sql`update payment_intents set status = ${outcome} where id = ${intentId}`;
+    const [changed] = await sql`update payment_intents set status = ${outcome} where id = ${intentId} and status = 'created' returning id`;
+    if (!changed) redirect("/parent/fees?error=session");
     await audit(user, `checkout.${outcome}`, "invoice", pi.invoice_no, {}, outcome === "failed" ? "warning" : "info");
     redirect(`/parent/fees/pay/${pi.invoice_no}?${outcome}=1`);
   }
   const receipt = await sql.begin(async (tx) => {
-    const [inv] = await tx<{ balance: number }[]>`select (amount - discount + fine - paid)::float as balance from invoices where id = ${pi.invoice_id} for update`;
-    const amount = Math.min(pi.amount, inv.balance);
-    if (amount <= 0) return null;
+    const [intent] = await tx`select id from payment_intents where id = ${intentId} and school_id = ${user.schoolId} and status = 'created' for update`;
+    if (!intent) return null;
+    const [inv] = await tx<{ balance: number; status: string }[]>`select (amount - discount + fine - paid)::float as balance, status from invoices where id = ${pi.invoice_id} and school_id = ${user.schoolId} for update`;
+    if (!inv || !payableInvoice(inv) || pi.amount > inv.balance) return null;
+    const amount = pi.amount;
     const [{ n }] = await tx<{ n: number }[]>`select nextval('receipt_no_seq')::int as n`;
     const receiptNo = `RCPT-${String(n).padStart(6, "0")}`;
     const ref = `TXN${Date.now().toString().slice(-9)}`;

@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/permissions";
 import { sql } from "@/lib/db";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -21,6 +22,7 @@ const schema = z.object({
 
 export async function createLetter(form: FormData) {
   const user = await requireSchoolUser(["hr_officer", "school_admin"]);
+  await requirePermission(user, "documents.issue");
   const d = schema.safeParse(Object.fromEntries(form));
   const qs = new URLSearchParams(Object.fromEntries([...form.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)])));
   if (!d.success || (!d.data.employee_id && d.data.candidate_name.length < 3)) redirect(`/hr/letters?${qs}&error=1`);

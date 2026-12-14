@@ -4,6 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Notice } from "@/components/ui/form";
+import { checkWallet } from "@/lib/actions/wallet";
+import { SubmitButton } from "@/components/ui/submit";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateTime, pkr } from "@/lib/format";
@@ -15,12 +17,21 @@ export default async function PendingPage({ params, searchParams }: PageProps<"/
   const user = await requireSchoolUser(["parent"]);
   const { invoice } = await params;
   const intent = String((await searchParams).intent ?? "");
-  const [pi] = await sql<{ id: string; amount: number; gateway: string; status: string; created_at: string; expired: boolean; receipt_no: string | null }[]>`
-    select p.id, p.amount::float, p.gateway, p.status, p.created_at::text, p.created_at < now() - interval '30 minutes' as expired, pay.receipt_no
-    from payment_intents p join invoices i on i.id = p.invoice_id left join payments pay on pay.id = p.payment_id
-    where p.id = ${intent} and p.created_by = ${user.id} and i.invoice_no = ${invoice}`;
+  const [pi] = await sql<{ id: string; amount: number; gateway: string; status: string; created_at: string; expired: boolean; receipt_no: string | null; live_status: string | null; reference: string | null }[]>`
+    select p.id, p.amount::float, p.gateway, p.status, p.created_at::text, p.created_at < now() - interval '30 minutes' as expired, pay.receipt_no, w.status as live_status, w.reference
+    from payment_intents p join invoices i on i.id = p.invoice_id left join payments pay on pay.id = p.payment_id left join live_wallet_orders w on w.intent_id = p.id
+    where p.id = ${intent} and p.created_by = ${user.id} and i.invoice_no = ${invoice} and i.school_id = ${user.schoolId} and p.school_id = ${user.schoolId}`;
   if (!pi) notFound();
   if (pi.status === "succeeded" && pi.receipt_no) redirect(`/receipts/${pi.receipt_no}`);
+  if (pi.live_status) return (
+    <Card className="mx-auto max-w-[520px] space-y-4 p-6">
+      <h1 className="text-[22px] font-bold">{pi.live_status === "review" ? "Payment under review" : "Waiting for wallet confirmation"}</h1>
+      <p>{pkr(pi.amount)} via {pi.gateway} · {pi.reference}</p>
+      <Notice tone="amber">Check your wallet for an approval prompt. If your account was charged, share the reference above with the school accounts office and wait for confirmation before paying again.</Notice>
+      {pi.live_status === "pending" && <form action={checkWallet.bind(null, invoice, pi.id)}><SubmitButton pendingText="Checking…">Check payment status</SubmitButton></form>}
+      <ButtonLink href="/parent/fees" variant="secondary">Back to fees</ButtonLink>
+    </Card>
+  );
   const pending = pi.status === "created" && !pi.expired;
   return (
     <div className="mx-auto max-w-[520px] py-6">

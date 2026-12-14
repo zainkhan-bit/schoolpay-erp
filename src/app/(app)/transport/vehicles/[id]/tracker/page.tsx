@@ -20,7 +20,7 @@ export default async function TrackerPage({ params, searchParams }: PageProps<"/
   const id = Number((await params).id) || 0;
   const sp = await searchParams;
   const [v] = await sql<{ id: number; reg_no: string; model: string; route: string | null; gps_device_id: string | null; tracker_status: string; tracker_verified_at: string | null; last_ping_at: string | null }[]>`
-    select v.id, v.reg_no, v.model, r.name as route, v.gps_device_id, v.tracker_status, v.tracker_verified_at::text, v.last_ping_at::text
+    select v.id, v.reg_no, v.model, r.name as route, v.gps_device_id, v.tracker_status, v.tracker_verified_at::text, v.verified_ping_at::text as last_ping_at
     from vehicles v left join routes r on r.id = v.route_id where v.id = ${id} and v.school_id = ${user.schoolId}`;
   if (!v) notFound();
   const status = v.tracker_status === "verified" ? "connected" : v.tracker_status === "no_signal" ? "offline" : "not_connected";

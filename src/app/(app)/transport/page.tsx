@@ -1,3 +1,4 @@
+import { Notice } from "@/components/ui/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
@@ -8,13 +9,12 @@ import { StatCard } from "@/components/ui/stat";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ago, date, todayISO, nowMs } from "@/lib/format";
-import { isOnline, listRoutes, listVehicles, simulateGps, tripsOn } from "@/lib/queries/transport";
+import { isOnline, listRoutes, listVehicles, tripsOn } from "@/lib/queries/transport";
 
 export const metadata: Metadata = { title: "Transport · School Pay" };
 
 export default async function TransportHome() {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);
-  await simulateGps(user.schoolId);
   const today = todayISO();
   const [routes, vehicles, trips] = await Promise.all([listRoutes(user.schoolId), listVehicles(user.schoolId), tripsOn(user.schoolId, today)]);
   const incidents = await sql<{ id: number; trip_id: number | null; description: string; severity: string; reported_at: string; reg_no: string | null }[]>`
@@ -26,6 +26,7 @@ export default async function TransportHome() {
   return (
     <>
       <PageHeader title="Transport" subtitle={`${routes.length} routes · ${vehicles.length} vehicles · ${riders} students`} actions={<ButtonLink href="/transport/tracking" size="sm">Live tracking</ButtonLink>} />
+      {!vehicles.some(isOnline) && <Notice tone="amber">No current verified GPS pings. Use trip attendance and contact the transport office for current location.</Notice>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Students on buses" value={riders} note={`${seats} seats · ${seats ? Math.round((100 * riders) / seats) : 0}% full`} />
         <StatCard label="Vehicles online" value={`${online}/${vehicles.length}`} note={`${vehicles.filter((v) => v.status === "maintenance").length} in maintenance`} tone="blue" live />

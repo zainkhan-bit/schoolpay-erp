@@ -13,7 +13,7 @@ import { sql } from "@/lib/db";
 import { date, num, pkr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Subscription · School Pay" };
-const ERR: Record<string, string> = { plan_id: "Choose a plan.", cycle: "Choose monthly or annual billing.", contact: "Enter the billing contact.", method: "Choose a payment method.", terms: "Confirm the subscription terms.", too_small: "That plan allows fewer students than you have enrolled." };
+const ERR: Record<string, string> = { pending: "A plan change is already waiting for settlement.", plan_id: "Choose a plan.", cycle: "Choose monthly or annual billing.", contact: "Enter the billing contact.", method: "Choose a payment method.", terms: "Confirm the subscription terms.", too_small: "That plan allows fewer students than you have enrolled." };
 
 export default async function BillingPage({ searchParams }: PageProps<"/admin/billing">) {
   const user = await requireSchoolUser(["school_admin"]);
@@ -32,7 +32,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
     <>
       <PageHeader title="Subscription checkout" subtitle="Review your school’s plan, billing cycle and invoices" actions={sub && ["expired", "past_due", "cancelled"].includes(sub.status) ? <ButtonLink href="/admin/billing/expired" size="sm" variant="danger">Subscription {sub.status.replace("_", " ")}</ButtonLink> : undefined} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Please check the form."}</Notice></div>}
-      {typeof sp.done === "string" && <div className="mb-4"><Notice>Subscription updated. Invoice {sp.done} has been issued; pay it by bank transfer or card within 10 days.</Notice></div>}
+      {typeof sp.done === "string" && <div className="mb-4"><Notice>Invoice {sp.done} is awaiting settlement. The plan changes after the payment is verified.</Notice></div>}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {plans.map((p) => (
           <Card key={p.id} className={`p-5 ${p.id === sub?.plan_id ? "border-brand" : ""}`}>
@@ -50,7 +50,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
           actions={<><SubmitButton>Review and confirm checkout</SubmitButton><ButtonLink href="/pricing" variant="secondary">Show approved pricing</ButtonLink></>}
         >
           <Card className="p-6">
-            <CardHeader title="Review school subscription details" subtitle="Annual billing gets two months free. Changes start today and are prorated on the next invoice." />
+            <CardHeader title="Review school subscription details" subtitle="Annual billing gets two months free. The chosen plan takes effect after settlement is recorded." />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <FormField label="Plan" name="plan_id"><Select id="plan_id" name="plan_id" defaultValue={String(pick ?? "")} required>{plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {pkr(p.price)}/month</option>)}</Select></FormField>
               <FormField label="Billing cycle" name="cycle"><Select id="cycle" name="cycle" defaultValue={sub?.billing_cycle ?? "monthly"}><option value="monthly">Monthly</option><option value="yearly">Annual (10× monthly)</option></Select></FormField>

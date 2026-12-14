@@ -25,17 +25,33 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
   const q3 = sql<{ id: number; amount: number; reason: string; receipt_no: string; full_name: string; created_at: string }[]>`
     select r.id, r.amount::float, r.reason, p.receipt_no, s.full_name, r.created_at::text from refunds r join payments p on p.id = r.payment_id join students s on s.id = p.student_id
     where r.school_id = ${user.schoolId} and r.status = 'pending' order by r.created_at`;
-  const [rows, providers, [c], refunds] = await Promise.all([q0, q1, q2, q3]);
+  const unresolved = sql<{ reference: string; provider_reference: string | null; status: string; gateway: string; amount: number; invoice_no: string; created_at: string }[]>`
+    select w.reference, w.provider_reference, w.status, p.gateway, p.amount::float, i.invoice_no, p.created_at::text
+    from live_wallet_orders w join payment_intents p on p.id = w.intent_id join invoices i on i.id = w.invoice_id
+    where w.school_id = ${user.schoolId} and w.status in ('pending', 'review')
+    order by w.status = 'review' desc, p.created_at desc limit 100`;
+  const [rows, providers, [c], refunds, walletOrders] = await Promise.all([q0, q1, q2, q3, unresolved]);
   const qs = new URLSearchParams({ range: f.range, provider: f.provider, state: f.state, q: f.q }).toString();
   const back = `/accountant/reconciliation?${qs}`;
   const total = rows.filter((r) => !r.reconciled).reduce((a, r) => a + r.amount, 0);
   return (
     <>
-      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" />
+      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<ButtonLink href="/accountant/reconciliation/import">Import bank statement</ButtonLink>} />
       {sp.reconciled && <div className="mb-4"><Notice>{sp.reconciled} payment(s) marked as matched with the provider statement.</Notice></div>}
       {sp.error === "select" && <div className="mb-4"><Notice tone="coral">Select at least one transaction.</Notice></div>}
       {sp.error === "own_refund" && <div className="mb-4"><Notice tone="coral">You requested this refund, so another accountant or the administrator must approve it.</Notice></div>}
       {sp.refund && <div className="mb-4"><Notice>Refund {sp.refund === "approved" ? "approved and posted" : "rejected"}.</Notice></div>}
+      {walletOrders.length > 0 && <Card className="mb-6 p-6">
+        <CardHeader title="Wallet payments awaiting confirmation" subtitle="Use the order reference to look up each payment in the provider portal." />
+        <ul className="mt-4 divide-y divide-line">
+          {walletOrders.map(order => <li key={order.reference} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+            <div><p className="font-bold">{order.gateway} · {order.reference}</p>
+              <p className="text-muted">{order.invoice_no} · {pkr(order.amount)} · {dateTime(order.created_at)}</p>
+              {order.provider_reference && <p className="text-muted">Provider reference {order.provider_reference}</p>}</div>
+            <Badge tone={order.status === "review" ? "coral" : "amber"}>{order.status === "review" ? "Needs review" : "Pending"}</Badge>
+          </li>)}
+        </ul>
+      </Card>}
       <form method="get" action="/accountant/reconciliation" className="mb-6">
         <Card className="p-6">
           <CardHeader title="Filters" />

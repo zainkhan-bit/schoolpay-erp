@@ -9,6 +9,8 @@ import { Ring } from "@/components/ui/ring";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { requireSchoolUser } from "@/lib/auth";
 import { greeting, hm, longDate, num, pkr, time } from "@/lib/format";
+import { attendanceHealth } from "@/lib/attendance-core";
+import { getSetting } from "@/lib/settings";
 import { getCommandCenter } from "@/lib/queries/admin";
 import { assignCover, sendFeeReminders } from "./actions";
 
@@ -17,10 +19,12 @@ export const metadata: Metadata = { title: "Command center · School Pay" };
 export default async function AdminCommandCenter({ searchParams }: PageProps<"/admin">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
-  const { k, trend, schedule, uncovered } = await getCommandCenter(user.schoolId);
-
-  const attendancePct = k.students ? (k.present_today / k.students) * 100 : 0;
-  const teacherPct = k.teachers ? (k.teachers_present / k.teachers) * 100 : 0;
+  const { timezone } = await getSetting(user.schoolId, "localization");
+  const schoolDate = new Date().toLocaleDateString("en-CA", { timeZone: timezone });
+  const { k, trend, schedule, uncovered: gaps } = await getCommandCenter(user.schoolId, schoolDate, timezone);
+  const uncovered = k.school_closed ? [] : gaps;
+  const students = attendanceHealth(k.students, k.marked_today, k.present_today, k.school_closed);
+  const teachers = attendanceHealth(k.teachers, k.teachers_marked, k.teachers_present, k.school_closed);
   const feePct = k.billed ? (k.collected / k.billed) * 100 : 0;
   const outstandingMonth = k.billed - k.collected;
   const priorityItems = [
@@ -30,14 +34,22 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
     { count: k.leave_pending, title: "Leave requests", meta: "HR · awaiting decision", action: "Review leave", href: "/hr/leave" },
   ];
   const priorityTotal = priorityItems.reduce((s, p) => s + p.count, 0);
-  const attention = [feePct < 85, teacherPct < 95 || uncovered.length > 0, attendancePct < 90].filter(Boolean).length;
-  const score = Math.round(attendancePct * 0.35 + teacherPct * 0.25 + feePct * 0.25 + Math.max(0, 100 - priorityTotal) * 0.15);
+  const attention = [
+    k.billed > 0 && feePct < 85,
+    (teachers.score !== null && teachers.score < 95) || uncovered.length > 0,
+    students.score !== null && students.score < 90,
+  ].filter(Boolean).length;
+  const indicators = [
+    { value: students.score, weight: 35 }, { value: teachers.score, weight: 25 },
+    { value: k.billed ? feePct : null, weight: 25 }, { value: Math.max(0, 100 - priorityTotal), weight: 15 },
+  ].filter((indicator): indicator is { value: number; weight: number } => indicator.value !== null);
+  const score = Math.round(indicators.reduce((n, i) => n + i.value * i.weight, 0) / indicators.reduce((n, i) => n + i.weight, 0));
   const firstName = user.name.split(" ")[0];
 
   const briefParts = [
-    attendancePct >= 90 ? "Attendance is healthy." : "Attendance is below target.",
+    students.score === null ? `${students.label}.` : students.score >= 90 ? "Attendance is healthy." : "Attendance is below target.",
     feePct < 85 ? "Fee recovery needs attention" : "Fee recovery is on track",
-    uncovered.length ? `and ${uncovered.length} teaching period${uncovered.length === 1 ? "" : "s"} still need cover.` : "and every period is covered.",
+    k.school_closed ? "." : uncovered.length ? `and ${uncovered.length} teaching period${uncovered.length === 1 ? "" : "s"} still need cover.` : "and every period is covered.",
   ];
 
   return (
@@ -56,7 +68,7 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
               <div className="flex h-12 items-center gap-2 rounded-12 bg-mint px-4 text-brand-dark">
                 <span className="text-[24px] font-bold">{score}</span>
                 <span className="text-[11px] font-bold">/ 100</span>
-                <span className="ml-2 text-[9px] font-bold">OPERATING SCORE</span>
+                <span className="ml-2 text-[9px] font-bold">SCORE · AVAILABLE DATA</span>
               </div>
               <div className="flex h-12 items-center gap-2 rounded-12 bg-amber-soft px-4 text-[11px] font-bold text-brand-dark">
                 <span aria-hidden className="size-2 rounded-full bg-amber" />
@@ -67,8 +79,8 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
           </div>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {[
-              { v: attendancePct, text: `${attendancePct.toFixed(1)}%`, label: "STUDENT ATTENDANCE", note: `${num(k.present_today)} of ${num(k.students)} present`, color: "#7fd6b4" },
-              { v: teacherPct, text: `${teacherPct.toFixed(1)}%`, label: "TEACHER AVAILABILITY", note: `${k.teachers_present} of ${k.teachers} present`, color: "var(--color-amber)" },
+              { v: students.score ?? 0, text: students.label, label: "STUDENT ATTENDANCE", note: `${num(k.marked_today)} marked · ${num(k.present_today)} present`, color: "#7fd6b4" },
+              { v: teachers.score ?? 0, text: teachers.label, label: "TEACHER AVAILABILITY", note: `${k.teachers_marked} marked · ${k.teachers_present} present`, color: "var(--color-amber)" },
               { v: feePct, text: `${Math.round(feePct)}%`, label: "FEE COLLECTION", note: `${pkr(k.collected, { compact: true })} of ${pkr(k.billed, { compact: true }).replace("PKR ", "")}`, color: "var(--color-blue)" },
               { v: Math.min(100, priorityTotal), text: String(priorityTotal), label: "PRIORITY WORK", note: `${k.overdue_accounts} overdue accounts`, color: "var(--color-coral)" },
             ].map((r) => (
@@ -151,14 +163,14 @@ export default async function AdminCommandCenter({ searchParams }: PageProps<"/a
             <ButtonLink href="/admin/students/new" variant="secondary" className="justify-start">+ Add student</ButtonLink>
             <ButtonLink href="/admin/fees" variant="secondary" className="justify-start">+ Receive fee</ButtonLink>
             <ButtonLink href="/admin/attendance" variant="secondary" className="justify-start">+ Mark attendance</ButtonLink>
-            <ButtonLink href="/admin/reports" className="justify-between">View all services <span aria-hidden>→</span></ButtonLink>
+            <ButtonLink href="/admin/reports" className="justify-between">Open reports <span aria-hidden>→</span></ButtonLink>
           </div>
         </Card>
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
         <Card className="p-5">
-          <CardHeader title="Campus schedule" subtitle="Today" action={<ArrowLink href="/admin/academics">Full calendar</ArrowLink>} />
+          <CardHeader title="Campus schedule" subtitle="Today" action={<ArrowLink href="/calendar">Full calendar</ArrowLink>} />
           <ul className="mt-3">
             {schedule.length === 0 && <li className="py-6 text-[12px] text-muted">Nothing scheduled today.</li>}
             {schedule.map((e) => (

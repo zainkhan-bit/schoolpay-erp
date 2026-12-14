@@ -26,8 +26,6 @@ export default async function CoordinatorHome() {
     { label: "Students", on: g.students, href: "/coordinator/students", note: "View campus students and their classes" },
     { label: "Staff attendance & QR", on: g.staff, href: "/coordinator/qr", note: "Generate the gate QR and watch check-ins" },
     { label: "Complaints", on: g.students || g.staff, href: "/coordinator/complaints", note: "Review and resolve complaints" },
-    { label: "Finance", on: g.finance, href: null, note: "Fee operations stay with the accounts office" },
-    { label: "Credentials", on: g.credentials, href: null, note: "Login resets stay with the school admin" },
   ];
   return (
     <>

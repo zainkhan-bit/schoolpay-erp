@@ -25,7 +25,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/admin/pa
   const slips = run ? await getRunSlips(run.id, q) : [];
   const here = `/admin/payroll?run=${run?.id ?? ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const pendingApprovals = k.pending_leave + (run?.status === "draft" ? 1 : 0);
-  const notices: Record<string, string> = { approved: "Payroll run approved. It can now be paid.", paid: "Salaries paid. Payslips are available to staff.", generated: "New payroll run created as a draft." };
+  const notices: Record<string, string> = { approved: "Payroll run approved. Record disbursement after sending it through the bank.", paid: "Payroll disbursement recorded. Payslips are available to staff.", generated: "New payroll run created as a draft." };
   const msg = Object.keys(notices).find((n) => sp[n]);
 
   return (
@@ -98,7 +98,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/admin/pa
                 <form action={approveRun.bind(null, run.id)} className="mt-4"><input type="hidden" name="back" value={here} /><SubmitButton className="w-full" pendingText="Approving…">Approve payroll</SubmitButton></form>
               )}
               {run.status === "approved" && (
-                <form action={payRun.bind(null, run.id)} className="mt-4"><input type="hidden" name="back" value={here} /><SubmitButton className="w-full" pendingText="Paying…">Pay {pkr(run.approved_net, { compact: true })} by bank</SubmitButton></form>
+                <form action={payRun.bind(null, run.id)} className="mt-4"><input type="hidden" name="back" value={here} /><SubmitButton className="w-full" pendingText="Recording…">Record bank disbursement · {pkr(run.approved_net, { compact: true })}</SubmitButton></form>
               )}
             </Card>
           )}

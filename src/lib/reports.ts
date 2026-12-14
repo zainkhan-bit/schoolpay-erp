@@ -1,11 +1,17 @@
 import "server-only";
 import { sql } from "./db";
 
-export type ReportFilters = { from: string; to: string; classId?: number };
+export type ReportFilters = { from: string; to: string; classId?: number; teacherId?: number; ownRecords?: boolean };
 export type ReportResult = { columns: string[]; rows: (string | number | null)[][]; summary: [string, string | number][] };
 export type ReportDef = { key: string; title: string; detail: string; roles: string[]; classFilter: boolean; run: (schoolId: number, f: ReportFilters) => Promise<ReportResult> };
 
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
+const assigned = (f: ReportFilters, subjectSpecific = false) => f.teacherId ? sql`and exists (
+  select 1 from employees t where t.user_id = ${f.teacherId} and t.school_id = c.school_id and (
+    ${subjectSpecific ? sql`false` : sql`se.class_teacher_id = t.id`}
+    or exists (select 1 from section_subjects ss where ss.section_id = se.id and ss.teacher_id = t.id
+      ${subjectSpecific ? sql`and ss.subject_id = m.subject_id` : sql``})
+  ))` : sql``;
 const cls = (f: ReportFilters) => (f.classId ? sql`and c.id = ${f.classId}` : sql``);
 
 export const REPORTS: ReportDef[] = [
@@ -17,7 +23,8 @@ export const REPORTS: ReportDef[] = [
           count(*) filter (where a.status = 'present')::int as present, count(*) filter (where a.status = 'late')::int as late,
           count(*) filter (where a.status = 'absent')::int as absent, count(*) filter (where a.status = 'leave')::int as leave
         from attendance a join students s on s.id = a.student_id join sections se on se.id = s.section_id join classes c on c.id = se.class_id
-        where a.school_id = ${schoolId} and a.on_date between ${f.from} and ${f.to} ${cls(f)}
+        where a.school_id = ${schoolId} and a.on_date between ${f.from} and ${f.to} ${cls(f)} ${assigned(f)}
+          ${f.ownRecords ? sql`and a.marked_by = ${f.teacherId ?? null}` : sql``}
         group by c.grade_level, se.name, c.name order by c.grade_level, se.name`;
       const t = rows.reduce((a, r) => ({ marks: a.marks + r.marks, present: a.present + r.present + r.late, absent: a.absent + r.absent }), { marks: 0, present: 0, absent: 0 });
       return {
@@ -74,7 +81,8 @@ export const REPORTS: ReportDef[] = [
           max(m.marks) as high, count(*) filter (where m.marks / m.max_marks < 0.4)::int as fail
         from exam_marks m join exams e on e.id = m.exam_id join students s on s.id = m.student_id join sections se on se.id = s.section_id
         join classes c on c.id = se.class_id join subjects su on su.id = m.subject_id
-        where e.school_id = ${schoolId} and e.starts_on between ${f.from} and ${f.to} ${cls(f)}
+        where e.school_id = ${schoolId} and e.starts_on between ${f.from} and ${f.to} ${cls(f)} ${assigned(f, true)}
+          ${f.ownRecords ? sql`and m.entered_by = ${f.teacherId ?? null}` : sql``}
         group by e.id, c.id, su.id order by e.starts_on desc, c.grade_level, su.name`;
       const avg = rows.filter((r) => r.avg != null);
       return {

@@ -1,9 +1,11 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
+import { can } from "../permissions";
 import { sql } from "../db";
 import { allocatePayment } from "../fees-core";
 
@@ -23,6 +25,7 @@ const schema = z.object({
  */
 export async function recordPayment(_: PaymentState, form: FormData): Promise<PaymentState> {
   const user = await requireSchoolUser(["school_admin", "accountant"]);
+  if (!(await can(user, "fees.collect"))) return { error: "Your role cannot collect fees." };
   const parsed = schema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const d = parsed.data;
@@ -38,6 +41,7 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
     const plan = allocatePayment(open, d.amount);
     if ("error" in plan) return plan;
 
+    const batchId = randomUUID();
     let first: string | null = null;
     for (const { id: invoiceId, apply } of plan.lines) {
       // One sequence value per receipt: a payment split over several invoices must not reuse the next payment's numbers.
@@ -45,8 +49,8 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
       const receiptNo = `RCPT-${String(n).padStart(6, "0")}`;
       first ??= receiptNo;
       const [p] = await tx<{ id: number }[]>`
-        insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, received_by)
-        values (${user.schoolId}, ${invoiceId}, ${d.student_id}, ${receiptNo}, ${apply}, ${d.method}, ${d.reference}, 'completed', ${user.id})
+        insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, received_by, counter_batch_id)
+        values (${user.schoolId}, ${invoiceId}, ${d.student_id}, ${receiptNo}, ${apply}, ${d.method}, ${d.reference}, 'completed', ${user.id}, ${batchId})
         returning id`;
       await tx`
         update invoices set paid = paid + ${apply},

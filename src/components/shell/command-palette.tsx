@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { translate } from "@/lib/i18n";
 import type { NavGroup } from "@/lib/roles";
 
 type Command = { id: string; label: string; group: string; href: string; hint?: string };
@@ -52,7 +53,8 @@ export function scoreCommand(c: { label: string; group: string }, query: string)
  * Command palette (Ctrl/⌘ K) and the workspace keyboard shortcuts.
  * Jumps to any page of the person's role, searches records, and lists the shortcuts.
  */
-export function CommandPalette({ groups, home, searchable }: { groups: NavGroup[]; home: string; searchable: boolean }) {
+export function CommandPalette({ groups, home, searchable, locale = "en", direction = "ltr" }: { groups: NavGroup[]; home: string; searchable: boolean; locale?: string; direction?: "ltr" | "rtl" }) {
+  const t = (label: string) => translate(locale, label);
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -76,14 +78,14 @@ export function CommandPalette({ groups, home, searchable }: { groups: NavGroup[
   const results = useMemo(() => {
     const q = query.trim();
     const ranked = commands
-      .map((c, i) => ({ c, s: scoreCommand(c, q), i }))
+      .map((c, i) => ({ c, s: Math.max(scoreCommand(c, q), scoreCommand({ label: translate(locale, c.label), group: translate(locale, c.group) }, q)), i }))
       .filter((r) => r.s > 0)
       .sort((a, b) => b.s - a.s || a.i - b.i)
       .map((r) => r.c)
       .slice(0, q ? 12 : 40);
     if (q && searchable) ranked.push({ id: "search", label: `Search records for “${q}”`, group: "Search", href: `/search?q=${encodeURIComponent(q)}` });
     return ranked;
-  }, [commands, query, searchable]);
+  }, [commands, query, searchable, locale]);
 
   const open = (showHelp = false) => {
     setHelp(showHelp);
@@ -140,7 +142,9 @@ export function CommandPalette({ groups, home, searchable }: { groups: NavGroup[
   return (
     <dialog
       ref={dialog}
-      aria-label="Command palette"
+      aria-label={t("Command palette")}
+      lang={locale}
+      dir={direction}
       className="no-print anim-pop m-auto mt-[12vh] w-[min(560px,calc(100vw-32px))] rounded-16 border border-line bg-paper p-0 text-ink shadow-card backdrop:bg-ink/40"
       onClick={(e) => { if (e.target === dialog.current) close(); }}
     >
@@ -159,15 +163,16 @@ export function CommandPalette({ groups, home, searchable }: { groups: NavGroup[
           aria-expanded="true"
           aria-controls="palette-results"
           aria-activedescendant={results[current] ? `palette-${current}` : undefined}
-          aria-label="Type a page, action or record to search"
-          placeholder={searchable ? "Jump to a page or search records…" : "Jump to a page…"}
+          aria-label={t("Type a page, action or record to search")}
+          dir="auto"
+          placeholder={t(searchable ? "Jump to a page or search records…" : "Jump to a page…")}
           className="h-[52px] w-full bg-transparent text-[14px] outline-none placeholder:text-muted"
         />
         <kbd className="shrink-0 rounded-[6px] border border-line px-[6px] py-[2px] text-[10px] text-muted">Esc</kbd>
       </div>
       {help ? (
         <div className="p-4">
-          <p className="text-[11px] font-bold text-muted uppercase">Keyboard shortcuts</p>
+          <p className="text-[11px] font-bold text-muted uppercase">{t("Keyboard shortcuts")}</p>
           <dl className="mt-2 divide-y divide-line text-[12px]">
             {SHORTCUTS.map(([k, d]) => (
               <div key={k} className="flex items-center justify-between gap-4 py-2">
@@ -178,7 +183,7 @@ export function CommandPalette({ groups, home, searchable }: { groups: NavGroup[
           </dl>
         </div>
       ) : (
-        <ul id="palette-results" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
+        <ul id="palette-results" role="listbox" aria-label={t("Results")} className="max-h-[50vh] overflow-y-auto p-2">
           {results.length === 0 && <li className="px-3 py-6 text-center text-[12px] text-muted">Nothing matches “{query}”.</li>}
           {results.map((c, i) => (
             <li
@@ -190,30 +195,33 @@ export function CommandPalette({ groups, home, searchable }: { groups: NavGroup[
               onClick={() => go(c.href)}
               className={`flex cursor-pointer items-center justify-between gap-3 rounded-12 px-3 py-[10px] text-[13px] ${i === current ? "bg-mint" : ""}`}
             >
-              <span className="min-w-0 truncate"><span className="font-bold text-ink">{c.label}</span> <span className="text-[11px] text-muted">{c.group}</span></span>
+              <span className="min-w-0 truncate"><span className="font-bold text-ink">{t(c.label)}</span> <span className="text-[11px] text-muted">{t(c.group)}</span></span>
               {c.hint && <kbd className="shrink-0 rounded-[6px] border border-line px-[6px] py-[1px] font-mono text-[10px] text-muted">{c.hint}</kbd>}
             </li>
           ))}
         </ul>
       )}
       <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[10px] text-muted">
-        <span>↑ ↓ to move · Enter to open</span>
-        <button type="button" onClick={() => setHelp((h) => !h)} className="font-bold text-brand hover:underline">{help ? "Back to results" : "Keyboard shortcuts (?)"}</button>
+        <span>{t("↑ ↓ to move · Enter to open")}</span>
+        <button type="button" onClick={() => setHelp((h) => !h)} className="font-bold text-brand hover:underline">{t(help ? "Back to results" : "Keyboard shortcuts (?)")}</button>
       </div>
     </dialog>
   );
 }
 
 /** Opens the command palette; shown in the sidebar so it's discoverable without the shortcut. */
-export function PaletteTrigger() {
+export function PaletteTrigger({ locale = "en" }: { locale?: string }) {
+  const t = (label: string) => translate(locale, label);
   return (
     <button
       type="button"
       onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
-      className="no-print flex h-10 w-full items-center gap-2 rounded-12 border border-line bg-canvas px-3 text-[12px] text-muted hover:border-brand"
+      aria-label={t("Jump to a page or action")}
+      title={`${t("Jump to a page or action")} · Ctrl K`}
+      className="sidebar-palette no-print flex h-10 w-full items-center gap-2 rounded-12 border border-line bg-canvas px-3 text-[12px] text-muted hover:border-brand"
     >
       <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-      <span className="flex-1 text-left">Jump to…</span>
+      <span className="sidebar-palette-label flex-1 text-start">{t("Jump to…")}</span>
       <kbd className="rounded-[6px] border border-line bg-paper px-[5px] text-[10px]">Ctrl K</kbd>
     </button>
   );

@@ -4,7 +4,8 @@ import { PageHeader } from "@/components/shell/page-header";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { Notice, Textarea } from "@/components/ui/form";
+import { DecisionNote } from "@/components/features/decision-note";
+import { Notice } from "@/components/ui/form";
 import { RecordList, RecordRow } from "@/components/ui/list";
 import { StatCard } from "@/components/ui/stat";
 import { SubmitButton } from "@/components/ui/submit";
@@ -15,15 +16,15 @@ import { ago, date, num, todayISO } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Signup requests · School Pay" };
 
-const ERRORS: Record<string, string> = { note: "Add a note of at least 5 characters for the applicant.", checks: "Complete all three checks before approving.", admin_email: "The applicant’s email already belongs to an account. Ask them for another email.", closed: "That request was already decided.", plan_id: "The requested plan is no longer available." };
+const ERRORS: Record<string, string> = { duplicate: "This decision was already recorded.", note: "Add a note of at least 5 characters for the applicant.", checks: "Complete all three checks before approving.", admin_email: "The applicant’s email already belongs to an account. Ask them for another email.", closed: "That request was already decided.", plan_id: "The requested plan is no longer available." };
 const LABEL: Record<string, string> = { new: "Pending", ready: "Ready", needs_info: "Need info", approved: "Approved", rejected: "Rejected" };
 
 export default async function SignupRequests({ searchParams }: PageProps<"/platform/signup-requests">) {
   await requireUser(["super_admin"]);
   const sp = await searchParams;
   const today = todayISO();
-  const rows = await sql<{ id: number; school_name: string; contact_name: string; email: string; phone: string; city: string; students_estimate: number | null; plan: string | null; status: string; notes: string | null; documents_ok: boolean; domain_ok: boolean; payment_ok: boolean; decided_at: string | null; created_at: string; decided_by: string | null }[]>`
-    select r.id, r.school_name, r.contact_name, r.email, r.phone, r.city, r.students_estimate, p.name as plan, r.status, r.notes, r.documents_ok, r.domain_ok, r.payment_ok, r.decided_at::text, r.created_at::text, u.name as decided_by
+  const rows = await sql<{ id: number; school_name: string; contact_name: string; email: string; phone: string; city: string; students_estimate: number | null; plan: string | null; status: string; notes: string | null; documents_ok: boolean; domain_ok: boolean; payment_ok: boolean; decided_at: string | null; created_at: string; decided_by: string | null; provisioned_school_id: number | null }[]>`
+    select r.id, r.school_name, r.contact_name, r.email, r.phone, r.city, r.students_estimate, p.name as plan, r.status, r.notes, r.documents_ok, r.domain_ok, r.payment_ok, r.decided_at::text, r.created_at::text, u.name as decided_by, r.provisioned_school_id
     from signup_requests r left join subscription_plans p on p.id = r.plan_id left join users u on u.id = r.decided_by
     order by (r.status in ('approved','rejected')), r.created_at desc`;
   const open = rows.filter((r) => !["approved", "rejected"].includes(r.status));
@@ -36,6 +37,8 @@ export default async function SignupRequests({ searchParams }: PageProps<"/platf
     <>
       <PageHeader title="Signup requests" subtitle="Review new school applications before tenant provisioning" />
       {sp.decided && <div className="mb-4"><Notice>{sp.decided === "reject" ? "Request rejected." : "Applicant asked for more information."}</Notice></div>}
+      {sp.email === "queued" && <Notice>Applicant email queued.</Notice>}
+      {sp.email === "unavailable" && <Notice tone="amber">Applicant email unavailable.</Notice>}
       {err && <div className="mb-4"><Notice tone="coral">{err}</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="New requests" value={rows.filter((r) => r.status === "new").length} note={`${rows.filter((r) => r.created_at.startsWith(today)).length} submitted today`} />
@@ -58,6 +61,7 @@ export default async function SignupRequests({ searchParams }: PageProps<"/platf
               <dl className="mt-4 space-y-1 text-[12px]">
                 {[["City", sel.city], ["Students", sel.students_estimate ? num(sel.students_estimate) : "—"], ["Requested plan", sel.plan ?? "Starter"], ["Submitted", date(sel.created_at)]].map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-muted">{k}</dt><dd className="font-bold text-ink">{v}</dd></div>)}
               </dl>
+              {sel.provisioned_school_id && <Link className="mt-3 block text-sm font-bold text-brand underline" href={`/platform/schools/${sel.provisioned_school_id}`}>Open provisioned school</Link>}
               {sel.notes && <p className="mt-3 rounded-12 bg-canvas p-3 text-[12px] text-ink">{sel.notes}</p>}
               {["approved", "rejected"].includes(sel.status) ? <p className="mt-4 text-[12px] text-muted">{LABEL[sel.status]} by {sel.decided_by ?? "—"} {sel.decided_at ? ago(sel.decided_at) : ""}.</p> : (
                 <>
@@ -68,16 +72,15 @@ export default async function SignupRequests({ searchParams }: PageProps<"/platf
                     ))}
                     <SubmitButton size="sm" variant="secondary">Save checks</SubmitButton>
                   </form>
-                  <form className="mt-4 grid gap-2">
-                    <label htmlFor="note" className="text-[12px] font-bold text-ink">Note to applicant</label>
-                    <Textarea id="note" name="note" rows={2} maxLength={500} placeholder="Required to reject or request information" />
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" formAction={decideSignup.bind(null, sel.id, "approve")} disabled={checks < 3}>Approve & provision</Button>
-                      <Button size="sm" variant="secondary" formAction={decideSignup.bind(null, sel.id, "needs_info")}>Request info</Button>
-                      <Button size="sm" variant="danger" formAction={decideSignup.bind(null, sel.id, "reject")}>Reject</Button>
-                    </div>
-                    <p className="text-[11px] text-muted">Approval provisions the tenant and principal account and starts a 14-day trial licence.</p>
+                  <form action={decideSignup.bind(null, sel.id, "approve")} className="mt-4 grid gap-2">
+                    <p className="text-xs text-muted">Approval creates the school, starts a 14-day trial, and sends a principal sign-in invitation to {sel.email}.</p>
+                    {checks < 3 && <p className="text-xs text-muted">Complete and save all three checks to approve.</p>}
+                    <Button size="sm" disabled={checks < 3}>Approve &amp; provision</Button>
                   </form>
+                  <DecisionNote action={decideSignup.bind(null, sel.id, "needs_info")} label="Request information" recipient={sel.email}
+                    subject="More information needed for School Pay signup" message={`Dear ${sel.contact_name}, `} />
+                  <DecisionNote action={decideSignup.bind(null, sel.id, "reject")} label="Reject request" recipient={sel.email}
+                    subject="School Pay signup decision" message={`Dear ${sel.contact_name}, `} danger />
                 </>
               )}
             </Card>

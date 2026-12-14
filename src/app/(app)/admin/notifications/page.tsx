@@ -52,7 +52,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
       <PageHeader title="Notifications" subtitle="Schedule SMS, WhatsApp, email and app messages from templates" />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.tested && <div className="mb-4"><Notice>Test sent to your notifications.</Notice></div>}
-      {sp.sent && <div className="mb-4"><Notice>Message sent. Delivery is shown in the history below.</Notice></div>}
+      {sp.sent && <div className="mb-4"><Notice>Message processed. Check the delivery log for channel outcomes.</Notice></div>}
       {sp.scheduled && <div className="mb-4"><Notice>Message scheduled.</Notice></div>}
       {sp.cancelled && <div className="mb-4"><Notice>Scheduled message cancelled.</Notice></div>}
       {sp.template_saved && <div className="mb-4"><Notice>Template saved.</Notice></div>}
@@ -94,7 +94,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
               <li key={j.id} className="flex items-center justify-between gap-3 py-3 text-[12px]">
                 <div><p className="font-bold text-ink">{j.title}</p><p className="text-muted">{CHANNELS[j.channel as keyof typeof CHANNELS]} · {AUDIENCES[j.audience as Audience] ?? j.audience} · {dateTime(j.scheduled_for)}</p></div>
                 <div className="flex items-center gap-2">
-                  <Badge tone={j.status === "sent" ? "mint" : j.status === "scheduled" ? "blue" : "gray"}>{j.status === "sent" ? `${num(j.delivered)}/${num(j.recipients)} delivered` : j.status}</Badge>
+                  <Badge tone={j.status === "sent" ? "mint" : j.status === "scheduled" ? "blue" : "gray"}>{j.status === "sent" ? `${j.channel === "sms" ? "SMS unavailable" : j.channel === "push" ? `${num(j.delivered)}/${num(j.recipients)} in app` : "Processed · see delivery log"}` : j.status}</Badge>
                   {j.status === "scheduled" && <form action={cancelJob.bind(null, j.id)}><Button size="sm" variant="secondary">Cancel</Button></form>}
                 </div>
               </li>

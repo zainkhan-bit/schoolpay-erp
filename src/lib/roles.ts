@@ -32,14 +32,35 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Super admin",
     nav: [
       {
-        heading: "Workspace",
+        heading: "Main",
         items: [
           { label: "Platform overview", href: "/platform" },
+        ],
+      },
+      {
+        heading: "People Management",
+        items: [
           { label: "Schools", href: "/platform/schools" },
+        ],
+      },
+      {
+        heading: "System & Configuration",
+        items: [
           { label: "Signup requests", href: "/platform/signup-requests" },
           { label: "Subscription plans", href: "/platform/plans" },
           { label: "Subscriptions & billing", href: "/platform/billing" },
+        ],
+      },
+      {
+        heading: "Reports & Analytics",
+        items: [
           { label: "Audit & health", href: "/platform/audit" },
+          { label: "Staged recovery", href: "/platform/backups" },
+        ],
+      },
+      {
+        heading: "Communication",
+        items: [
           { label: "Support tickets", href: "/support" },
         ],
       },
@@ -52,41 +73,65 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Administration",
     nav: [
       {
-        heading: "Main workspace",
+        heading: "Main",
         items: [
           { label: "Overview", href: "/admin" },
+        ],
+      },
+      {
+        heading: "People Management",
+        items: [
           { label: "Students", href: "/admin/students" },
           { label: "Admissions", href: "/admin/admissions" },
+        ],
+      },
+      {
+        heading: "Academics",
+        items: [
           { label: "Academics", href: "/admin/academics" },
+          { label: "Library", href: "/admin/library" },
+        ],
+      },
+      {
+        heading: "School Operations",
+        items: [
           { label: "Timetable", href: "/admin/timetable" },
           { label: "Academic calendar", href: "/calendar" },
           { label: "Cover & substitutes", href: "/cover" },
           { label: "Attendance", href: "/admin/attendance" },
-          { label: "Fees & accounts", href: "/admin/fees" },
-          { label: "Staff & payroll", href: "/admin/payroll" },
-          { label: "Exams & results", href: "/admin/exams" },
           { label: "Documents", href: "/admin/documents" },
-          { label: "Library", href: "/admin/library" },
-          { label: "Announcements", href: "/admin/announcements" },
-          { label: "Complaints", href: "/admin/complaints" },
-          { label: "Reports", href: "/admin/reports" },
-          { label: "Bulk printing", href: "/print" },
         ],
       },
       {
-        heading: "Configure",
+        heading: "Finance & Accounts",
         items: [
-          { label: "School setup", href: "/admin/setup" },
-          { label: "Campuses & branches", href: "/admin/campuses" },
-          { label: "Users & invitations", href: "/admin/users" },
-          { label: "Coordinators", href: "/admin/coordinators" },
-          { label: "Subscription", href: "/admin/billing" },
-          { label: "AI assistant", href: "/admin/assistant" },
-          { label: "Biometric devices", href: "/admin/devices" },
-          { label: "Roles & permissions", href: "/admin/roles" },
-          { label: "Notifications", href: "/admin/notifications" },
+          { label: "Fees & accounts", href: "/admin/fees" },
+          { label: "Staff & payroll", href: "/admin/payroll" },
+        ],
+      },
+      {
+        heading: "Reports & Analytics",
+        items: [
+          { label: "Exams & results", href: "/admin/exams" },
+          { label: "Reports", href: "/admin/reports" },
+        ],
+      },
+      {
+        heading: "System & Configuration",
+        items: [
+          { label: "Bulk printing", href: "/print" },
           { label: "Settings & security", href: "/admin/settings" },
-          { label: "Support", href: "/support" },
+          { label: "Users & invitations", href: "/admin/users" },
+          { label: "Roles & permissions", href: "/admin/roles" },
+          { label: "Biometric devices", href: "/admin/devices" },
+        ],
+      },
+      {
+        heading: "Communication",
+        items: [
+          { label: "Announcements", href: "/admin/announcements" },
+          { label: "Notifications", href: "/admin/notifications" },
+          { label: "Complaints", href: "/admin/complaints" },
         ],
       },
     ],
@@ -98,23 +143,28 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Teacher",
     nav: [
       {
-        heading: "My workspace",
+        heading: "Main",
         items: [
           { label: "My dashboard", href: "/teacher" },
-          { label: "Attendance", href: "/teacher/attendance" },
-          { label: "Gradebook", href: "/teacher/gradebook" },
-          { label: "Homework", href: "/teacher/homework" },
-          { label: "Timetable", href: "/teacher/timetable" },
-          { label: "Course content", href: "/teacher/content" },
-          { label: "Print sheets", href: "/print" },
-          { label: "Academic calendar", href: "/calendar" },
-          { label: "Messages", href: "/inbox" },
         ],
       },
       {
-        heading: "Me",
+        heading: "School Operations",
         items: [
+          { label: "Attendance", href: "/teacher/attendance" },
+          { label: "Timetable", href: "/teacher/timetable" },
+          { label: "Course content", href: "/teacher/content" },
+          { label: "Gradebook", href: "/teacher/gradebook" },
+          { label: "Homework", href: "/teacher/homework" },
+          { label: "Print sheets", href: "/print" },
+          { label: "Academic calendar", href: "/calendar" },
           { label: "My attendance", href: "/my-attendance" },
+        ],
+      },
+      {
+        heading: "Communication",
+        items: [
+          { label: "Messages", href: "/inbox" },
           { label: "Complaints", href: "/complaints" },
           { label: "Support", href: "/support" },
         ],
@@ -128,23 +178,25 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Finance",
     nav: [
       {
-        heading: "My workspace",
+        heading: "Finance & Accounts",
         items: [
           { label: "Finance dashboard", href: "/accountant" },
           { label: "Receive payment", href: "/accountant/collect" },
           { label: "Cash book", href: "/accountant/cash-book" },
           { label: "Invoices", href: "/accountant/invoices" },
+          { label: "Fee structure", href: "/accountant/fee-structure" },
+          { label: "Concessions", href: "/accountant/concessions" },
           { label: "Print fee vouchers", href: "/print" },
           { label: "Expenses", href: "/accountant/expenses" },
           { label: "Reconciliation", href: "/accountant/reconciliation" },
           { label: "Refunds", href: "/accountant/refunds" },
           { label: "Payment gateways", href: "/accountant/gateways" },
-          { label: "Academic calendar", href: "/calendar" },
         ],
       },
       {
-        heading: "Me",
+        heading: "Communication",
         items: [
+          { label: "Academic calendar", href: "/calendar" },
           { label: "My attendance", href: "/my-attendance" },
           { label: "Complaints", href: "/complaints" },
           { label: "Support", href: "/support" },
@@ -159,10 +211,9 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Human resources",
     nav: [
       {
-        heading: "My workspace",
+        heading: "School Operations",
         items: [
           { label: "HR dashboard", href: "/hr" },
-          { label: "Employees", href: "/hr/employees" },
           { label: "Staff attendance", href: "/hr/attendance" },
           { label: "Leave & payroll", href: "/hr/leave" },
           { label: "Offer & appointment letters", href: "/hr/letters" },
@@ -170,7 +221,13 @@ export const roleConfig: Record<Role, RoleConfig> = {
         ],
       },
       {
-        heading: "Me",
+        heading: "People Management",
+        items: [
+          { label: "Employees", href: "/hr/employees" },
+        ],
+      },
+      {
+        heading: "Communication",
         items: [
           { label: "My attendance", href: "/my-attendance" },
           { label: "Complaints", href: "/complaints" },
@@ -186,16 +243,21 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Library",
     nav: [
       {
-        heading: "My workspace",
+        heading: "School Operations",
         items: [
           { label: "Library dashboard", href: "/library" },
-          { label: "Catalog", href: "/library/catalog" },
-          { label: "Issue & return", href: "/library/issue" },
           { label: "Academic calendar", href: "/calendar" },
         ],
       },
       {
-        heading: "Me",
+        heading: "People Management",
+        items: [
+          { label: "Catalog", href: "/library/catalog" },
+          { label: "Issue & return", href: "/library/issue" },
+        ],
+      },
+      {
+        heading: "Communication",
         items: [
           { label: "My attendance", href: "/my-attendance" },
           { label: "Complaints", href: "/complaints" },
@@ -211,9 +273,8 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Transport",
     nav: [
       {
-        heading: "My workspace",
+        heading: "School Operations",
         items: [
-          { label: "Dashboard", href: "/transport" },
           { label: "Routes & stops", href: "/transport/routes" },
           { label: "Vehicles & drivers", href: "/transport/vehicles" },
           { label: "Student assignments", href: "/transport/assignments" },
@@ -223,7 +284,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         ],
       },
       {
-        heading: "Me",
+        heading: "Communication",
         items: [
           { label: "My attendance", href: "/my-attendance" },
           { label: "Complaints", href: "/complaints" },
@@ -239,15 +300,30 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Parent portal",
     nav: [
       {
-        heading: "Family",
+        heading: "Main",
         items: [
           { label: "Home", href: "/parent" },
-          { label: "Child overview", href: "/parent/child" },
+        ],
+      },
+      {
+        heading: "Finance & Accounts",
+        items: [
           { label: "Fees & receipts", href: "/parent/fees" },
+        ],
+      },
+      {
+        heading: "School Operations",
+        items: [
+          { label: "Child overview", href: "/parent/child" },
           { label: "Attendance", href: "/parent/attendance" },
-          { label: "Results & messages", href: "/parent/results" },
           { label: "Bus tracking", href: "/parent/transport" },
           { label: "Academic calendar", href: "/calendar" },
+        ],
+      },
+      {
+        heading: "Communication",
+        items: [
+          { label: "Results & messages", href: "/parent/results" },
           { label: "Messages", href: "/inbox" },
           { label: "Complaints", href: "/complaints" },
           { label: "Support", href: "/support" },
@@ -262,7 +338,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Student portal",
     nav: [
       {
-        heading: "My school",
+        heading: "School Operations",
         items: [
           { label: "Home", href: "/student" },
           { label: "Homework", href: "/student/homework" },
@@ -271,6 +347,11 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Learning resources", href: "/student/resources" },
           { label: "Documents & notices", href: "/student/documents" },
           { label: "Academic calendar", href: "/calendar" },
+        ],
+      },
+      {
+        heading: "Communication",
+        items: [
           { label: "Complaints", href: "/complaints" },
           { label: "Support", href: "/support" },
         ],
@@ -284,13 +365,22 @@ export const roleConfig: Record<Role, RoleConfig> = {
     breadcrumb: "Coordinator",
     nav: [
       {
-        heading: "Workspace",
+        heading: "People Management",
         items: [
-          { label: "Overview", href: "/coordinator" },
           { label: "Students", href: "/coordinator/students" },
           { label: "Staff attendance & QR", href: "/coordinator/qr" },
+        ],
+      },
+      {
+        heading: "School Operations",
+        items: [
           { label: "Cover & substitutes", href: "/cover" },
           { label: "Academic calendar", href: "/calendar" },
+        ],
+      },
+      {
+        heading: "Communication",
+        items: [
           { label: "Complaints", href: "/coordinator/complaints" },
           { label: "Messages", href: "/inbox" },
           { label: "Support", href: "/support" },

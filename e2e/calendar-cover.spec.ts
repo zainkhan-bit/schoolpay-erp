@@ -43,16 +43,21 @@ test("admin adds a calendar date, notifies teachers, and a teacher sees it", asy
 test("approved leave asks the admin for cover; the substitute is told and sees the lesson", async ({ browser }) => {
   test.setTimeout(120_000);
   const sql = db();
-  // A weekday a few days ahead and a teacher (not the demo teacher) who teaches in a period when the demo teacher is free.
-  const [pick] = await sql<{ day: string; emp: number; name: string; school: number; period: number }[]>`
-    select d::date::text as day, e.id as emp, e.name, e.school_id as school, ts.period
-    from generate_series(current_date + 2, current_date + 9, '1 day') d
-    join timetable_slots ts on ts.day_of_week = extract(isodow from d) join employees e on e.id = ts.teacher_id
-    where e.id <> 1 and e.status = 'active'
-      and not exists (select 1 from timetable_slots f where f.teacher_id = 1 and f.day_of_week = ts.day_of_week and f.period = ts.period)
-      and not exists (select 1 from leave_requests l where l.employee_id = e.id and d::date between l.from_date and l.to_date and l.status <> 'rejected')
-      and not exists (select 1 from staff_attendance sa where sa.employee_id = e.id and sa.on_date = d::date)
-    order by d, e.id, ts.period limit 1`;
+  // Deterministic fixture: add a period for another teacher while the demo substitute is free.
+  const [pick] = await sql<{ day: string; emp: number; name: string; school: number; period: number; slot: number }[]>`
+    with day as (
+      select d::date as on_date from generate_series(current_date + 2, current_date + 6, '1 day') d
+      where extract(isodow from d) between 1 and 5 order by d limit 1
+    ), lesson as (
+      select ts.section_id, e.id as teacher_id, e.name, e.school_id, ts.room
+      from timetable_slots ts join employees e on e.id = ts.teacher_id
+      where e.school_id = 1 and e.id <> 1 and e.status = 'active' order by ts.id limit 1
+    ), fixture as (
+      insert into timetable_slots (section_id, day_of_week, period, starts_at, ends_at, subject_id, teacher_id, room)
+      select lesson.section_id, extract(isodow from day.on_date)::int, 8, '13:15', '13:50', 1, lesson.teacher_id, lesson.room from day, lesson
+      returning id
+    )
+    select day.on_date::text as day, lesson.teacher_id as emp, lesson.name, lesson.school_id as school, 8 as period, fixture.id as slot from day, lesson, fixture`;
   expect(pick).toBeTruthy();
   const day = pick.day;
   const [{ id: leaveId }] = await sql<{ id: number }[]>`insert into leave_requests (school_id, employee_id, kind, from_date, to_date, reason)
@@ -91,6 +96,7 @@ test("approved leave asks the admin for cover; the substitute is told and sees t
     await sql`delete from cover_assignments where on_date = ${day} and absent_teacher_id = ${pick.emp}`;
     await sql`delete from staff_attendance where employee_id = ${pick.emp} and on_date = ${day} and source = 'leave'`;
     await sql`delete from leave_requests where id = ${leaveId}`;
+    await sql`delete from timetable_slots where id = ${pick.slot}`;
     await sql.end();
   }
 });

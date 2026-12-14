@@ -18,7 +18,7 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Subscriptions & billing · School Pay" };
 
-const ERRORS: Record<string, string> = { plan_id: "Choose an active plan.", limit: "This school has more active students than that plan allows.", renews_on: "Choose a renewal date.", invoice: "That invoice is already settled." };
+const ERRORS: Record<string, string> = { settlement: "Enter a reference from the verified payment before recording settlement.", subscription: "This school has no subscription to update.", plan_id: "Choose an active plan.", limit: "This school has more active students than that plan allows.", renews_on: "Choose a renewal date.", invoice: "That invoice is already settled." };
 
 export default async function Billing({ searchParams }: PageProps<"/platform/billing">) {
   await requireUser(["super_admin"]);
@@ -69,7 +69,7 @@ export default async function Billing({ searchParams }: PageProps<"/platform/bil
             <div className="mt-4">
               <SimpleTable head={["Invoice", "Period", "Amount", "Due", "Status", ""]} empty="No invoices yet." rows={invoices.map((i) => [
                 <span key="n" className="font-bold text-ink">{i.invoice_no}</span>, i.period, pkr(i.amount), date(i.due_on + "T12:00:00"), <StatusBadge key="s" status={i.status} label={i.paid_on ? `Paid ${date(i.paid_on + "T12:00:00")}` : undefined} />,
-                ["open", "overdue"].includes(i.status) ? <span key="a" className="flex gap-1"><Button size="sm" variant="secondary" formAction={setPlatformInvoice.bind(null, i.id, "paid")} formNoValidate>Mark paid</Button><ConfirmButton formAction={setPlatformInvoice.bind(null, i.id, "void")} title={`Void invoice ${i.invoice_no}?`} body="The school will no longer owe this invoice." confirmLabel="Void invoice">Void</ConfirmButton></span> : "",
+                ["open", "overdue"].includes(i.status) ? <span key="a" className="flex gap-1"><Input name={`settlement_${i.id}`} aria-label={`Settlement reference for ${i.invoice_no}`} placeholder="Verified payment reference" maxLength={120} /><Button size="sm" variant="secondary" formAction={setPlatformInvoice.bind(null, i.id, "paid")} formNoValidate>Record settlement</Button><ConfirmButton formAction={setPlatformInvoice.bind(null, i.id, "void")} title={`Void invoice ${i.invoice_no}?`} body="The school will no longer owe this invoice." confirmLabel="Void invoice">Void</ConfirmButton></span> : "",
               ])} />
             </div>
           </Card>

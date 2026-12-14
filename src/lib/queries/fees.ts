@@ -38,8 +38,8 @@ export async function getFamilyAccount(schoolId: number, guardianId: number) {
       (i.amount - i.discount + i.fine - i.paid) as balance
     from invoices i join students s on s.id = i.student_id
     where s.guardian_id = ${guardianId} and i.school_id = ${schoolId} and i.status <> 'void'
-    order by i.issued_on desc, s.id limit 18`;
-  return { guardian, children, invoices };
+    order by i.issued_on desc, s.id, i.id`;
+  return { guardian, children, invoices: invoices.slice(0, 18), openInvoices: invoices.filter((i) => ["unpaid", "partial", "overdue"].includes(i.status) && i.balance > 0) };
 }
 
 export async function getReceipt(receiptNo: string) {
@@ -62,7 +62,9 @@ export async function getReceipt(receiptNo: string) {
   return p ?? null;
 }
 
-export async function nextReceiptNo() {
-  const [r] = await sql<{ n: number }[]>`select (last_value + case when is_called then 1 else 0 end)::int as n from receipt_no_seq`;
-  return `RCPT-${String(r.n).padStart(6, "0")}`;
+export async function getCounterReceipts(receiptNo: string, schoolId: number, studentId: number) {
+  return sql<{ receipt_no: string; amount: number }[]>`
+    select p.receipt_no, p.amount from payments p join payments first on first.counter_batch_id = p.counter_batch_id
+    where first.receipt_no = ${receiptNo} and first.school_id = ${schoolId} and first.student_id = ${studentId}
+      and p.school_id = ${schoolId} and p.student_id = ${studentId} order by p.id`;
 }

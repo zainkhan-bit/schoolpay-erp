@@ -6,6 +6,7 @@ import { Notice } from "@/components/ui/form";
 import { completeCheckout } from "@/lib/actions/family";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { demoCheckoutEnabled } from "@/lib/fees-core";
 import { pkr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Payment provider · School Pay" };
@@ -18,11 +19,11 @@ export default async function ProviderPage({ params, searchParams }: PageProps<"
   const [pi] = await sql<{ id: string; amount: number; gateway: string; status: string; school: string }[]>`
     select p.id, p.amount::float, p.gateway, p.status, sc.name as school from payment_intents p join invoices i on i.id = p.invoice_id join schools sc on sc.id = p.school_id
     where p.id = ${intent} and p.created_by = ${user.id} and i.invoice_no = ${invoice}`;
-  if (!pi) notFound();
+  if (!pi || !demoCheckoutEnabled()) notFound();
   return (
     <div className="mx-auto max-w-[440px] py-6">
       <Card className="p-6">
-        <p className="text-[11px] font-bold text-brand uppercase">{pi.gateway} · secure checkout</p>
+        <p className="text-[11px] font-bold text-brand uppercase">{pi.gateway} · demo checkout</p>
         <h1 className="mt-2 text-[22px] font-bold text-ink">Pay {pkr(pi.amount)}</h1>
         <p className="mt-1 text-[12px] text-muted">To {pi.school} · Invoice {invoice} · Reference {pi.id.slice(-8).toUpperCase()}</p>
         <div className="mt-4"><Notice tone="blue">Demo provider page. In production the family completes this step on {pi.gateway}’s own site and the school is notified by signed webhook.</Notice></div>

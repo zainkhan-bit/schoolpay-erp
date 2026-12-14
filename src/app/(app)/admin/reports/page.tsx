@@ -10,16 +10,19 @@ import { SubmitButton } from "@/components/ui/submit";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { pct, pkr } from "@/lib/format";
+import { getSetting } from "@/lib/settings";
+import { getReportOccurrence, listReportRecipients } from "@/lib/scheduled-reports";
+import { describeReportDelivery, REPORT_DAYS, reportScheduleSchema, type ReportSchedule } from "@/lib/scheduled-report-core";
 import { REPORTS } from "@/lib/reports";
 import { saveSchedule } from "./actions";
 
 export const metadata: Metadata = { title: "Reports · School Pay" };
-type Schedule = { active: boolean; day: string; time: string; reports: string[]; recipients: string[] };
+
 
 export default async function ReportsPage({ searchParams }: PageProps<"/admin/reports">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
-  const [[k], [sched]] = await Promise.all([
+  const [[k], [sched], localization, recipients, runs, [lastSent], channels] = await Promise.all([
     sql<{ att_marks: number; att_present: number; invoiced: number; collected: number; admissions: number; marks: number; entered: number; marking: boolean }[]>`
       with att as (select count(*)::int as att_marks, count(*) filter (where status in ('present','late'))::int as att_present
           from attendance where school_id = ${user.schoolId} and on_date >= date_trunc('month', current_date)),
@@ -30,14 +33,27 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
         (select count(*) from applications where school_id = ${user.schoolId} and status = 'approved' and coalesce(reviewed_at, submitted_at) >= date_trunc('month', current_date))::int as admissions,
         exists (select 1 from exams where school_id = ${user.schoolId} and status = 'marking') as marking
       from att, inv, mk`,
-    sql<{ value: Schedule }[]>`select value from school_settings where school_id = ${user.schoolId} and key = 'scheduled_report'`,
+    sql<{ value: unknown }[]>`select value from school_settings where school_id = ${user.schoolId} and key = 'scheduled_report'`,
+    getSetting(user.schoolId, "localization"),
+    listReportRecipients(user.schoolId),
+    sql<{ id: number; scheduled_for: Date; statuses: string[] }[]>`
+      select r.id, r.scheduled_for, array(select d.status from notification_deliveries d where d.report_run_id = r.id order by d.id) as statuses
+      from scheduled_report_runs r where r.school_id = ${user.schoolId} order by r.scheduled_for desc limit 5`,
+    sql<{ at: Date | null }[]>`select max(d.sent_at) as at from notification_deliveries d
+      join scheduled_report_runs r on r.id = d.report_run_id where r.school_id = ${user.schoolId} and d.status = 'sent'`,
+    getSetting(user.schoolId, "notifications"),
   ]);
-  const s: Schedule = sched?.value ?? { active: true, day: "Monday", time: "06:00", reports: ["attendance", "fees", "admissions"], recipients: ["Principal", "Vice Principal"] };
+  const parsed = reportScheduleSchema.safeParse(sched?.value);
+  const s: ReportSchedule = parsed.success ? parsed.data : { active: false, day: "Monday", time: "06:00", reports: ["attendance", "fees", "admissions"], recipientIds: [] };
+  const occurrence = await getReportOccurrence(s, localization.timezone);
+  const stamp = (value: Date) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: occurrence.timezone }).format(value);
+  const selectedNames = recipients.filter((recipient) => s.recipientIds.includes(recipient.id)).map((recipient) => recipient.name);
   const month = new Date().toLocaleString("en-GB", { month: "long", year: "numeric" });
   return (
     <>
       <PageHeader title="Reports" subtitle="Role-scoped exports with date and class filters" />
       {sp.scheduled && <div className="mb-4"><Notice>Scheduled report saved.</Notice></div>}
+      {sp.scheduleError && <Notice tone="coral">{sp.scheduleError === "recipients" ? "Choose active recipients with access to every selected report." : "Choose a valid day and time, at least one report, and recipients before enabling delivery."}</Notice>}
       <StatGrid>
         <StatCard label="Attendance" value={pct(k.att_present, k.att_marks)} note="Current month" />
         <StatCard label="Fee recovery" value={pct(k.collected, k.invoiced, 0)} note={`${pkr(k.collected, { compact: true })} collected`} tone="blue" />
@@ -59,17 +75,32 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
         </Card>
         <div className="space-y-6">
           <Card className="p-5">
-            <CardHeader title="Scheduled report" subtitle="Monday management pack" action={<Badge tone={s.active ? "mint" : "gray"}>{s.active ? "Active" : "Paused"}</Badge>} />
+            <CardHeader title="Scheduled report" subtitle={`Weekly · ${occurrence.timezone}`} action={<Badge tone={s.active ? "mint" : "gray"}>{s.active ? "Active" : sched ? "Paused" : "Not configured"}</Badge>} />
+            {!channels.email && <Notice tone="amber">School email is turned off. Enable school email to send future scheduled reports.</Notice>}
+            {s.legacyRecipients && <Notice tone="amber">Choose verified school accounts before re-enabling this schedule.</Notice>}
+            <dl className="mt-3 space-y-2 text-xs">
+              <div><dt className="font-bold">Recipients</dt><dd>{selectedNames.join(", ") || "None selected"}</dd></div>
+              <div><dt className="font-bold">Next run</dt><dd>{s.active && channels.email ? stamp(occurrence.next) : "—"}</dd></div>
+              <div><dt className="font-bold">Last email sent</dt><dd>{lastSent?.at ? stamp(lastSent.at) : "—"}</dd></div>
+            </dl>
+            {runs.length > 0 && <div className="mt-3 text-xs"><p className="font-bold">Recent runs</p><ul className="space-y-1">
+              {runs.map((run) => <li key={run.id}><Link className="underline" href={`/reports/scheduled/${run.id}`}>{stamp(run.scheduled_for)}</Link> · {describeReportDelivery(run.statuses)}</li>)}
+            </ul></div>}
             <form action={saveSchedule} className="mt-4 space-y-3">
               <label className="flex items-center gap-2 text-[12px] font-bold"><input type="checkbox" name="active" defaultChecked={s.active} /> Send automatically</label>
               <div className="grid grid-cols-2 gap-3">
-                <FormField label="Day" name="day"><Select id="day" name="day" defaultValue={s.day}>{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d) => <option key={d}>{d}</option>)}</Select></FormField>
+                <FormField label="Day" name="day"><Select id="day" name="day" defaultValue={s.day}>{REPORT_DAYS.map((d) => <option key={d}>{d}</option>)}</Select></FormField>
                 <FormField label="Time" name="time"><Input id="time" name="time" type="time" defaultValue={s.time} /></FormField>
               </div>
               <fieldset className="space-y-1 text-[12px]"><legend className="mb-1 text-[10px] font-bold text-muted uppercase">Include</legend>
-                {REPORTS.map((r) => <label key={r.key} className="flex items-center gap-2"><input type="checkbox" name="reports" value={r.key} defaultChecked={s.reports.includes(r.key)} /> {r.title}</label>)}
+                {REPORTS.filter((r) => r.roles.includes("school_admin")).map((r) => <label key={r.key} className="flex items-center gap-2"><input type="checkbox" name="reports" value={r.key} defaultChecked={s.reports.includes(r.key)} /> {r.title}</label>)}
               </fieldset>
-              <FormField label="Send to" name="recipients" hint="comma separated"><Input id="recipients" name="recipients" defaultValue={s.recipients.join(", ")} /></FormField>
+              <fieldset className="max-h-44 overflow-auto text-xs">
+                <legend className="font-bold">Send to school accounts</legend>
+                {recipients.filter((recipient) => REPORTS.some((report) => report.roles.includes(recipient.role))).map((recipient) =>
+                  <label key={recipient.id} className="flex min-h-9 items-center gap-2"><input type="checkbox" name="recipients" value={recipient.id} defaultChecked={s.recipientIds.includes(recipient.id)} />{recipient.name} · {recipient.role.replaceAll("_", " ")}</label>
+                )}
+              </fieldset>
               <SubmitButton className="w-full" pendingText="Saving…">Save schedule</SubmitButton>
             </form>
           </Card>

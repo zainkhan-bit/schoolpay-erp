@@ -57,7 +57,7 @@ export async function deliverDueJobs(schoolId: number) {
         for (let i = 0; i < rows.length; i += 1000) await sql`insert into notification_deliveries ${sql(rows.slice(i, i + 1000))}`;
       }
     }
-    await sql`update notification_jobs set recipients = ${list.length}, delivered = ${reachable.length} where id = ${job.id}`;
+    await sql`update notification_jobs set recipients = ${list.length}, delivered = ${job.channel === "push" ? inApp.length : 0} where id = ${job.id}`;
   }
   return due.length;
 }

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/ui/print-button";
@@ -8,7 +9,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { canViewStudentFees } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { dateTime, pkr, titleCase } from "@/lib/format";
-import { getReceipt } from "@/lib/queries/fees";
+import { getCounterReceipts, getReceipt } from "@/lib/queries/fees";
 import { roleConfig } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Payment receipt · School Pay" };
@@ -18,11 +19,14 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
   const r = await getReceipt((await params).no);
   if (!r || !(await canViewStudentFees(user, r.student_id))) notFound();
   const isNew = !!(await searchParams).new;
+  const receipts = isNew ? await getCounterReceipts(r.receipt_no, r.school_id, r.student_id) : [];
   const back = user.role === "parent" ? "/parent/fees" : user.role === "accountant" ? "/accountant/collect" : user.role === "school_admin" ? "/admin/fees" : roleConfig[user.role].home;
 
   return (
     <div className="mx-auto max-w-[720px]">
-      {isNew && <div className="no-print mb-4"><Notice>Payment recorded. Receipt {r.receipt_no} has been issued.</Notice></div>}
+      {isNew && <div className="no-print mb-4"><Notice>Payment recorded. {receipts.length > 1 ? "Receipts issued" : `Receipt ${r.receipt_no} has been issued.`}
+        {receipts.length > 1 && <ul className="mt-2">{receipts.map((receipt) => <li key={receipt.receipt_no}><Link href={`/receipts/${receipt.receipt_no}`} className="underline">{receipt.receipt_no}</Link> · {pkr(receipt.amount)}</li>)}</ul>}
+      </Notice></div>}
       <Card className="p-8">
         <div className="flex items-start justify-between gap-4 border-b border-line pb-6">
           <div className="flex items-center gap-3">

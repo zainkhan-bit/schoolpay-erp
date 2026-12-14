@@ -10,6 +10,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { PERMISSION_GROUPS, SCOPES } from "@/lib/permissions";
+import { allowsRolePermission, ROLE_GRANTS, roleScope } from "@/lib/permission-policy";
 import { roleConfig, type Role } from "@/lib/roles";
 import { savePermissions } from "./actions";
 
@@ -26,9 +27,10 @@ export default async function RolesPage({ searchParams }: PageProps<"/admin/role
   const rows = await sql<{ permission: string; allowed: boolean }[]>`select permission, allowed from role_permissions where school_id = ${user.schoolId} and role = ${role}::user_role`;
   const [scopes] = await sql<{ value: Record<string, string> }[]>`select value from school_settings where school_id = ${user.schoolId} and key = 'role_scopes'`;
   const fixed = role === "school_admin" || role === "parent" || role === "student";
-  const has = (p: string) => role === "school_admin" || rows.some((r) => r.permission === p && r.allowed);
-  const scope = scopes?.value?.[role] ?? (role === "teacher" ? "assigned" : "all");
-  const granted = PERMISSION_GROUPS.flatMap((g) => g.items).filter(([k]) => has(k)).length;
+  const has = (p: string) => allowsRolePermission(role, p, rows.find((r) => r.permission === p)?.allowed);
+  const scope = roleScope(role, scopes?.value?.[role]);
+  const groups = PERMISSION_GROUPS.map((group) => ({ ...group, items: group.items.filter(([key]) => fixed || ROLE_GRANTS[role]?.includes(key)) })).filter((group) => group.items.length);
+  const granted = groups.flatMap((g) => g.items).filter(([k]) => has(k)).length;
   return (
     <>
       <PageHeader title="Roles & permissions" subtitle="Control what each staff role can see and change" />
@@ -37,17 +39,17 @@ export default async function RolesPage({ searchParams }: PageProps<"/admin/role
       {sp.saved && <div className="mb-4"><Notice>Permissions saved. They apply the next time these users open a page.</Notice></div>}
       <form action={savePermissions.bind(null, role)}>
         <BuilderLayout
-          summary={[["Role", roleConfig[role].label], ["Active users", n(role)], ["Permissions", `${granted} of ${PERMISSION_GROUPS.flatMap((g) => g.items).length}`]]}
+          summary={[["Role", roleConfig[role].label], ["Active users", n(role)], ["Permissions", `${granted} of ${groups.flatMap((g) => g.items).length}`]]}
           steps={[{ label: "Choose role", done: true }, { label: "Set scope", done: true }, { label: "Grant permissions", done: granted > 0 }, { label: "Review audit trail", done: false }]}
           actions={fixed ? <ButtonLink href="/admin/roles" variant="secondary">Back</ButtonLink> : <><ButtonLink href={`/admin/roles?role=${role}`} variant="secondary">Reset</ButtonLink><SubmitButton>Save permissions</SubmitButton></>}
         >
           <Card className="p-6">
             <CardHeader title={roleConfig[role].label} subtitle={fixed ? (role === "school_admin" ? "Administrators always have full access." : "Family accounts only see their own child's records.") : "Tick what this role may do"} action={fixed ? <Badge tone="gray">Fixed</Badge> : undefined} />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <FormField label="Scope" name="scope"><Select id="scope" name="scope" defaultValue={role === "parent" || role === "student" ? "own" : scope} disabled={fixed}>{Object.entries(SCOPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></FormField>
+              <FormField label="Scope" name="scope"><Select id="scope" name="scope" defaultValue={role === "parent" || role === "student" ? "own" : scope} disabled={fixed}>{Object.entries(SCOPES).filter(([key]) => fixed || (role === "teacher" ? key !== "all" : key === "all" || key === scope)).map(([k, v]) => <option key={k} value={k} disabled={!fixed && role !== "teacher" && k !== "all"}>{v}</option>)}</Select></FormField>
             </div>
             <div className="mt-6 grid gap-4 md:grid-cols-2">
-              {PERMISSION_GROUPS.map((g) => (
+              {groups.map((g) => (
                 <fieldset key={g.group} className="rounded-12 border border-line p-4">
                   <legend className="px-1 text-[11px] font-bold uppercase text-muted">{g.group}</legend>
                   {g.items.map(([k, label]) => (
@@ -59,7 +61,6 @@ export default async function RolesPage({ searchParams }: PageProps<"/admin/role
                 </fieldset>
               ))}
             </div>
-            {!fixed && <label className="mt-4 flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" name="confirm_settings" /> I understand that “Manage settings” lets this role change security settings.</label>}
           </Card>
         </BuilderLayout>
       </form>

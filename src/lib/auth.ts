@@ -118,10 +118,10 @@ export async function destroySession() {
 
 export type TokenKind = "reset" | "verify" | "otp" | "mfa";
 
-export async function createToken(userId: number, kind: TokenKind, minutes: number) {
+export async function createToken(userId: number, kind: TokenKind, minutes: number, db: typeof sql | import("postgres").TransactionSql = sql) {
   const token = kind === "otp" ? String(randomInt(100000, 999999)) : randomBytes(24).toString("hex");
-  await sql`update auth_tokens set used_at = now() where user_id = ${userId} and kind = ${kind} and used_at is null`;
-  await sql`
+  await db`update auth_tokens set used_at = now() where user_id = ${userId} and kind = ${kind} and used_at is null`;
+  await db`
     insert into auth_tokens (user_id, kind, token, expires_at)
     values (${userId}, ${kind}, ${hashToken(token)}, now() + ${minutes + " minutes"}::interval)`;
   return token;

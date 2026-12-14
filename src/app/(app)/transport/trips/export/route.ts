@@ -1,9 +1,11 @@
+import { requirePermission } from "@/lib/permissions";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { sql } from "@/lib/db";
 
 export async function GET(req: Request) {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);
+  await requirePermission(user, "transport.manage");
   const id = Number(new URL(req.url).searchParams.get("trip"));
   const [t] = await sql<{ id: number; code: string; direction: string; trip_date: string; reg_no: string }[]>`select t.id, r.code, t.direction, t.trip_date::text, v.reg_no from trips t join routes r on r.id = t.route_id join vehicles v on v.id = t.vehicle_id where t.id = ${id} and t.school_id = ${user.schoolId}`;
   if (!t) return new Response("Not found", { status: 404 });

@@ -36,3 +36,18 @@ export function invoiceStatus(total: number, paid: number, dueOn: string, today:
   if (paid > 0) return "partial";
   return dueOn < today ? "overdue" : "unpaid";
 }
+
+export const OPEN_INVOICE_STATUSES = ["unpaid", "partial", "overdue"] as const;
+
+export function payableInvoice(invoice: { status: string; balance: number }) {
+  return invoice.balance > 0 && OPEN_INVOICE_STATUSES.some((status) => status === invoice.status);
+}
+
+export function displayInvoiceStatus(invoice: { status: string; balance: number; due_on: string }, schoolDate: string) {
+  return payableInvoice(invoice) && invoice.due_on < schoolDate ? "overdue" : invoice.status;
+}
+
+export function demoCheckoutEnabled() {
+  return process.env.PAYMENTS_LIVE !== "1"
+    && (process.env.PAYMENTS_DEMO === "1" || (process.env.NODE_ENV !== "production" && process.env.PAYMENTS_DEMO !== "0"));
+}

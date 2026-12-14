@@ -7,12 +7,12 @@ const teacherIdsSql = (schoolId: number) => sql`
   join sections se on se.id = ss.section_id join classes c on c.id = se.class_id
   where c.school_id = ${schoolId} and ss.teacher_id is not null`;
 
-export async function getCommandCenter(schoolId: number) {
+export async function getCommandCenter(schoolId: number, schoolDate: string, timezone: string) {
   const kq = sql<
     {
       students: number; sections: number; new_students: number;
       present_today: number; absent_today: number; marked_today: number;
-      teachers: number; teachers_present: number;
+      teachers: number; teachers_present: number; teachers_marked: number; school_closed: boolean;
       billed: number; collected: number;
       outstanding_all: number; overdue_accounts: number; past_due: number; past_due_families: number;
       admissions_pending: number; admissions_ready: number;
@@ -20,8 +20,9 @@ export async function getCommandCenter(schoolId: number) {
     }[]
   >`
     with t as (${teacherIdsSql(schoolId)}),
-    att as (select count(*) filter (where status in ('present','late'))::int as present_today, count(*) filter (where status = 'absent')::int as absent_today, count(*)::int as marked_today
-      from attendance where school_id = ${schoolId} and on_date = current_date),
+    att as (select count(*) filter (where a.status in ('present','late'))::int as present_today, count(*) filter (where a.status = 'absent')::int as absent_today, count(*)::int as marked_today
+      from attendance a join students active on active.id = a.student_id and active.status = 'active'
+      where a.school_id = ${schoolId} and a.on_date = ${schoolDate}::date),
     inv as (select
         coalesce(sum(amount - discount) filter (where issued_on >= date_trunc('month', current_date) and status <> 'void'), 0) as billed,
         coalesce(sum(paid) filter (where issued_on >= date_trunc('month', current_date) and status <> 'void'), 0) as collected,
@@ -35,7 +36,12 @@ export async function getCommandCenter(schoolId: number) {
       (select count(*) from students where school_id = ${schoolId} and joined_on >= date_trunc('month', current_date))::int as new_students,
       att.present_today, att.absent_today, att.marked_today,
       (select count(*) from t)::int as teachers,
-      (select count(*) from staff_attendance sa where sa.on_date = current_date and sa.status in ('present','late') and sa.employee_id in (select teacher_id from t))::int as teachers_present,
+      (select count(*) from staff_attendance sa where sa.on_date = ${schoolDate}::date and sa.status in ('present','late') and sa.employee_id in (select teacher_id from t))::int as teachers_present,
+      (select count(*) from staff_attendance sa where sa.on_date = ${schoolDate}::date and sa.employee_id in (select teacher_id from t))::int as teachers_marked,
+      (extract(isodow from ${schoolDate}::date) = 7 or exists (
+        select 1 from calendar_events ev where ev.school_id = ${schoolId} and ev.kind = 'holiday'
+          and ${schoolDate}::date between (ev.starts_at at time zone ${timezone})::date and (coalesce(ev.ends_at, ev.starts_at) at time zone ${timezone})::date
+      )) as school_closed,
       inv.billed, inv.collected, inv.outstanding_all, inv.overdue_accounts, inv.past_due,
       (select count(distinct s.guardian_id) from invoices i join students s on s.id = i.student_id where i.school_id = ${schoolId} and i.status in ('overdue','partial') and i.due_on < date_trunc('month', current_date))::int as past_due_families,
       (select count(*) from applications where school_id = ${schoolId} and status in ('submitted','under_review'))::int as admissions_pending,

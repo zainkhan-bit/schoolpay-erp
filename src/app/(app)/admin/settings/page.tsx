@@ -22,7 +22,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
   const sp = await searchParams;
   const sec = await getSetting(user.schoolId, "security");
   const [school] = await sql<{ name: string }[]>`select name from schools where id = ${user.schoolId}`;
-  const [backup] = await sql<{ created_at: string }[]>`select created_at::text from audit_log where school_id = ${user.schoolId} and action = 'tenant.backup' order by created_at desc limit 1`;
+  const [{ candidates }] = await sql<{ candidates: number }[]>`
+    select count(*)::int as candidates from students where school_id = ${user.schoolId} and archived_at is not null
+      and status <> 'active' and not retention_hold and retention_applied_at is null
+      and archived_at <= now() - make_interval(years => ${sec.retentionYears})`;
+  const [backup] = await sql<{ created_at: string }[]>`select captured_at::text as created_at from tenant_backups where school_id = ${user.schoolId} and status = 'verified' order by captured_at desc limit 1`;
   const sessions = await sql<{ id: string; name: string; role: string; user_agent: string; ip: string; last_seen_at: string; mine: boolean }[]>`
     select se.id, u.name, u.role::text, se.user_agent, se.ip, se.last_seen_at::text, se.user_id = ${user.id} as mine
     from sessions se join users u on u.id = se.user_id
@@ -39,7 +43,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.saved && <div className="mb-4"><Notice>Settings saved. New sign-in rules apply from the next sign-in.</Notice></div>}
       {sp.revoked && <div className="mb-4"><Notice>Session{sp.revoked === "1" ? "" : "s"} signed out.</Notice></div>}
-      {sp.backup && <div className="mb-4"><Notice>Backup completed and recorded in the audit log.</Notice></div>}
+      {sp.backup && <div className="mb-4"><Notice>Open Backup and restore to review request status.</Notice></div>}
       <form action={saveSecurity}>
         <BuilderLayout
           summary={[["Last backup", backup ? ago(backup.created_at) : "Never"], ["Active sessions", sessions.length], ["MFA", sec.mfaRequiredRoles.length ? "Required" : "Optional"]]}
@@ -53,6 +57,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
               <FormField label="Session timeout" name="timeout"><Select id="timeout" name="timeout" defaultValue={String(sec.sessionTimeoutMinutes)}><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></Select></FormField>
               <FormField label="MFA" name="mfa"><Select id="mfa" name="mfa" defaultValue={mfa}><option value="admins">Required for admins</option><option value="admins_finance">Required for admins, finance and HR</option><option value="all_staff">Required for all staff</option><option value="off">Optional (per user)</option></Select></FormField>
               <FormField label="Data retention" name="retention"><Select id="retention" name="retention" defaultValue={String(sec.retentionYears)}><option value="3">3 years after leaving</option><option value="5">5 years after leaving</option><option value="7">7 years after leaving</option><option value="10">10 years after leaving</option></Select></FormField>
+              <div className="space-y-2 text-xs">
+                <label className="flex items-start gap-2"><input type="checkbox" name="automatic_retention" defaultChecked={sec.automaticRetention} /> Enable scheduled removal of personal fields from eligible archived student profiles</label>
+                <p className="text-muted">{candidates} profiles eligible. This permanently clears profile details and account links, while retaining academic and financial history. Place a retention hold on any record that must be kept before enabling.</p>
+              </div>
               <FormField label="Minimum password length" name="min_length"><Input id="min_length" name="min_length" type="number" min={8} max={32} defaultValue={sec.passwordMinLength} /></FormField>
             </div>
           </Card>

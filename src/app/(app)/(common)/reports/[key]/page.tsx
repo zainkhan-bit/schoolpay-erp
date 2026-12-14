@@ -1,3 +1,4 @@
+import { permittedReportFilters } from "@/lib/report-access";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shell/page-header";
@@ -19,7 +20,8 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
   const def = reportFor((await params).key);
   if (!def || !user.schoolId || !def.roles.includes(user.role)) notFound();
   const sp = await searchParams;
-  const f = parseFilters(sp);
+  const f = await permittedReportFilters(user, parseFilters(sp));
+  if (!f) notFound();
   const [res, classes] = await Promise.all([def.run(user.schoolId, f), def.classFilter ? listClasses(user.schoolId) : Promise.resolve([])]);
   const qs = new URLSearchParams({ from: f.from, to: f.to, ...(f.classId ? { class: String(f.classId) } : {}) });
   return (

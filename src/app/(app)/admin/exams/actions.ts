@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { requirePermission, permissionScope } from "@/lib/permissions";
 import { audit, requireSchoolUser, type SessionUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { parseScale } from "@/lib/grading";
@@ -85,6 +86,8 @@ export async function saveScale(form: FormData) {
 /** Shared by the admin sheet and the teacher gradebook. Teachers may only save their own section-subjects, and not after publishing. */
 export async function saveMarks(examId: number, sectionId: number, subjectId: number, back: string, form: FormData) {
   const user: SessionUser = await requireSchoolUser(["school_admin", "teacher"]);
+  await requirePermission(user, "exams.enter_marks");
+  const scope = await permissionScope(user);
   const [ok] = await sql<{ status: string }[]>`
     select e.status from exams e join sections se on se.id = ${sectionId} join classes c on c.id = se.class_id
     where e.id = ${examId} and e.school_id = ${user.schoolId} and c.school_id = ${user.schoolId}
@@ -112,7 +115,8 @@ export async function saveMarks(examId: number, sectionId: number, subjectId: nu
       select ${examId}, s.id, ${subjectId}, r.marks, ${max}, r.remarks, ${user.id}
       from jsonb_to_recordset(${sql.json(rows)}) as r(student_id int, marks numeric, remarks text)
       join students s on s.id = r.student_id and s.section_id = ${sectionId}
-      on conflict (exam_id, student_id, subject_id) do update set marks = excluded.marks, max_marks = excluded.max_marks, remarks = excluded.remarks, entered_by = excluded.entered_by`;
+      on conflict (exam_id, student_id, subject_id) do update set marks = excluded.marks, max_marks = excluded.max_marks, remarks = excluded.remarks, entered_by = excluded.entered_by
+      ${scope === "own" ? sql`where exam_marks.entered_by = ${user.id}` : sql``}`;
   }
   await audit(user, "exam.marks_saved", "exam", examId, { sectionId, subjectId, rejected: bad });
   revalidatePath("/admin/exams");

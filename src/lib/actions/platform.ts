@@ -1,10 +1,12 @@
 "use server";
 
+import type { TransactionSql } from "postgres";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireUser } from "../auth";
+import { requestTenantBackup } from "../tenant-backups";
 import { sql } from "../db";
 import { emailInvite } from "../mailer";
 
@@ -26,35 +28,35 @@ type Tenant = z.infer<typeof tenantSchema>;
  * Provision a tenant: school, main campus, current academic year, a 14-day trial subscription and the principal's account.
  * The principal sets their own password from a one-time link (valid 7 days); no password is ever shown or emailed in clear.
  */
-async function provision(t: Tenant, actorId: number) {
-  const [taken] = await sql`select 1 from users where email = ${t.admin_email}`;
+async function provisionTenant(tx: TransactionSql, t: Tenant) {
+  await tx`select pg_advisory_xact_lock(hashtext(${t.admin_email}), 2048)`;
+  const [taken] = await tx`select 1 from users where email = ${t.admin_email}`;
   if (taken) return { error: "admin_email" as const };
-  const [plan] = await sql<{ id: number; price_monthly: number }[]>`select id, price_monthly::float from subscription_plans where id = ${t.plan_id} and is_active`;
+  const [plan] = await tx<{ id: number; price_monthly: number }[]>`select id, price_monthly::float from subscription_plans where id = ${t.plan_id} and is_active`;
   if (!plan) return { error: "plan_id" as const };
   let slug = slugify(t.school_name);
-  const [dupe] = await sql`select 1 from schools where slug = ${slug}`;
+  await tx`select pg_advisory_xact_lock(hashtext(${slug}), 2049)`;
+  const [dupe] = await tx`select 1 from schools where slug = ${slug}`;
   if (dupe) slug = `${slug}-${randomBytes(2).toString("hex")}`;
-  const year = new Date().getMonth() >= 7 ? new Date().getFullYear() : new Date().getFullYear() - 1;
-  const ids = await sql.begin(async (tx) => {
-    const [s] = await tx<{ id: number }[]>`insert into schools (name, slug, city, phone, email, status, plan_id) values (${t.school_name}, ${slug}, ${t.city}, ${t.phone}, ${t.admin_email}, 'trial', ${plan.id}) returning id`;
-    await tx`insert into campuses (school_id, name, address, is_main) values (${s.id}, 'Main campus', ${t.city}, true)`;
-    await tx`insert into academic_years (school_id, name, starts_on, ends_on, current_term, is_current) values (${s.id}, ${`${year}–${String(year + 1).slice(2)}`}, ${`${year}-08-01`}, ${`${year + 1}-07-31`}, 'Term 1', true)`;
-    await tx`insert into subscriptions (school_id, plan_id, status, started_on, renews_on, amount, billing_cycle) values (${s.id}, ${plan.id}, 'trial', current_date, current_date + 14, ${plan.price_monthly}, 'monthly')`;
-    const [u] = await tx<{ id: number }[]>`insert into users (school_id, name, email, phone, password_hash, role, status) values (${s.id}, ${t.admin_name}, ${t.admin_email}, ${t.phone}, ${await hashPassword(randomBytes(24).toString("hex"))}, 'school_admin', 'active') returning id`;
-    return { schoolId: s.id, userId: u.id };
-  });
-  const token = await createToken(ids.userId, "reset", 7 * 24 * 60);
-  await emailInvite(ids.userId, token);
-  await audit({ id: actorId, schoolId: ids.schoolId }, "tenant.provisioned", "school", ids.schoolId, { name: t.school_name, plan: plan.id }, "warning");
-  return { ...ids, token };
+  const now = new Date();
+  const year = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
+  const [s] = await tx<{ id: number }[]>`insert into schools (name, slug, city, phone, email, status, plan_id) values (${t.school_name}, ${slug}, ${t.city}, ${t.phone}, ${t.admin_email}, 'trial', ${plan.id}) returning id`;
+  await tx`insert into campuses (school_id, name, address, is_main) values (${s.id}, 'Main campus', ${t.city}, true)`;
+  await tx`insert into academic_years (school_id, name, starts_on, ends_on, current_term, is_current) values (${s.id}, ${`${year}–${String(year + 1).slice(2)}`}, ${`${year}-08-01`}, ${`${year + 1}-07-31`}, 'Term 1', true)`;
+  await tx`insert into subscriptions (school_id, plan_id, status, started_on, renews_on, amount, billing_cycle) values (${s.id}, ${plan.id}, 'trial', current_date, current_date + 14, ${plan.price_monthly}, 'monthly')`;
+  const [u] = await tx<{ id: number }[]>`insert into users (school_id, name, email, phone, password_hash, role, status) values (${s.id}, ${t.admin_name}, ${t.admin_email}, ${t.phone}, ${await hashPassword(randomBytes(24).toString("hex"))}, 'school_admin', 'active') returning id`;
+  const token = await createToken(u.id, "reset", 7 * 24 * 60, tx);
+  return { schoolId: s.id, userId: u.id, token };
 }
 
 export async function createSchool(form: FormData) {
   const user = await superAdmin();
   const d = tenantSchema.safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`/platform/schools/new?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
-  const r = await provision(d.data, user.id);
+  const r = await sql.begin((tx) => provisionTenant(tx, d.data));
   if ("error" in r) redirect(`/platform/schools/new?error=${r.error}`);
+  await emailInvite(r.userId, r.token);
+  await audit({ id: user.id, schoolId: r.schoolId }, "tenant.provisioned", "school", r.schoolId, { name: d.data.school_name, plan: d.data.plan_id }, "warning");
   revalidatePath("/platform");
   redirect(`/platform/schools/${r.schoolId}?created=1&invite=${r.token}`);
 }
@@ -66,7 +68,7 @@ export async function saveSignupChecks(id: number, form: FormData) {
   const [r] = await sql<{ status: string }[]>`select status from signup_requests where id = ${id}`;
   if (!r || ["approved", "rejected"].includes(r.status)) redirect("/platform/signup-requests");
   const status = docs && domain && pay ? "ready" : r.status === "needs_info" ? "needs_info" : "new";
-  await sql`update signup_requests set documents_ok = ${docs}, domain_ok = ${domain}, payment_ok = ${pay}, status = ${status} where id = ${id}`;
+  await sql`update signup_requests set documents_ok = ${docs}, domain_ok = ${domain}, payment_ok = ${pay}, status = ${status} where id = ${id} and status = ${r.status}`;
   await audit(user, "signup.checks_saved", "signup_request", id, { docs, domain, pay });
   redirect(`/platform/signup-requests?open=${id}&saved=1`);
 }
@@ -74,23 +76,40 @@ export async function saveSignupChecks(id: number, form: FormData) {
 export async function decideSignup(id: number, decision: "approve" | "reject" | "needs_info", form: FormData) {
   const user = await superAdmin();
   const note = String(form.get("note") ?? "").trim().slice(0, 500);
-  const [r] = await sql<{ school_name: string; contact_name: string; email: string; phone: string; city: string; plan_id: number | null; status: string; documents_ok: boolean; domain_ok: boolean; payment_ok: boolean }[]>`
-    select school_name, contact_name, email, phone, city, plan_id, status, documents_ok, domain_ok, payment_ok from signup_requests where id = ${id}`;
-  if (!r || ["approved", "rejected"].includes(r.status)) redirect("/platform/signup-requests?error=closed");
   const back = `/platform/signup-requests?open=${id}`;
-  if (decision !== "approve") {
-    if (note.length < 5) redirect(`${back}&error=note`);
-    await sql`update signup_requests set status = ${decision === "reject" ? "rejected" : "needs_info"}, notes = ${note}, decided_by = ${user.id}, decided_at = now() where id = ${id}`;
-    await audit(user, `signup.${decision}`, "signup_request", id, { note }, decision === "reject" ? "warning" : "info");
-    redirect(`/platform/signup-requests?decided=${decision}`);
+  const result = await sql.begin(async (tx) => {
+    const [r] = await tx<{ school_name: string; contact_name: string; email: string; phone: string; city: string; plan_id: number | null; status: string; notes: string; documents_ok: boolean; domain_ok: boolean; payment_ok: boolean }[]>`
+      select * from signup_requests where id = ${id} for update`;
+    if (!r || ["approved", "rejected"].includes(r.status)) return { error: "closed" };
+    if (decision !== "approve") {
+      if (note.length < 5) return { error: "note" };
+      const status = decision === "reject" ? "rejected" : "needs_info";
+      if (r.status === status && r.notes === note) return { error: "duplicate" };
+      await tx`update signup_requests set status = ${status}, notes = ${note}, decided_by = ${user.id}, decided_at = now() where id = ${id}`;
+      const queued = Boolean(r.email.trim());
+      if (queued) await tx`insert into notification_deliveries (channel, recipient, category, title, body, link)
+        values ('email', ${r.email.trim()}, 'signup', ${decision === "reject" ? "School Pay signup decision" : "More information needed for School Pay signup"},
+          ${`Dear ${r.contact_name}, ${note}`}, '/contact')`;
+      return { queued };
+    }
+    if (!(r.documents_ok && r.domain_ok && r.payment_ok)) return { error: "checks" };
+    const [starter] = await tx<{ id: number }[]>`select id from subscription_plans where is_active order by price_monthly limit 1`;
+    const planId = r.plan_id ?? starter?.id;
+    if (!planId) return { error: "plan_id" };
+    const provisioned = await provisionTenant(tx, { school_name: r.school_name, city: r.city || "—", admin_name: r.contact_name, admin_email: r.email.toLowerCase(), phone: r.phone ?? "", plan_id: planId });
+    if ("error" in provisioned) return provisioned;
+    await tx`update signup_requests set status = 'approved', notes = ${note}, decided_by = ${user.id}, decided_at = now(),
+      provisioned_school_id = ${provisioned.schoolId} where id = ${id}`;
+    return provisioned;
+  });
+  if ("error" in result && result.error) redirect(`${back}&error=${result.error}`);
+  if ("schoolId" in result) {
+    const delivery = await emailInvite(result.userId, result.token);
+    await audit(user, "signup.approved", "signup_request", id, { schoolId: result.schoolId });
+    redirect(`/platform/schools/${result.schoolId}?created=1&invite=${result.token}&delivery=${delivery}`);
   }
-  if (!(r.documents_ok && r.domain_ok && r.payment_ok)) redirect(`${back}&error=checks`);
-  const [starter] = await sql<{ id: number }[]>`select id from subscription_plans where is_active order by price_monthly limit 1`;
-  const p = await provision({ school_name: r.school_name, city: r.city || "—", admin_name: r.contact_name, admin_email: r.email.toLowerCase(), phone: r.phone ?? "", plan_id: r.plan_id ?? starter.id }, user.id);
-  if ("error" in p) redirect(`${back}&error=${p.error}`);
-  await sql`update signup_requests set status = 'approved', notes = ${note}, decided_by = ${user.id}, decided_at = now() where id = ${id}`;
-  await audit(user, "signup.approved", "signup_request", id, { schoolId: p.schoolId });
-  redirect(`/platform/schools/${p.schoolId}?created=1&invite=${p.token}`);
+  await audit(user, `signup.${decision}`, "signup_request", id, { note }, decision === "reject" ? "warning" : "info");
+  redirect(`${back}&decided=${decision}&email=${"queued" in result && result.queued ? "queued" : "unavailable"}`);
 }
 
 // ── Tenant controls ─────────────────────────────────────────────────────
@@ -128,8 +147,9 @@ export async function extendLicense(schoolId: number, form: FormData) {
 
 export async function requestBackup(schoolId: number) {
   const user = await superAdmin();
-  await audit({ id: user.id, schoolId }, "tenant.backup", "school", schoolId, { by: "platform" }, "info");
-  redirect(`/platform/schools/${schoolId}?backup=1`);
+  const request = await requestTenantBackup(schoolId, user.id);
+  if (request) await audit({ id: user.id, schoolId }, "tenant.backup_requested", "tenant_backup", request.id);
+  redirect(`/platform/schools/${schoolId}?backup=${request ? "new" : "existing"}`);
 }
 
 export async function setSyncStatus(schoolId: number, status: "healthy" | "degraded" | "failing") {
@@ -186,17 +206,39 @@ export async function updateSubscription(schoolId: number, form: FormData) {
   redirect(`${back}&saved=1`);
 }
 
-export async function setPlatformInvoice(id: number, status: "paid" | "void") {
+export async function setPlatformInvoice(id: number, status: "paid" | "void", form: FormData) {
   const user = await superAdmin();
-  const [inv] = await sql<{ school_id: number; status: string }[]>`select school_id, status from platform_invoices where id = ${id}`;
-  if (!inv || !["open", "overdue"].includes(inv.status)) redirect("/platform/billing?error=invoice");
-  await sql`update platform_invoices set status = ${status}, paid_on = ${status === "paid" ? sql`current_date` : null} where id = ${id}`;
-  if (status === "paid") {
-    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from platform_invoices where school_id = ${inv.school_id} and status = 'overdue'`;
-    if (!n) await sql`update subscriptions set status = 'active' where school_id = ${inv.school_id} and status = 'past_due'`;
-  }
-  await audit({ id: user.id, schoolId: inv.school_id }, `platform_invoice.${status}`, "platform_invoice", id, {}, "warning");
-  redirect(`/platform/billing?school=${inv.school_id}&invoice=${status}`);
+  const settlement = String(form.get(`settlement_${id}`) ?? "").trim();
+  if (status === "paid" && (settlement.length < 5 || settlement.length > 120)) redirect("/platform/billing?error=settlement");
+  const result = await sql.begin(async (tx) => {
+    const [invoice] = await tx<{ school_id: number; status: string; requested_plan_id: number | null; requested_billing_cycle: string | null; amount: number }[]>`
+      select school_id, status, requested_plan_id, requested_billing_cycle, amount
+      from platform_invoices where id = ${id} for update`;
+    if (!invoice || !["open", "overdue"].includes(invoice.status)) return { error: "invoice" };
+    if (status === "paid" && invoice.requested_plan_id) {
+      const [plan] = await tx<{ max_students: number }[]>`select max_students from subscription_plans where id = ${invoice.requested_plan_id} and is_active`;
+      const [students] = await tx<{ total: number }[]>`select count(*)::int as total from students where school_id = ${invoice.school_id} and status = 'active'`;
+      if (!plan || students.total > plan.max_students) return { error: "plan_id" };
+      const cycle = invoice.requested_billing_cycle === "yearly" ? "yearly" : "monthly";
+      const months = cycle === "yearly" ? 12 : 1;
+      const applied = await tx`update subscriptions set plan_id = ${invoice.requested_plan_id}, amount = ${invoice.amount},
+        billing_cycle = ${cycle}, status = 'active', renews_on = greatest(renews_on, current_date) + make_interval(months => ${months})
+        where school_id = ${invoice.school_id} returning school_id`;
+      if (!applied.length) return { error: "subscription" };
+      await tx`update schools set plan_id = ${invoice.requested_plan_id},
+        status = case when status = 'trial' then 'active' else status end where id = ${invoice.school_id}`;
+    }
+    await tx`update platform_invoices set status = ${status}, paid_on = ${status === "paid" ? tx`current_date` : null},
+      settlement_reference = ${status === "paid" ? settlement : null} where id = ${id}`;
+    if (status === "paid" && !invoice.requested_plan_id) {
+      await tx`update subscriptions set status = 'active' where school_id = ${invoice.school_id} and status = 'past_due'
+        and not exists (select 1 from platform_invoices where school_id = ${invoice.school_id} and status = 'overdue')`;
+    }
+    return { schoolId: invoice.school_id };
+  });
+  if ("error" in result) redirect(`/platform/billing?error=${result.error}`);
+  await audit({ id: user.id, schoolId: result.schoolId }, `platform_invoice.${status}`, "platform_invoice", id, { settlementRecorded: status === "paid" }, "warning");
+  redirect(`/platform/billing?school=${result.schoolId}&invoice=${status}`);
 }
 
 /** Issue this month's invoice for every active subscription that doesn't have one, and flag unpaid ones past due. */

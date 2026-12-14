@@ -1,3 +1,4 @@
+import { requirePermission } from "@/lib/permissions";
 import type { Metadata } from "next";
 import { FeeCollection } from "@/components/features/fee-collection";
 import { PageHeader } from "@/components/shell/page-header";
@@ -8,6 +9,7 @@ export const metadata: Metadata = { title: "Receive payment · School Pay" };
 
 export default async function AccountantCollectPage({ searchParams }: PageProps<"/accountant/collect">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
+  await requirePermission(user, "fees.collect");
   const sp = await searchParams;
   return (
     <>

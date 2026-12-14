@@ -1,3 +1,4 @@
+import { requirePermission } from "@/lib/permissions";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
@@ -17,6 +18,7 @@ const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : "
 
 export default async function LettersPage({ searchParams }: PageProps<"/hr/letters">) {
   const user = await requireSchoolUser(["hr_officer", "school_admin"]);
+  await requirePermission(user, "documents.issue");
   const sp = await searchParams;
   const kind = str(sp.kind) === "appointment_letter" ? "appointment_letter" : "offer_letter";
   const emp = Number(str(sp.employee) || str(sp.employee_id)) ? await getEmployee(user.schoolId, Number(str(sp.employee) || str(sp.employee_id))) : undefined;

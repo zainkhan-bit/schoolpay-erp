@@ -1,3 +1,4 @@
+import { requirePermission } from "@/lib/permissions";
 import type { Metadata } from "next";
 import { AttendanceRegister } from "@/components/features/attendance-register";
 import { RegisterPicker } from "@/components/features/register-picker";
@@ -17,6 +18,7 @@ export const metadata: Metadata = { title: "Class attendance · School Pay" };
 
 export default async function TeacherAttendance({ searchParams }: PageProps<"/teacher/attendance">) {
   const user = await requireSchoolUser(["teacher"]);
+  await requirePermission(user, "attendance.mark");
   const sp = await searchParams;
   const t = await getTeacher(user.id);
   const sections = await mySections(user.schoolId, t.employeeId);

@@ -14,7 +14,7 @@ import { date, dayMonth, pkr } from "@/lib/format";
 import {
   getSiblings, getStudent, getStudentActivity, getStudentAttendance, getStudentFees, getStudentSubjectAverages,
 } from "@/lib/queries/students";
-import { restoreStudent } from "./archive/actions";
+import { restoreStudent, setRetentionHold } from "./archive/actions";
 
 export async function generateMetadata({ params }: PageProps<"/admin/students/[id]">): Promise<Metadata> {
   return { title: `Student ${(await params).id} · School Pay` };
@@ -43,7 +43,12 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
       {sp.restored && <div className="mb-4"><Notice>Student record restored.</Notice></div>}
       {sp.transfer && <div className="mb-4"><Notice>Campus transfer recorded. Academic history is unchanged.</Notice></div>}
       {sp.withdrawal && <div className="mb-4"><Notice>Withdrawal recorded. The student is now marked as transferred out; history is kept.</Notice></div>}
-      {s.archived_at && <div className="mb-4"><Notice tone="amber">Archived {date(s.archived_at)}: {s.archive_reason} <form action={restoreStudent.bind(null, s.id)} className="inline"><button className="ml-2 font-bold underline">Restore</button></form></Notice></div>}
+      {s.retention_applied_at ? <div className="mb-4"><Notice>Retention applied {date(s.retention_applied_at)}. Academic and financial history is retained.</Notice></div> : <>
+        {s.archived_at && <div className="mb-4"><Notice tone="amber">Archived {date(s.archived_at)}: {s.archive_reason} <form action={restoreStudent.bind(null, s.id)} className="inline"><button className="ms-2 font-bold underline">Restore</button></form></Notice></div>}
+        <form className="mb-4" action={setRetentionHold.bind(null, s.id, !s.retention_hold)}>
+          <button className="text-sm font-bold underline">{s.retention_hold ? "Remove retention hold" : "Place retention hold"}</button>
+        </form>
+      </>}
 
       <Card className="flex flex-wrap items-center gap-6 p-6">
         <Avatar name={s.full_name} size={96} tone="brand" />
@@ -61,7 +66,7 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
           <p className="mt-2 text-[11px] text-muted">{s.guardian_phone}</p>
         </div>
         <div className="flex flex-col gap-2">
-          <ButtonLink href={`/admin/students/${s.id}/edit`} variant="secondary">Edit profile</ButtonLink>
+          {!s.retention_applied_at && <ButtonLink href={`/admin/students/${s.id}/edit`} variant="secondary">Edit profile</ButtonLink>}
           <ButtonLink href={`/admin/documents?student=${s.id}`} variant="ghost">Issue document</ButtonLink>
           {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/transfer`} variant="ghost">Transfer or withdraw</ButtonLink>}
           {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/archive`} variant="ghost" className="text-[#a23b22]">Archive record</ButtonLink>}

@@ -18,12 +18,12 @@ export async function listRoutes(schoolId: number): Promise<RouteRow[]> {
 }
 
 export type Vehicle = { id: number; reg_no: string; model: string; capacity: number; route_id: number | null; route: string | null; driver_name: string; driver_phone: string; driver_license: string; gps_device_id: string; status: string;
-  fitness_due: string | null; insurance_due: string | null; license_expiry: string | null; emergency_contact: string; last_lat: number | null; last_lng: number | null; last_speed: number | null; last_ping_at: string | null };
+  fitness_due: string | null; insurance_due: string | null; license_expiry: string | null; emergency_contact: string; last_lat: number | null; last_lng: number | null; last_speed: number | null; last_ping_at: string | null; verified_ping_at: string | null };
 
 export async function listVehicles(schoolId: number) {
   return sql<Vehicle[]>`
     select v.id, v.reg_no, v.model, v.capacity, v.route_id, r.name as route, v.driver_name, v.driver_phone, v.driver_license, v.gps_device_id, v.status,
-      v.fitness_due::text, v.insurance_due::text, v.license_expiry::text, v.emergency_contact, v.last_lat, v.last_lng, v.last_speed, v.last_ping_at::text
+      v.fitness_due::text, v.insurance_due::text, v.license_expiry::text, v.emergency_contact, v.last_lat, v.last_lng, v.last_speed, v.last_ping_at::text, v.verified_ping_at::text
     from vehicles v left join routes r on r.id = v.route_id where v.school_id = ${schoolId} order by v.reg_no`;
 }
 
@@ -42,32 +42,9 @@ export async function tripsOn(schoolId: number, day: string) {
 }
 
 /** A vehicle is "online" if its GPS unit pinged within 5 minutes. */
-export const isOnline = (v: { last_ping_at: string | null; gps_device_id: string }) => Boolean(v.gps_device_id && v.last_ping_at && Date.now() - new Date(v.last_ping_at).getTime() < 5 * 60e3);
-
-/**
- * GPS simulator for the demo: there is no hardware feed, so each refresh advances in-progress trips along their stops
- * (about one stop every 8 minutes since the trip started) and records a fresh ping for vehicles with a GPS unit.
- */
-export async function simulateGps(schoolId: number) {
-  // At most one position update per bus every 10 seconds, however many people are watching, and all in one round trip.
-  const live = await sql<{ id: number; vehicle_id: number; direction: string; started_at: string | null; stops: { lat: number; lng: number }[] | null }[]>`
-    select t.id, t.vehicle_id, t.direction, t.started_at::text,
-      (select json_agg(json_build_object('lat', st.lat, 'lng', st.lng) order by st.sort) from route_stops st where st.route_id = t.route_id) as stops
-    from trips t join vehicles v on v.id = t.vehicle_id
-    where t.school_id = ${schoolId} and t.status = 'in_progress' and v.gps_device_id <> '' and v.status = 'active'
-      and (v.last_ping_at is null or v.last_ping_at < now() - interval '10 seconds')`;
-  const updates = live.flatMap((t) => {
-    const stops = t.stops ?? [];
-    if (!stops.length) return [];
-    const path = t.direction === "drop" ? [...stops].reverse() : stops;
-    const mins = t.started_at ? (Date.now() - new Date(t.started_at).getTime()) / 60e3 : 0;
-    const progress = Math.min(0.999, mins / (8 * Math.max(1, path.length - 1)));
-    const seg = progress * (path.length - 1);
-    const a = path[Math.floor(seg)], b = path[Math.min(path.length - 1, Math.floor(seg) + 1)], f = seg - Math.floor(seg);
-    return [
-      sql`update trips set progress = ${progress} where id = ${t.id}`,
-      sql`update vehicles set last_lat = ${a.lat + (b.lat - a.lat) * f}, last_lng = ${a.lng + (b.lng - a.lng) * f}, last_speed = ${20 + Math.round(Math.random() * 25)}, last_ping_at = now() where id = ${t.vehicle_id}`,
-    ];
-  });
-  await Promise.all(updates);
-}
+// Legacy and seeded pings lack verified ingestion provenance.
+export const isOnline = (vehicle: { last_ping_at: string | null; gps_device_id: string; verified_ping_at?: string | null }) => {
+  if (!vehicle.gps_device_id || !vehicle.verified_ping_at) return false;
+  const age = Date.now() - new Date(vehicle.verified_ping_at).getTime();
+  return age >= 0 && age < 5 * 60e3;
+};

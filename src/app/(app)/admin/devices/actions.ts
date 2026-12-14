@@ -21,17 +21,12 @@ export async function registerDevice(form: FormData) {
   redirect(`/admin/devices?registered=${dev.id}`);
 }
 
-/** Connection test / sync. Without real hardware the handshake is simulated: devices that report offline stay offline. */
+/** Connection checks require a configured connector and verified device data. */
 export async function syncDevice(id: number) {
   const user = await requireSchoolUser(["school_admin"]);
-  const [dev] = await sql<{ status: string; serial_no: string }[]>`select status, serial_no from biometric_devices where id = ${id} and school_id = ${user.schoolId}`;
-  if (!dev) redirect("/admin/devices");
-  const reachable = dev.status !== "error";
-  await sql`update biometric_devices set status = ${reachable ? "online" : "error"}, last_sync_at = case when ${reachable} then now() else last_sync_at end where id = ${id}`;
-  if (reachable) await sql`update attendance_exceptions set status = 'resolved', resolution = 'Punches received after device sync' where device_id = ${id} and status = 'open' and issue like 'Device offline%'`;
-  await audit(user, reachable ? "device.synced" : "sync.biometric_failed", "device", dev.serial_no, {}, reachable ? "info" : "critical");
-  revalidatePath("/admin/devices");
-  redirect(`/admin/devices?${reachable ? "synced" : "failed"}=${id}`);
+  const [device] = await sql`select id from biometric_devices where id = ${id} and school_id = ${user.schoolId}`;
+  if (!device) redirect("/admin/devices");
+  redirect(`/admin/devices?unavailable=${id}`);
 }
 
 export async function setDeviceStatus(id: number, status: "offline" | "error") {
@@ -48,4 +43,34 @@ export async function removeDevice(id: number, form: FormData) {
   await audit(user, "device.removed", "device", id, {}, "warning");
   revalidatePath("/admin/devices");
   redirect("/admin/devices?removed=1");
+}
+
+export async function mapStaffDevice(deviceId: number, form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const mapping = z.object({ person: z.string().trim().min(1).max(80), employee: z.coerce.number().int().positive() })
+    .safeParse({ person: form.get("person"), employee: form.get("employee") });
+  if (!mapping.success) redirect(`/admin/devices?map=${deviceId}&error=mapping`);
+  const { person, employee } = mapping.data;
+  const [saved] = await sql`
+    insert into biometric_staff_links (device_id, person_code, employee_id)
+    select d.id, ${person}, e.id from biometric_devices d join employees e on e.school_id = d.school_id
+    where d.id = ${deviceId} and d.school_id = ${user.schoolId} and d.consent_confirmed
+      and e.id = ${employee} and e.status = 'active'
+    on conflict do nothing returning device_id`;
+  if (!saved) redirect(`/admin/devices?map=${deviceId}&error=mapping`);
+  await audit(user, "device.staff_mapped", "device", deviceId, { employee });
+  redirect(`/admin/devices?map=${deviceId}&mapped=1`);
+}
+
+export async function removeStaffDeviceMapping(deviceId: number, form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const person = String(form.get("person") ?? "");
+  if (person.length > 0 && person.length <= 80) {
+    const [removed] = await sql<{ employee_id: number }[]>`
+      delete from biometric_staff_links m using biometric_devices d
+      where m.device_id = d.id and d.id = ${deviceId} and d.school_id = ${user.schoolId}
+        and m.person_code = ${person} returning m.employee_id`;
+    if (removed) await audit(user, "device.staff_unmapped", "device", deviceId, { employee: removed.employee_id });
+  }
+  redirect(`/admin/devices?map=${deviceId}`);
 }

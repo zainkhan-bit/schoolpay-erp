@@ -27,6 +27,9 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
   if (!t) notFound();
   const replies = await sql<{ id: number; body: string; attachment_name: string; created_at: string; name: string | null; staff: boolean }[]>`
     select r.id, r.body, r.attachment_name, r.created_at::text, u.name, u.role = 'super_admin' as staff from support_replies r left join users u on u.id = r.user_id where r.ticket_id = ${t.id} order by r.created_at`;
+  const files = await sql<{ id: number; reply_id: number | null; name: string }[]>`select id, reply_id, name from support_attachments where ticket_id = ${t.id}`;
+  const download = (replyId: number | null) => files.filter((file) => file.reply_id === replyId).map((file) =>
+    <a key={file.id} className="block text-xs font-bold text-brand underline" href={`/support/${t.id}/files/${file.id}`}>{file.name}</a>);
   const ref = `SUP-${String(t.id).padStart(4, "0")}`;
   const closed = t.status === "resolved" || t.status === "closed";
   const mine = t.user_id === user.id;
@@ -36,16 +39,17 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
       {sp.created && <div className="mb-4"><Notice>Ticket {ref} created. We usually reply within one working day.</Notice></div>}
       {sp.replied && <div className="mb-4"><Notice>Reply sent.</Notice></div>}
       {sp.thanks && <div className="mb-4"><Notice>Thank you for the feedback.</Notice></div>}
+      {sp.error === "attachment" && <Notice tone="coral">Choose a PDF, PNG, or JPEG under 2 MB.</Notice>}
       {sp.error === "body" && <div className="mb-4"><Notice tone="coral">Write a reply first.</Notice></div>}
       {sp.error === "closed" && <div className="mb-4"><Notice tone="coral">Closed tickets can’t be reopened. Create a new ticket instead.</Notice></div>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
           <Card className="p-6">
-            <div className="flex items-start gap-3"><Avatar name={t.author ?? "User"} size={36} /><div><p className="text-[13px] font-bold text-ink">{t.author ?? "Deleted user"} <span className="font-normal text-muted">· {dateTime(t.created_at)}</span></p><p className="mt-2 text-[13px] whitespace-pre-line text-ink">{t.body}</p></div></div>
+            <div className="flex items-start gap-3"><Avatar name={t.author ?? "User"} size={36} /><div><p className="text-[13px] font-bold text-ink">{t.author ?? "Deleted user"} <span className="font-normal text-muted">· {dateTime(t.created_at)}</span></p><p className="mt-2 text-[13px] whitespace-pre-line text-ink">{t.body}</p>{download(null)}</div></div>
           </Card>
           {replies.map((r) => (
             <Card key={r.id} className={`p-6 ${r.staff ? "border-brand/40 bg-mint/30" : ""}`}>
-              <div className="flex items-start gap-3"><Avatar name={r.name ?? "User"} size={36} /><div><p className="text-[13px] font-bold text-ink">{r.name ?? "Deleted user"} {r.staff && <Badge>School Pay support</Badge>} <span className="font-normal text-muted">· {dateTime(r.created_at)}</span></p><p className="mt-2 text-[13px] whitespace-pre-line text-ink">{r.body}</p>{r.attachment_name && <p className="mt-2 text-[11px] text-muted">📎 {r.attachment_name}</p>}</div></div>
+              <div className="flex items-start gap-3"><Avatar name={r.name ?? "User"} size={36} /><div><p className="text-[13px] font-bold text-ink">{r.name ?? "Deleted user"} {r.staff && <Badge>School Pay support</Badge>} <span className="font-normal text-muted">· {dateTime(r.created_at)}</span></p><p className="mt-2 text-[13px] whitespace-pre-line text-ink">{r.body}</p>{download(r.id)}{r.attachment_name && !files.some((file) => file.reply_id === r.id) && <p className="mt-2 text-[11px] text-muted">{r.attachment_name} · filename only</p>}</div></div>
             </Card>
           ))}
           {!closed || user.role === "super_admin" ? (
@@ -53,7 +57,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
               <CardHeader title="Reply" subtitle="Avoid passwords and sensitive student data" />
               <form action={replyTicket.bind(null, t.id)} className="mt-4 space-y-4">
                 <FormField label="Reply" name="body"><Textarea id="body" name="body" rows={4} required placeholder="Enter reply" /></FormField>
-                <FormField label="Attachment" name="attachment" hint="(optional file)"><Input id="attachment" name="attachment" type="file" className="py-2" /></FormField>
+                <FormField label="Attachment" name="attachment" hint="(optional file)"><Input id="attachment" name="attachment" type="file" accept="application/pdf,image/jpeg,image/png" className="py-2" /></FormField>
                 <SubmitButton>Send reply</SubmitButton>
               </form>
             </Card>

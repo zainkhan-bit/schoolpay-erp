@@ -29,7 +29,7 @@ A multi-tenant school ERP platform where each school runs its own workspace for 
 ## Tech stack
 - **Next.js 16** (App Router, server components and server actions) with **React 19** and **TypeScript**
 - **Tailwind CSS v4** design tokens taken from the Figma file
-- **PostgreSQL** (local or Supabase) through `postgres`; every school-owned row carries `school_id`, and Row Level Security is on for every table with no public policies
+- **PostgreSQL** (local) through `postgres`; every school-owned row carries `school_id`, and Row Level Security is on for every table with no public policies
 - **zod** validation on every form, **bcrypt** passwords, hashed session and reset tokens, account lockout, optional two-step sign-in, idle timeout and a full audit log
 - **Claude** (`claude-opus-5-5`) for the optional AI assistant; it falls back to built-in drafts when no API key is set
 - **Vitest** unit tests and **Playwright** end-to-end tests
@@ -57,15 +57,6 @@ All demo accounts use the password `SchoolPay#2026`.
 | Parent (two children) | parent@cedar.edu.pk |
 | Student | student@cedar.edu.pk |
 
-### Supabase
-The Supabase project keeps School Pay in its own `schoolpay` schema, so it does not touch other tables in `public`.
-Use the **Session pooler** connection string (port 5432) and set:
-```bash
-DATABASE_URL=postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
-DB_SCHEMA=schoolpay
-npm run db:reset    # only if you want to reload the demo data
-```
-
 ## Tests
 ```bash
 npm run typecheck && npm run lint
@@ -79,8 +70,6 @@ npm run build
 npm run start:cluster             # one server process per CPU core on $PORT (default 3000)
 npm run load-test -- http://localhost:3000 50 15   # 50 simultaneous users for 15 seconds
 ```
-On Vercel the platform scales instances automatically; with Supabase use the transaction pooler URL (port 6543).
-
 Measured on a 4-core machine with the demo data: about 170 pages per second with 50 simultaneous users (typical page 230 ms), and 200 simultaneous users served with no errors. Single page renders take 8 to 30 ms on the server.
 
 ## Project layout
@@ -101,6 +90,12 @@ No real money moves and no messages leave the system in the demo:
 - **SMS** campaigns are recorded as delivered notification jobs. **Email and WhatsApp alerts** are queued and logged as "demo" until their keys are set (see below).
 - **Sign-in emails** (two-step codes, password reset and invite links) are shown on screen until SMTP is set up (see below).
 - **Bus GPS** is simulated from the trip's start time along the route's stops.
+
+## Scheduled reports
+
+In **School Admin → Reports**, choose report types and eligible school accounts, then enable delivery for a weekday and time in the school's timezone. Older schedules with free-text recipients stay paused until an administrator selects school accounts.
+
+Apply the database migrations with `npm run db:migrate`. Configure SMTP and set `CRON_SECRET`, then configure your scheduler to call `GET /api/cron/notifications` with `Authorization: Bearer <CRON_SECRET>` every five minutes. The app checks the latest occurrence within a 24-hour catch-up window and queues it once. Report emails link to a sign-in-protected pack for the previous seven complete school-local dates. The Reports screen shows demo, queued, sent, and failure outcomes. Failed deliveries use the existing notification retry policy.
 
 ## Academic calendar and teacher cover
 
@@ -132,8 +127,8 @@ Applicants without an account get admission decisions by email.
    Details: {{4}}
    Thank you.
    ```
-   Give sample values (e.g. "Cedar School", "Fee voucher issued", "December fee voucher for Ali: PKR 8,500, due 10 Dec.", "https://schoolpay-erp.vercel.app/parent/fees") and submit. Approval usually takes minutes.
-5. In Vercel → Project → Settings → Environment Variables add `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `CRON_SECRET` (any long random text), then redeploy. If you named the template differently, also set `WHATSAPP_TEMPLATE` (and `WHATSAPP_TEMPLATE_LANG`).
+   Give sample values (e.g. "Cedar School", "Fee voucher issued", "December fee voucher for Ali: PKR 8,500, due 10 Dec.", "http://localhost:3000/parent/fees") and submit. Approval usually takes minutes.
+5. Add `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `CRON_SECRET` (any long random text) to `.env.local`, then restart the app. If you named the template differently, also set `WHATSAPP_TEMPLATE` (and `WHATSAPP_TEMPLATE_LANG`). For scheduled delivery, call `/api/cron/notifications` with `Authorization: Bearer <CRON_SECRET>` from a scheduler.
 6. To message any parent (not only test numbers), add your school's own phone number in WhatsApp Manager, verify the business and add a payment method. Meta charges per utility message.
 
 ## Sign-in security
@@ -147,10 +142,26 @@ Applicants without an account get admission decisions by email.
 - Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
 - My account shows signed-in devices, with "Sign out all other devices".
 - Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`: in development `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`, in production none unless set). The demo sign-in buttons on /login follow `SHOW_DEMO_ACCOUNTS` the same way, and `npm run db:seed` refuses to wipe a non-local database unless `ALLOW_DEMO_SEED=yes`. Every other account needs real email, an authenticator app or a backup code.
-- The built-in payment provider page is a simulator. Before taking real payments, set `PAYMENTS_LIVE=1` so only the provider's signed webhook can confirm a payment.
+- The built-in payment provider page is a simulator. JazzCash and Easypaisa wallet checkout uses server-side provider confirmation.
 - Local test servers can set `RATE_LIMITS=off` so the test suite can sign in many times from the same machine.
 - Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
 
 ## Team
 - M. Zain Khan (66157)
 - Sameer Abdullah (64860)
+
+## Audit remediation rollout
+
+Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Set `PAYMENTS_LIVE=1` and configure `PAYMENT_WALLET_MERCHANTS` as a JSON object keyed by numeric school ID. Each school entry can have a `JazzCash` object with `sandbox`, `merchant`, `password`, `salt` and optional `transactionType`, and an `Easypaisa` object with `sandbox`, `username`, `password`, `store` and `account`. Use strings for merchant identifiers and credentials and a boolean for `sandbox`. Keep credentials in server environment variables. Match each school gateway's enabled, connected and test/live settings. Set `PAYMENTS_SANDBOX=1` only with a disposable database. Validate each merchant's provisioned REST contract in sandbox before production rollout. Parent checkout's status button polls the provider. When a response lacks proof of settlement or the invoice changes concurrently, finance must review the reference in the provider portal before posting a payment. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
+
+Backup requests are durable queue records. Only a verified artifact appears as restorable, and audit-only legacy rows do not count as snapshots. Configure `BACKUP_PRIVATE_DIR` as an absolute path on a private local volume with mode 0700, `BACKUP_KEY_HEX` as a 32-byte key in hex, and `BACKUP_STAGING_URL` as a separate PostgreSQL database named `schoolpay_restore_*`. Run `npm run backup:work` from the project root on a scheduler. Keep the key and matching migrations available for recovery. The worker encrypts a school snapshot and rehearses recovery before marking it verified. A Super Admin must approve a school restore request. The worker restores it into a new staging schema listed on the platform backups screen. Retain or remove staging schemas under your operational recovery procedure. Restores leave the source database intact.
+
+The normalized device bridge accepts JSON at `POST /api/device-events`. Configure `DEVICE_BRIDGE_KEYS` as JSON mapping each school slug to its own bridge key of at least 32 characters. Keep these keys on the server and approved bridge only. The bridge signs the exact UTF-8 body with HMAC-SHA256 over `timestamp + "." + body`, using Unix milliseconds in `X-Device-Timestamp` and hex in `X-Device-Signature`. The common event fields are `kind`, `school`, `device`, `id` and `observedAt` (ISO-8601 with zone). A `gps` event also sends `latitude`, `longitude` and optional speed in km/h. A `biometric` event sends a mapped staff `person` identifier and `direction` of `in` or `out`. School Admins link each terminal person code to an employee in Biometric devices → Staff mappings before processing staff punches. Unknown people and conflicts are recorded for review, and the bridge never replaces manual or QR attendance. The bridge accepts normalized events. Vendor connectivity, physical hardware validation, and student biometric workflows require separate integration work.
+
+Applicant status requires access to the email supplied on the application. Configure SMTP for real access codes. Phone-only applicants can continue through the school office. Support attachments accept PDF, JPEG and PNG files up to 2 MB and use ticket-scoped authenticated downloads.
+
+Bank statement imports use a normalized UTF-8 CSV with the header `reference,amount`. Amounts are positive PKR credits with up to two decimal places. Upload at Finance → Reconciliation → Import bank statement, review the preview, then confirm exact matches. Unmatched or ambiguous items stay available for manual review. Imports match existing completed online or bank payments and never create payments.
+
+Automatic student profile retention is off until a School Admin enables it under Settings & security. Use the student profile to place or remove a hold. The authenticated notifications cron processes up to 250 eligible archived profiles per run. It removes identifying fields on the student profile and detaches account and guardian links, preserving academic and finance rows, admission identifiers and the audit trail. Linked accounts, guardian records, source documents and prior encrypted backups have their own lifecycle and are outside this worker. Apply migration 0026 before enabling.
+
+Urdu workspace settings apply to the shared navigation, standard page headings, language preferences and bank import controls. English remains the fallback for untranslated workflow text. The school’s direction setting can override automatic right-to-left layout. Payroll and platform billing record verified or manually confirmed accounting outcomes within their existing role workflows.

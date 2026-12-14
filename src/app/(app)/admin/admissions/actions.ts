@@ -8,8 +8,8 @@ import { queueDirect } from "@/lib/delivery";
 
 /** Applicants have no account yet, so their updates go to the email address on the form. */
 async function tellApplicant(schoolId: number, a: { guardian_email: string; guardian_name: string; student_name: string }, ref: string, title: string, body: string) {
-  if (!a.guardian_email) return;
-  await queueDirect({ schoolId, channel: "email", recipient: a.guardian_email, category: "admissions", title: `${title} (${ref})`, body: `Dear ${a.guardian_name}, ${body}`, link: "/" });
+  if (!a.guardian_email) return false;
+  return queueDirect({ schoolId, channel: "email", recipient: a.guardian_email, category: "admissions", title: `${title} (${ref})`, body: `Dear ${a.guardian_name}, ${body}`, link: "/apply/status" });
 }
 
 async function load(schoolId: number, ref: string) {
@@ -43,7 +43,9 @@ export async function approveApplication(ref: string) {
     // Claim the application first so a double click or a second admin can't enrol the same child twice,
     // and number admissions under a per-school lock so two approvals at once can't collide.
     const [claimed] = await tx`update applications set status = 'approved', reviewed_by = ${user.id}, reviewed_at = now()
-      where id = ${a.id} and status in ('submitted','under_review') returning id`;
+      where id = ${a.id} and status in ('submitted','under_review')
+        and exists (select 1 from application_checks where application_id = applications.id)
+        and not exists (select 1 from application_checks where application_id = applications.id and not done) returning id`;
     if (!claimed) return null;
     await tx`select pg_advisory_xact_lock(${user.schoolId}, 1001)`;
     const [section] = await tx<{ id: number }[]>`
@@ -71,40 +73,44 @@ export async function approveApplication(ref: string) {
         insert into invoices (school_id, student_id, invoice_no, period, issued_on, due_on, amount, status)
         values (${user.schoolId}, ${st.id}, 'INV-' || lpad(nextval(pg_get_serial_sequence('invoices','id'))::text, 6, '0'),
           to_char(current_date, 'FMMonth YYYY'), current_date, current_date + 10, ${total}, 'unpaid') returning id`;
+      await tx`update applications set initial_invoice_id = ${inv.id} where id = ${a.id}`;
       for (const l of lines) await tx`insert into invoice_lines (invoice_id, description, amount) values (${inv.id}, ${l.name}, ${l.amount})`;
     }
     return st.id;
   });
   if (studentId === null) redirect(`/admin/admissions/${ref}`);
-  await tellApplicant(user.schoolId, a, ref, "Admission approved", `${a.student_name}'s admission has been approved. The school office will share the fee voucher and parent portal sign-in with you.`);
+  const queued = await tellApplicant(user.schoolId, a, ref, "Admission approved", `${a.student_name}'s admission has been approved. The school office will share the fee voucher and parent portal sign-in with you.`);
   await audit(user, "admission.approved", "application", ref, { student_id: studentId });
   revalidatePath("/admin/admissions");
-  redirect(`/admin/admissions/${ref}?approved=1`);
+  redirect(`/admin/admissions/${ref}?approved=1&email=${queued ? "queued" : "unavailable"}`);
 }
 
 export async function requestChanges(ref: string, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const note = String(form.get("note") ?? "").trim().slice(0, 500);
-  if (!note) redirect(`/admin/admissions/${ref}?error=note`);
+  if (note.length < 5) redirect(`/admin/admissions/${ref}?error=note`);
   const a = await load(user.schoolId, ref);
   if (!a) return;
-  await sql`update applications set status = 'changes_requested', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status <> 'approved'`;
-  await tellApplicant(user.schoolId, a, ref, "Changes needed on your application", `the school needs a few changes to ${a.student_name}'s application: ${note}`);
+  const [changed] = await sql`update applications set status = 'changes_requested', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status in ('submitted','under_review') returning id`;
+  if (!changed) redirect(`/admin/admissions/${ref}`);
+  const queued = await tellApplicant(user.schoolId, a, ref, "Changes needed on your application", `the school needs a few changes to ${a.student_name}'s application: ${note}`);
   await audit(user, "admission.changes_requested", "application", ref, { note });
   revalidatePath("/admin/admissions");
-  redirect(`/admin/admissions/${ref}`);
+  redirect(`/admin/admissions/${ref}?email=${queued ? "queued" : "unavailable"}`);
 }
 
 export async function rejectApplication(ref: string, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const note = String(form.get("note") ?? "").trim().slice(0, 500);
+  if (note.length < 5) redirect(`/admin/admissions/${ref}?error=note`);
   const a = await load(user.schoolId, ref);
   if (!a) return;
-  await sql`update applications set status = 'rejected', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status <> 'approved'`;
-  await tellApplicant(user.schoolId, a, ref, "Admission decision", `we are sorry, ${a.student_name}'s application was not accepted this time.${note ? ` Note from the school: ${note}` : ""}`);
+  const [changed] = await sql`update applications set status = 'rejected', decision_note = ${note}, reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status in ('submitted','under_review') returning id`;
+  if (!changed) redirect(`/admin/admissions/${ref}`);
+  const queued = await tellApplicant(user.schoolId, a, ref, "Admission decision", `we are sorry, ${a.student_name}'s application was not accepted this time.${note ? ` Note from the school: ${note}` : ""}`);
   await audit(user, "admission.rejected", "application", ref, { note }, "warning");
   revalidatePath("/admin/admissions");
-  redirect(`/admin/admissions/${ref}`);
+  redirect(`/admin/admissions/${ref}?email=${queued ? "queued" : "unavailable"}`);
 }
 
 export async function reopenApplication(ref: string) {

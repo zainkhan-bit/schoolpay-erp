@@ -6,7 +6,8 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Field, FieldGrid } from "@/components/ui/field";
-import { Notice, Textarea } from "@/components/ui/form";
+import { DecisionNote } from "@/components/features/decision-note";
+import { Notice } from "@/components/ui/form";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, dateTime, dayMonth } from "@/lib/format";
@@ -25,6 +26,7 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
   if (!data) notFound();
   const { app, checks, possibleDuplicates } = data;
   const files = await sql<{ id: number; name: string; size: number }[]>`select f.id, f.name, f.size from application_files f join applications a on a.id = f.application_id where a.ref_no = ${ref} and a.school_id = ${user.schoolId} order by f.id`;
+  const [invoice] = app.student_id ? await sql<{ invoice_no: string }[]>`select i.invoice_no from applications a join invoices i on i.id = a.initial_invoice_id where a.id = ${app.id} and i.school_id = ${user.schoolId}` : [];
   const done = checks.filter((c) => c.done).length;
   const ready = done === checks.length && checks.length > 0;
   const open = ["submitted", "under_review"].includes(app.status);
@@ -42,9 +44,11 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
     <>
       <PageHeader title="Admission review" subtitle={`Application ${app.ref_no} · Submitted ${dayMonth(app.submitted_at)}`} />
       <div className="mb-4 flex flex-col gap-2">
-        {sp.approved && <Notice>Approved and enrolled. A student record and the first fee invoice were created.</Notice>}
+        {sp.approved && app.status === "approved" && <Notice>Approved and enrolled. {invoice ? "The first fee invoice is ready." : "The student record is ready."}</Notice>}
+        {sp.email === "queued" && <Notice>Guardian email queued.</Notice>}
+        {sp.email === "unavailable" && <Notice tone="amber">Guardian email unavailable. Follow up with the guardian directly.</Notice>}
         {sp.error === "checks" && <Notice tone="coral">Complete every verification check before approving.</Notice>}
-        {sp.error === "note" && <Notice tone="coral">Write what the guardian should change.</Notice>}
+        {sp.error === "note" && <Notice tone="coral">Enter a decision reason of at least five characters.</Notice>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,760fr)_minmax(0,376fr)]">
@@ -73,25 +77,27 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
           {open && (
             <>
               <p className="mt-2 text-[11px] text-muted">{ready ? "All mandatory checks are complete." : "Complete the verification checklist before approving."}</p>
-              <div className="mt-5 grid grid-cols-2 gap-3">
+              {!ready && <ul className="mt-2 list-disc pl-5 text-xs">{checks.filter((check) => !check.done).map((check) => <li key={check.id}>{check.label}</li>)}</ul>}
+              <details className="mt-3 text-xs">
+                <summary className="cursor-pointer font-bold">Approval email preview</summary>
+                <p className="mt-2">{app.guardian_email ? `To ${app.guardian_email}` : "No guardian email on file"}</p>
+                <p>Dear {app.guardian_name}, {app.student_name}&apos;s admission has been approved. The school office will share the fee voucher and parent portal sign-in with you.</p>
+              </details>
+              <div className="mt-4">
                 <form action={approveApplication.bind(null, app.ref_no)}>
                   <Button className="w-full" disabled={!ready}>Approve &amp; enroll</Button>
                 </form>
-                <a href="#note" className="flex h-[42px] items-center justify-center rounded-12 border border-line bg-paper text-[12px] font-bold text-ink hover:bg-canvas">Request changes</a>
               </div>
-              <form action={requestChanges.bind(null, app.ref_no)} className="mt-3">
-                <label htmlFor="note" className="text-[10px] font-bold text-muted">NOTE TO GUARDIAN</label>
-                <Textarea id="note" name="note" rows={2} placeholder="e.g. Upload a clearer copy of the birth certificate" className="mt-1" />
-                <div className="mt-2 flex gap-2">
-                  <Button variant="secondary" size="sm">Send change request</Button>
-                  <Button variant="ghost" size="sm" formAction={rejectApplication.bind(null, app.ref_no)}>Reject</Button>
-                </div>
-              </form>
+              <DecisionNote action={requestChanges.bind(null, ref)} label="Request changes" recipient={app.guardian_email} subject={`Changes needed on your application (${ref})`}
+                message={`Dear ${app.guardian_name}, the school needs a few changes to ${app.student_name}'s application: `} />
+              <DecisionNote action={rejectApplication.bind(null, ref)} label="Reject application" recipient={app.guardian_email} subject={`Admission decision (${ref})`}
+                message={`Dear ${app.guardian_name}, we are sorry, ${app.student_name}'s application was not accepted this time. Note from the school: `} danger />
             </>
           )}
           {app.status === "approved" && (
             <div className="mt-3 rounded-12 bg-mint px-4 py-3">
               <p className="text-[12px] font-bold text-brand">{app.student_name} is enrolled.</p>
+              {invoice && <Link href={`/invoices/${invoice.invoice_no}`} className="mr-3 text-xs font-bold text-brand underline">Open first fee invoice</Link>}
               {app.student_id && <Link href={`/admin/students/${app.student_id}`} className="mt-1 inline-block text-[11px] font-bold text-brand underline">Open student profile</Link>}
             </div>
           )}

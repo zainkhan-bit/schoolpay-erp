@@ -17,13 +17,11 @@ test("teacher saves a register and the parent gets an absence alert", async ({ b
     const errors = trackErrors(teacher);
     await signIn(teacher, "teacher@cedar.edu.pk");
     await teacher.goto(`/teacher/attendance?section=16&date=${day}`);
-    await teacher.click('button:has-text("Mark all present")');
+    await teacher.click('button:has-text("Mark unmarked present")');
     await teacher.locator('fieldset:has(legend:text("Status for Ayesha Malik")) label:has-text("Absent")').click();
     await teacher.click('button:has-text("Save attendance")');
-    await expect(teacher.locator("main")).toContainText(/Attendance saved for \d+ students · 1 absence alert sent/);
-    // Saving the same register again must not alert the parent twice.
-    await teacher.click('button:has-text("Save attendance")');
-    await expect(teacher.getByText(/^Attendance saved for \d+ students\.$/)).toBeVisible();
+    await expect(teacher.locator("main")).toContainText(/Attendance saved for \d+ students on \d{4}-\d{2}-\d{2} · 1 absence alert sent/);
+    await expect(teacher.getByRole("button", { name: "Save attendance" })).toBeDisabled();
     const [{ absent, present }] = await sql<{ absent: number; present: number }[]>`
       select count(*) filter (where status = 'absent')::int as absent, count(*) filter (where status = 'present')::int as present
       from attendance where on_date = ${day} and student_id in (select id from students where section_id = 16)`;
@@ -34,6 +32,12 @@ test("teacher saves a register and the parent gets an absence alert", async ({ b
     await signIn(parent, "parent@cedar.edu.pk");
     await parent.goto("/notifications");
     await expect(parent.locator("main")).toContainText("Ayesha Malik was marked absent");
+    const ayesha = teacher.getByRole("group", { name: "Status for Ayesha Malik" });
+    await ayesha.locator("label").filter({ hasText: "Late" }).click();
+    await teacher.getByRole("button", { name: "Save attendance" }).click();
+    await expect(teacher.getByText(/Attendance saved for 1 student on/)).toBeVisible();
+    await teacher.reload();
+    await expect(teacher.getByRole("group", { name: "Status for Ayesha Malik" }).getByRole("radio", { name: "Late" })).toBeChecked();
     expect(errors).toEqual([]);
   } finally {
     await sql`delete from attendance where on_date = ${day} and student_id in (select id from students where section_id = 16)`;
@@ -93,12 +97,17 @@ test("accountant takes a counter payment over two invoices and both get their ow
     await signIn(page, "accounts@cedar.edu.pk");
     await page.goto(`/accountant/collect?family=${s.guardian_id}&student=${s.id}`);
     await page.selectOption("#student_id", String(s.id));
+    await page.fill("#amount", "5000");
+    await expect(page.getByRole("button", { name: "Record payment" })).toBeDisabled();
+    await expect(page.locator("#amount-error")).toContainText("2,500");
     await page.fill("#amount", "2500");
+    await expect(page.getByRole("table", { name: "Invoice allocation" })).toContainText("1,500");
     await page.selectOption("#method", "cash");
     await Promise.all([page.waitForURL(/\/receipts\/RCPT-\d+\?new=1/), page.click('button:has-text("Record payment")')]);
     const pays = await sql<{ receipt_no: string; amount: number }[]>`select receipt_no, amount::float from payments where invoice_id in ${sql(ids)} order by id`;
     expect(pays.map((p) => p.amount)).toEqual([1000, 1500]);
     expect(new Set(pays.map((p) => p.receipt_no)).size).toBe(2);
+    await expect(page.getByRole("link", { name: pays[1].receipt_no })).toBeVisible();
     const st = await sql<{ status: string }[]>`select status from invoices where id in ${sql(ids)}`;
     expect(st.every((x) => x.status === "paid")).toBe(true);
     // The next receipt number is free (a split payment must not use up the next payment's number).

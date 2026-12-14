@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireUser } from "@/lib/auth";
+import { typeMatches } from "../file-type";
 import { sql } from "@/lib/db";
 import { COMPLAINT_CATEGORIES, TICKET_CATEGORIES } from "@/lib/support-categories";
 
@@ -18,11 +19,12 @@ async function ticketFor(id: number) {
   return { user, t };
 }
 
-function attachmentName(form: FormData) {
+async function readAttachment(form: FormData) {
   const f = form.get("attachment");
-  if (!(f instanceof File) || f.size === 0) return "";
-  if (f.size > 2 * 1024 * 1024) return null;
-  return f.name.slice(0, 120);
+  if (!(f instanceof File) || f.size === 0) return undefined;
+  if (f.size > 2 * 1024 * 1024 || !["application/pdf", "image/jpeg", "image/png"].includes(f.type)) return null;
+  const data = Buffer.from(await f.arrayBuffer());
+  return typeMatches(data, f.type) ? { name: f.name.slice(0, 120), data } : null;
 }
 
 export async function createTicket(form: FormData) {
@@ -36,12 +38,16 @@ export async function createTicket(form: FormData) {
   }).safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
   if (!d.success) redirect(`/support/new?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
   if (/password\s*[:=]|\b\d{5}-\d{7}-\d\b/i.test(d.data.body)) redirect("/support/new?error=sensitive");
-  const att = attachmentName(form);
+  const att = await readAttachment(form);
   if (att === null) redirect("/support/new?error=attachment");
   const [{ recent }] = await sql<{ recent: number }[]>`select count(*)::int as recent from support_tickets where user_id = ${user.id} and created_at > now() - interval '1 hour'`;
   if (recent >= 5) redirect("/support/new?error=rate");
-  const [t] = await sql<{ id: number }[]>`insert into support_tickets (school_id, user_id, subject, body, priority, status, category)
-    values (${user.schoolId}, ${user.id}, ${d.data.subject}, ${d.data.body + (att ? `\n\nAttachment: ${att}` : "")}, ${d.data.priority}, 'open', ${d.data.category}) returning id`;
+  const t = await sql.begin(async (tx) => {
+    const [ticket] = await tx<{ id: number }[]>`insert into support_tickets (school_id, user_id, subject, body, priority, status, category)
+    values (${user.schoolId}, ${user.id}, ${d.data.subject}, ${d.data.body}, ${d.data.priority}, 'open', ${d.data.category}) returning id`;
+    if (att) await tx`insert into support_attachments (ticket_id, name, data) values (${ticket.id}, ${att.name}, ${att.data})`;
+    return ticket;
+  });
   await sql`insert into notifications (user_id, title, body, link) select id, 'New support ticket', ${`${user.schoolName ?? "A school"}: ${d.data.subject}`}, ${`/support/${t.id}`} from users where role = 'super_admin' and status = 'active'`;
   await audit(user, "ticket.created", "support_ticket", t.id, { category: d.data.category, priority: d.data.priority });
   redirect(`/support/${t.id}?created=1`);
@@ -51,10 +57,12 @@ export async function replyTicket(id: number, form: FormData) {
   const { user, t } = await ticketFor(id);
   const body = String(form.get("body") ?? "").trim();
   if (body.length < 2 || body.length > 4000) redirect(`/support/${id}?error=body#reply`);
-  const att = attachmentName(form);
+  const att = await readAttachment(form);
   if (att === null) redirect(`/support/${id}?error=attachment#reply`);
   await sql.begin(async (tx) => {
-    await tx`insert into support_replies (ticket_id, user_id, body, attachment_name) values (${id}, ${user.id}, ${body}, ${att})`;
+    const [reply] = await tx<{ id: number }[]>`insert into support_replies (ticket_id, user_id, body, attachment_name)
+      values (${id}, ${user.id}, ${body}, ${att?.name ?? ""}) returning id`;
+    if (att) await tx`insert into support_attachments (ticket_id, reply_id, name, data) values (${id}, ${reply.id}, ${att.name}, ${att.data})`;
     const next = user.role === "super_admin" ? "pending" : t.status === "resolved" || t.status === "closed" ? t.status : "open";
     await tx`update support_tickets set status = ${next}, updated_at = now() where id = ${id}`;
   });

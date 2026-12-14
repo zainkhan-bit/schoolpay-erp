@@ -17,8 +17,6 @@ type Coord = { id: number; name: string; email: string; campus_id: number | null
 const GRANTS: [keyof Coord, string, string][] = [
   ["students", "Student management", "Student directory, attendance register and timetables"],
   ["staff", "Staff management", "Staff attendance, QR sessions and teacher complaints"],
-  ["finance", "Financial access", "Fee balances and collection summaries"],
-  ["credentials", "Account credentials", "Reset passwords and resend invitations"],
 ];
 
 export default async function CoordinatorsPage({ searchParams }: PageProps<"/admin/coordinators">) {
@@ -46,7 +44,7 @@ export default async function CoordinatorsPage({ searchParams }: PageProps<"/adm
             actions={<><SubmitButton>Save permissions</SubmitButton><ButtonLink href="/admin/users" variant="secondary">Back to users</ButtonLink></>}
           >
             <Card className="p-6">
-              <CardHeader title="Access management" subtitle="Financial and credential grants are off unless you turn them on" />
+              <CardHeader title="Access management" subtitle="Fee operations and credential resets stay with the Accounts and School Admin workspaces" />
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <FormField label="Coordinator" name="user_id">
                   <Select id="user_id" name="user_id" defaultValue={String(sel.id)}>{coords.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}</Select>

@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty";
 import { Input } from "@/components/ui/form";
 import { pkr } from "@/lib/format";
-import { getFamilyAccount, nextReceiptNo, searchFamilies } from "@/lib/queries/fees";
+import { getFamilyAccount, searchFamilies } from "@/lib/queries/fees";
 import { sql } from "@/lib/db";
 import { PaymentForm } from "./payment-form";
 import { FilterForm } from "@/components/ui/filter-form";
@@ -23,7 +23,6 @@ export async function FeeCollection({ schoolId, basePath, cashierName, q, guardi
   const hits = q && !gid ? await searchFamilies(schoolId, q) : [];
   if (!gid && hits.length === 1) gid = hits[0].guardian_id;
   const account = gid ? await getFamilyAccount(schoolId, gid) : null;
-  const receiptNo = account ? await nextReceiptNo() : "";
   const defaultStudent = studentId ?? account?.children.slice().sort((a, b) => b.balance - a.balance)[0]?.id ?? 0;
   const oldest = account?.invoices.filter((i) => i.balance > 0).sort((a, b) => +new Date(a.due_on) - +new Date(b.due_on))[0];
   const familyName = account ? `${account.guardian.name.split(" ").slice(-1)[0]} family` : "";
@@ -126,9 +125,8 @@ export async function FeeCollection({ schoolId, basePath, cashierName, q, guardi
             <PaymentForm
               key={account.guardian.id}
               students={account.children.map((c) => ({ id: c.id, full_name: c.full_name, balance: Number(c.balance) }))}
-              invoices={account.invoices.map((i) => ({ id: i.id, student_id: i.student_id, period: i.period, balance: Number(i.balance), due_on: new Date(i.due_on).toISOString() }))}
+              invoices={account.openInvoices.map((i) => ({ id: i.id, student_id: i.student_id, invoice_no: i.invoice_no, period: i.period, status: i.status, balance: Number(i.balance), due_on: new Date(i.due_on).toISOString() }))}
               defaultStudent={defaultStudent}
-              nextReceipt={receiptNo}
             />
           </Card>
         </div>

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
+import { requirePermission } from "../permissions";
 import { sql } from "../db";
 import { pkr, todayISO } from "../format";
 import { safePath } from "@/lib/safe-path";
@@ -41,6 +42,7 @@ export async function addCashEntry(form: FormData) {
 
 export async function reversePayment(paymentId: number, form: FormData) {
   const user = await fin();
+  await requirePermission(user, "fees.refund");
   const reason = String(form.get("reason") ?? "").trim();
   if (reason.length < 5) redirect(`/accountant/cash-book?reverse=${paymentId}&error=reason`);
   const done = await sql.begin(async (tx) => {
@@ -124,7 +126,7 @@ export async function remindFamilies(form: FormData) {
   const notes = rows.filter((r) => r.user_id).map((r) => ({ user_id: r.user_id!, title: "Fee reminder", body: `Dear ${r.name}, ${pkr(r.balance)} is outstanding. Pay online from the Fees page.`, link: "/parent/fees" }));
   if (notes.length) await sql`insert into notifications ${sql(notes)}`;
   await sql`insert into notification_jobs (school_id, channel, audience, title, body, scheduled_for, status, recipients, delivered, created_by, sent_at)
-    values (${user.schoolId}, 'sms', 'outstanding', 'Fee reminder (selected families)', 'Manual reminder from the receivables queue', now(), 'sent', ${rows.length}, ${rows.length}, ${user.id}, now())`;
+    values (${user.schoolId}, 'sms', 'outstanding', 'Fee reminder (selected families)', 'Manual reminder from the receivables queue', now(), 'sent', ${rows.length}, 0, ${user.id}, now())`;
   await audit(user, "invoices.reminders_sent", "guardian", ids.join(","), { count: rows.length });
   redirect(`/accountant/invoices?reminded=${rows.length}`);
 }
@@ -177,6 +179,7 @@ export async function reconcilePayments(form: FormData) {
 
 export async function requestRefund(form: FormData) {
   const user = await fin();
+  await requirePermission(user, "fees.refund");
   const d = z.object({
     receipt: z.string().trim().min(4).max(40),
     amount: z.coerce.number().positive().max(10_000_000),
@@ -198,6 +201,7 @@ export async function requestRefund(form: FormData) {
 
 export async function decideRefund(id: number, decision: "approved" | "rejected", back: string) {
   const user = await fin();
+  await requirePermission(user, "fees.refund");
   const target = back === "/accountant/refunds" ? back : "/accountant/reconciliation";
   if (user.role !== "school_admin") {
     const [own] = await sql`select 1 from refunds where id = ${id} and requested_by = ${user.id}`;

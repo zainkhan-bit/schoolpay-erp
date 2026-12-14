@@ -11,7 +11,7 @@ import { TICKET_CATEGORIES } from "@/lib/support-categories";
 import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Create support ticket · School Pay" };
-const ERR: Record<string, string> = { category: "Choose a category.", subject: "Enter a subject (5–120 characters).", body: "Describe the issue (at least 15 characters).", sensitive: "Remove passwords or CNIC numbers from the description before sending.", attachment: "Attachments must be under 2 MB.", rate: "You’ve opened several tickets in the last hour. Please add to an existing one." };
+const ERR: Record<string, string> = { category: "Choose a category.", subject: "Enter a subject (5–120 characters).", body: "Describe the issue (at least 15 characters).", sensitive: "Remove passwords or CNIC numbers from the description before sending.", attachment: "Choose a PDF, PNG, or JPEG under 2 MB.", rate: "You’ve opened several tickets in the last hour. Please add to an existing one." };
 
 export default async function NewTicketPage({ searchParams }: PageProps<"/support/new">) {
   const user = await requireUser();
@@ -35,7 +35,7 @@ export default async function NewTicketPage({ searchParams }: PageProps<"/suppor
               <FormField label="Priority" name="priority"><Select id="priority" name="priority" defaultValue="normal"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High (blocking work)</option></Select></FormField>
               <FormField label="Subject" name="subject" className="sm:col-span-2"><Input id="subject" name="subject" required placeholder="Enter subject" /></FormField>
               <FormField label="Description" name="body" className="sm:col-span-2"><Textarea id="body" name="body" rows={6} required placeholder="Describe the issue" /></FormField>
-              <FormField label="Attachment" name="attachment" hint="(optional, under 2 MB; the file name is recorded)" className="sm:col-span-2"><Input id="attachment" name="attachment" type="file" className="py-2" /></FormField>
+              <FormField label="Attachment" name="attachment" hint="(PDF, PNG, or JPEG under 2 MB)" className="sm:col-span-2"><Input id="attachment" name="attachment" type="file" accept="application/pdf,image/jpeg,image/png" className="py-2" /></FormField>
             </div>
           </Card>
         </BuilderLayout>

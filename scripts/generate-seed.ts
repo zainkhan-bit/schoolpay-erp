@@ -842,8 +842,8 @@ insert("school_settings", [
 const permissions = ["students.view", "students.edit", "admissions.approve", "fees.collect", "fees.refund", "attendance.mark", "attendance.edit", "exams.enter_marks", "exams.publish", "payroll.approve", "documents.issue", "settings.manage", "reports.view", "transport.manage", "library.manage"];
 const defaults: Record<string, string[]> = {
   school_admin: permissions,
-  teacher: ["students.view", "attendance.mark", "exams.enter_marks", "reports.view"],
-  accountant: ["students.view", "fees.collect", "fees.refund", "reports.view"],
+  teacher: ["students.view", "attendance.mark", "attendance.edit", "exams.enter_marks", "reports.view"],
+  accountant: ["students.view", "fees.collect", "fees.refund", "payroll.approve", "reports.view"],
   hr_officer: ["payroll.approve", "documents.issue", "reports.view"],
   librarian: ["students.view", "library.manage"],
   transport_manager: ["students.view", "transport.manage"],

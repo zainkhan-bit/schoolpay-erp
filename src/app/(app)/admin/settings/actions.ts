@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
+import { requestTenantBackup } from "@/lib/tenant-backups";
 import { sql } from "@/lib/db";
 import { getSetting, saveSetting } from "@/lib/settings";
 
@@ -20,7 +21,7 @@ export async function saveSecurity(form: FormData) {
   }).safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`/admin/settings?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
   const current = await getSetting(user.schoolId, "security");
-  const next = { ...current, sessionTimeoutMinutes: d.data.timeout, mfaRequiredRoles: MFA[d.data.mfa], retentionYears: d.data.retention, passwordMinLength: d.data.min_length };
+  const next = { ...current, sessionTimeoutMinutes: d.data.timeout, mfaRequiredRoles: MFA[d.data.mfa], retentionYears: d.data.retention, automaticRetention: form.get("automatic_retention") === "on", passwordMinLength: d.data.min_length };
   await sql`update schools set name = ${d.data.school_name} where id = ${user.schoolId}`;
   await saveSetting(user.schoolId, "security", next);
   const weakened = next.mfaRequiredRoles.length < current.mfaRequiredRoles.length || next.sessionTimeoutMinutes > current.sessionTimeoutMinutes;
@@ -45,9 +46,9 @@ export async function revokeOtherSessions() {
 
 export async function runBackup() {
   const user = await requireSchoolUser(["school_admin"]);
-  const [c] = await sql<{ n: number }[]>`select (select count(*) from students where school_id = ${user.schoolId}) + (select count(*) from invoices where school_id = ${user.schoolId}) + (select count(*) from payments where school_id = ${user.schoolId}) as n`;
-  await audit({ id: user.id, schoolId: user.schoolId }, "tenant.backup", "school", user.schoolId, { records: Number(c.n) });
-  redirect("/admin/settings?backup=1");
+  const request = await requestTenantBackup(user.schoolId, user.id);
+  if (request) await audit(user, "tenant.backup_requested", "tenant_backup", request.id);
+  redirect(`/admin/settings/backup?queued=${request ? "new" : "existing"}`);
 }
 
 export async function saveLocalization(form: FormData) {

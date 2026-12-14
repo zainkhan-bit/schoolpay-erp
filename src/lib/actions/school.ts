@@ -200,10 +200,10 @@ export async function saveCoordinator(form: FormData) {
   const g = (k: string) => form.get(k) === "on";
   await sql`
     insert into coordinator_grants (user_id, school_id, campus_id, students, staff, finance, credentials, updated_by)
-    values (${u.id}, ${user.schoolId}, ${campus}, ${g("students")}, ${g("staff")}, ${g("finance")}, ${g("credentials")}, ${user.id})
+    values (${u.id}, ${user.schoolId}, ${campus}, ${g("students")}, ${g("staff")}, false, false, ${user.id})
     on conflict (user_id) do update set campus_id = excluded.campus_id, students = excluded.students, staff = excluded.staff,
-      finance = excluded.finance, credentials = excluded.credentials, updated_by = excluded.updated_by, updated_at = now()`;
-  await audit(user, "coordinator.permissions_saved", "user", u.id, { campus, students: g("students"), staff: g("staff"), finance: g("finance"), credentials: g("credentials") }, "warning");
+      updated_by = excluded.updated_by, updated_at = now()`;
+  await audit(user, "coordinator.permissions_saved", "user", u.id, { campus, students: g("students"), staff: g("staff") }, "warning");
   redirect(`/admin/coordinators?user=${u.id}&saved=1`);
 }
 
@@ -248,16 +248,22 @@ export async function saveBranding(form: FormData) {
 // ── Backup and restore ─────────────────────────────────────────────────
 export async function requestRestore(form: FormData) {
   const user = await admin();
-  const d = z.object({ backup_at: z.string().min(10), reason: z.string().trim().min(15).max(500), confirm: z.literal("on") }).safeParse(Object.fromEntries(form));
+  const d = z.object({ backup_id: z.coerce.number().int().positive(), reason: z.string().trim().min(15).max(500), confirm: z.literal("on") }).safeParse(Object.fromEntries(form));
   if (!d.success) return fail("/admin/settings/backup", d.error);
-  const [b] = await sql<{ created_at: string }[]>`select created_at::text from audit_log where school_id = ${user.schoolId} and action = 'tenant.backup' and created_at::text = ${d.data.backup_at}`;
-  if (!b) redirect("/admin/settings/backup?error=backup_at");
-  const [open] = await sql`select 1 from restore_requests where school_id = ${user.schoolId} and status = 'pending'`;
-  if (open) redirect("/admin/settings/backup?error=pending");
-  const [r] = await sql<{ id: number }[]>`insert into restore_requests (school_id, backup_at, reason, requested_by) values (${user.schoolId}, ${b.created_at}, ${d.data.reason}, ${user.id}) returning id`;
-  await sql`insert into support_tickets (school_id, user_id, subject, body, priority, status, category)
-    values (${user.schoolId}, ${user.id}, ${`Restore request #${r.id}`}, ${`Restore to backup from ${b.created_at}. Reason: ${d.data.reason}`}, 'high', 'open', 'data')`;
-  await audit(user, "tenant.restore_requested", "restore_request", r.id, { backup: b.created_at }, "critical");
+  const result = await sql.begin(async (tx) => {
+    const [backup] = await tx<{ captured_at: string }[]>`select captured_at::text from tenant_backups where id = ${d.data.backup_id}
+      and school_id = ${user.schoolId} and status = 'verified' for share`;
+    if (!backup) return { error: "backup_id" } as const;
+    const [r] = await tx<{ id: number }[]>`insert into restore_requests (school_id, backup_at, backup_id, reason, requested_by)
+      values (${user.schoolId}, ${backup.captured_at}, ${d.data.backup_id}, ${d.data.reason}, ${user.id})
+      on conflict (school_id) where status = 'pending' and backup_id is not null do nothing returning id`;
+    if (!r) return { error: "pending" } as const;
+    await tx`insert into support_tickets (school_id, user_id, subject, body, priority, status, category)
+      values (${user.schoolId}, ${user.id}, ${`Restore request #${r.id}`}, ${`Verified backup #${d.data.backup_id}. Reason: ${d.data.reason}`}, 'high', 'open', 'data')`;
+    return { id: r.id } as const;
+  });
+  if ("error" in result) redirect(`/admin/settings/backup?error=${result.error}`);
+  await audit(user, "tenant.restore_requested", "restore_request", result.id, { backup: d.data.backup_id }, "critical");
   redirect("/admin/settings/backup?requested=1");
 }
 
@@ -277,17 +283,17 @@ export async function checkoutSubscription(form: FormData) {
   const [{ students }] = await sql<{ students: number }[]>`select count(*)::int as students from students where school_id = ${user.schoolId} and status = 'active'`;
   if (students > plan.max_students) redirect(`/admin/billing?error=too_small&plan=${plan.id}`);
   const amount = d.data.cycle === "yearly" ? plan.price * 10 : plan.price; // two months free on yearly
-  const months = d.data.cycle === "yearly" ? 12 : 1;
-  const invoiceNo = await sql.begin(async (tx) => {
-    const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(invoice_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from platform_invoices`;
-    const no = `SP-INV-${String(n).padStart(5, "0")}`;
-    const period = d.data.cycle === "yearly" ? `${new Date().getFullYear()}–${String(new Date().getFullYear() + 1).slice(2)} (annual)` : new Date().toLocaleDateString("en-GB", { month: "short", year: "numeric" });
-    await tx`insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on) values (${user.schoolId}, ${no}, ${period}, ${amount}, 'open', current_date, current_date + 10)`;
-    await tx`update subscriptions set plan_id = ${plan.id}, amount = ${amount}, billing_cycle = ${d.data.cycle}, status = 'active',
-      renews_on = greatest(renews_on, current_date) + make_interval(months => ${months}) where school_id = ${user.schoolId}`;
-    await tx`update schools set plan_id = ${plan.id}, status = case when status = 'trial' then 'active' else status end where id = ${user.schoolId}`;
-    return no;
+  const invoice = await sql.begin(async (tx) => {
+    const [row] = await tx<{ invoice_no: string }[]>`
+      insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, requested_plan_id, requested_billing_cycle)
+      values (${user.schoolId}, 'SP-REQ-' || lpad(nextval(pg_get_serial_sequence('platform_invoices','id'))::text, 8, '0'),
+        ${d.data.cycle === "yearly" ? "Yearly plan request" : "Monthly plan request"}, ${amount}, 'open', current_date, current_date + 10, ${plan.id}, ${d.data.cycle})
+      on conflict (school_id) where requested_plan_id is not null and status in ('open','overdue') do nothing
+      returning invoice_no`;
+    return row;
   });
+  if (!invoice) redirect("/admin/billing?error=pending");
+  const invoiceNo = invoice.invoice_no;
   await saveSetting(user.schoolId, "billing", { contact: d.data.contact, method: d.data.method });
   await audit(user, "subscription.checkout", "platform_invoice", invoiceNo, { plan: plan.name, cycle: d.data.cycle, amount }, "warning");
   revalidatePath("/", "layout");

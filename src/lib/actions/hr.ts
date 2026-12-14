@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { randomBytes } from "node:crypto";
+import { requirePermission } from "@/lib/permissions";
 import { sql } from "@/lib/db";
 import { emailInvite } from "@/lib/mailer";
 import { safePath } from "@/lib/safe-path";
@@ -56,11 +57,14 @@ export async function approveRun(runId: number, form: FormData) {
 /** Pay an approved run: slips not held become paid, a bank cash-book entry and an expense are recorded. */
 export async function payRun(runId: number, form: FormData) {
   const user = await requireSchoolUser([...HR, "accountant"]);
-  const [r] = await sql<{ period: string }[]>`select period from payroll_runs where id = ${runId} and school_id = ${user.schoolId} and status = 'approved'`;
-  if (!r) redirect(withParam(back(form, "/admin/payroll"), "error=approve"));
-  await sql.begin(async (tx) => {
-    const [{ total }] = await tx<{ total: number }[]>`
-      with u as (update payslips set status = 'paid' where run_id = ${runId} and status = 'pending' returning net) select coalesce(sum(net), 0)::float as total from u`;
+  await requirePermission(user, "payroll.approve");
+  const recorded = await sql.begin(async (tx) => {
+    const [r] = await tx<{ period: string }[]>`select period from payroll_runs
+      where id = ${runId} and school_id = ${user.schoolId} and status = 'approved' for update`;
+    if (!r) return false;
+    const [{ total, count }] = await tx<{ total: number; count: number }[]>`
+      with u as (update payslips set status = 'paid' where run_id = ${runId} and status = 'pending' returning net) select coalesce(sum(net), 0)::float as total, count(*)::int as count from u`;
+    if (!count) return false;
     await tx`update payroll_runs set status = 'paid', paid_on = current_date where id = ${runId}`;
     const [ex] = await tx<{ id: number }[]>`
       insert into expenses (school_id, category, vendor, description, amount, spent_on, method, status, submitted_by, approved_by)
@@ -68,9 +72,11 @@ export async function payRun(runId: number, form: FormData) {
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
       values (${user.schoolId}, current_date, ${`Salaries ${r.period}`}, 'out', ${total}, 'bank', 'expense', ${ex.id}, ${user.id})`;
     await tx`insert into notifications (user_id, title, body, link)
-      select e.user_id, 'Salary paid', ${`Your payslip for ${r.period} is ready.`}, '/payslips/' || p.id
+      select e.user_id, 'Salary recorded', ${`Your payslip for ${r.period} is ready.`}, '/payslips/' || p.id
       from payslips p join employees e on e.id = p.employee_id where p.run_id = ${runId} and p.status = 'paid' and e.user_id is not null`;
+    return true;
   });
+  if (!recorded) redirect(withParam(back(form, "/admin/payroll"), "error=approve"));
   await audit(user, "payroll.run_paid", "payroll_run", runId, {}, "warning");
   revalidatePath("/admin/payroll");
   redirect(withParam(back(form, "/admin/payroll"), "paid=1"));

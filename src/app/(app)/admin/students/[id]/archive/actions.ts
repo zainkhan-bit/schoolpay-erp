@@ -29,8 +29,17 @@ export async function archiveStudent(id: number, form: FormData) {
 export async function restoreStudent(id: number) {
   const user = await requireSchoolUser(["school_admin"]);
   const [s] = await sql<{ admission_no: string; user_id: number | null }[]>`
-    update students set status = 'active', archived_at = null, archive_reason = '' where id = ${id} and school_id = ${user.schoolId} and archived_at is not null returning admission_no, user_id`;
+    update students set status = 'active', archived_at = null, archive_reason = '' where id = ${id} and school_id = ${user.schoolId} and archived_at is not null and retention_applied_at is null returning admission_no, user_id`;
   if (s?.user_id) await sql`update users set status = 'active' where id = ${s.user_id}`;
   if (s) await audit(user, "student.restored", "student", s.admission_no);
   redirect(`/admin/students/${id}?restored=1`);
+}
+
+export async function setRetentionHold(id: number, hold: boolean) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const [updated] = await sql`update students set retention_hold = ${hold}
+    where id = ${id} and school_id = ${user.schoolId} and retention_applied_at is null
+    returning id`;
+  if (updated) await audit(user, hold ? "student.retention_hold_added" : "student.retention_hold_removed", "student", id);
+  redirect(`/admin/students/${id}`);
 }

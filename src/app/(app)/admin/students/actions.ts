@@ -42,8 +42,8 @@ export async function saveStudent(studentId: number | null, _: StudentFormState,
   let id = studentId;
   await sql.begin(async (tx) => {
     if (id) {
-      const [existing] = await tx<{ guardian_id: number | null }[]>`select guardian_id from students where id = ${id} and school_id = ${user.schoolId}`;
-      if (!existing) throw new Error("not found");
+      const [existing] = await tx<{ guardian_id: number | null }[]>`select guardian_id from students where id = ${id} and school_id = ${user.schoolId} and retention_applied_at is null for update`;
+      if (!existing) redirect(`/admin/students/${id}`);
       if (existing.guardian_id) {
         await tx`update guardians set name = ${d.guardian_name}, relationship = ${d.guardian_relationship}, phone = ${d.guardian_phone}, email = ${d.guardian_email}, cnic = ${d.guardian_cnic} where id = ${existing.guardian_id}`;
       }

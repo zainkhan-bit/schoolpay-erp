@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/form";
+import { markUnmarkedPresent } from "@/lib/attendance-core";
 import type { RegisterState } from "@/lib/actions/attendance";
 
 type Row = { student_id: number; roll_no: number | null; full_name: string; admission_no: string; status: string | null; time: string | null; note: string };
@@ -14,8 +15,14 @@ const OPTIONS = [
 ];
 
 export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: (s: RegisterState, f: FormData) => Promise<RegisterState>; disabled?: boolean }) {
-  const [state, formAction, pending] = useActionState(action, undefined);
   const [values, setValues] = useState<Record<number, string>>(() => Object.fromEntries(rows.map((r) => [r.student_id, r.status ?? ""])));
+  const [baseline, setBaseline] = useState(values);
+  const [state, formAction, pending] = useActionState(async (previous: RegisterState, data: FormData) => {
+    const result = await action(previous, data);
+    if (result?.ok) setBaseline(values);
+    return result;
+  }, undefined);
+  const changed = rows.filter((r) => values[r.student_id] !== baseline[r.student_id]);
   const counts = useMemo(() => {
     const c = { present: 0, absent: 0, late: 0, leave: 0, missing: 0 };
     for (const r of rows) {
@@ -31,7 +38,12 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
     <form
       onSubmit={(ev) => {
         ev.preventDefault();
-        const data = new FormData(ev.currentTarget);
+        if (pending || !changed.length) return;
+        const data = new FormData();
+        for (const { student_id: id } of changed) {
+          data.set(`s_${id}`, values[id]);
+          data.set(`b_${id}`, baseline[id]);
+        }
         startTransition(() => formAction(data));
       }}
     >
@@ -41,14 +53,15 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
           <p className="mt-1 text-[11px] text-muted">Choose a status for each student, then save. {counts.missing ? `${counts.missing} not marked yet.` : "Everyone is marked."}</p>
         </div>
         <div className="flex gap-2">
-          <Button type="button" variant="secondary" disabled={disabled} onClick={() => setValues(Object.fromEntries(rows.map((r) => [r.student_id, "present"])))}>
-            Mark all present
+          <Button type="button" variant="secondary" disabled={disabled || pending || !counts.missing} onClick={() => setValues(markUnmarkedPresent)}>
+            Mark unmarked present
           </Button>
-          <Button type="submit" disabled={disabled || pending} aria-busy={pending}>{pending ? "Saving…" : "Save attendance"}</Button>
+          <Button type="submit" disabled={disabled || pending || !changed.length} aria-busy={pending}>{pending ? "Saving…" : "Save attendance"}</Button>
         </div>
       </div>
       <div className="mt-3 flex flex-col gap-2" aria-live="polite">
-        {state?.ok && <Notice>{state.ok}</Notice>}
+        {changed.length > 0 && <p className="text-xs text-muted">{changed.length} unsaved changes</p>}
+        {state?.ok && !changed.length && <Notice>{state.ok}</Notice>}
         {state?.error && <Notice tone="coral">{state.error}</Notice>}
       </div>
       <div className="mt-3 overflow-x-auto">
@@ -65,7 +78,7 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
                 <td className="px-3 font-bold text-ink">{r.full_name}</td>
                 <td className="px-3 text-muted">{r.admission_no}</td>
                 <td className="px-3">
-                  <fieldset className="flex gap-1" disabled={disabled}>
+                  <fieldset className="flex gap-1" disabled={disabled || pending}>
                     <legend className="sr-only">Status for {r.full_name}</legend>
                     {OPTIONS.map((o) => (
                       <label key={o.v} className="relative">

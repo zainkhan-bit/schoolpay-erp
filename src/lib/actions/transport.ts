@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
+import { requirePermission } from "../permissions";
 import { sql } from "../db";
 import { todayISO } from "../format";
 
@@ -25,6 +26,7 @@ async function notifyRoute(routeId: number, title: string, body: string) {
 // ── Routes & stops ──────────────────────────────────────────────────────
 export async function saveRoute(form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const id = Number(form.get("id")) || null;
   const d = z.object({ code: z.string().trim().regex(/^[A-Z0-9-]{2,10}$/i), name: z.string().trim().min(3).max(60), monthly_fee: z.coerce.number().min(0).max(100000) }).safeParse(Object.fromEntries(form));
   if (!d.success) err(`/transport/routes${id ? `?route=${id}` : "?new=1"}`, d.error);
@@ -40,6 +42,7 @@ export async function saveRoute(form: FormData) {
 
 export async function addStop(routeId: number, form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   await ownRoute(user.schoolId, routeId);
   const d = z.object({ name: z.string().trim().min(3).max(60), pickup_time: z.string().regex(/^\d{2}:\d{2}$/) }).safeParse(Object.fromEntries(form));
   if (!d.success) err(`/transport/routes?route=${routeId}`, d.error);
@@ -54,6 +57,7 @@ export async function addStop(routeId: number, form: FormData) {
 
 export async function moveStop(routeId: number, stopId: number, dir: -1 | 1) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   await ownRoute(user.schoolId, routeId);
   const stops = await sql<{ id: number; sort: number; pickup_time: string }[]>`select id, sort, pickup_time::text from route_stops where route_id = ${routeId} order by sort`;
   const i = stops.findIndex((s) => s.id === stopId), j = i + dir;
@@ -69,6 +73,7 @@ export async function moveStop(routeId: number, stopId: number, dir: -1 | 1) {
 
 export async function removeStop(routeId: number, stopId: number) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   await ownRoute(user.schoolId, routeId);
   const [used] = await sql<{ n: number }[]>`select count(*)::int as n from transport_assignments where stop_id = ${stopId} or drop_stop_id = ${stopId}`;
   if (used.n) redirect(`/transport/routes?route=${routeId}&error=in_use&n=${used.n}`);
@@ -79,6 +84,7 @@ export async function removeStop(routeId: number, stopId: number) {
 
 export async function notifyRouteParents(routeId: number) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const r = await ownRoute(user.schoolId, routeId);
   const stops = await sql<{ name: string; t: string }[]>`select name, to_char(pickup_time, 'HH24:MI') as t from route_stops where route_id = ${routeId} order by sort`;
   await notifyRoute(routeId, `Route update: ${r.name}`, `Pickup times: ${stops.map((s) => `${s.name} ${s.t}`).join(", ")}`);
@@ -89,6 +95,7 @@ export async function notifyRouteParents(routeId: number) {
 // ── Vehicles ────────────────────────────────────────────────────────────
 export async function saveVehicle(form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const id = Number(form.get("id")) || null;
   const back = `/transport/vehicles${id ? `?vehicle=${id}` : "?new=1"}`;
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).transform((v) => v || null);
@@ -104,6 +111,7 @@ export async function saveVehicle(form: FormData) {
   if (route) await ownRoute(user.schoolId, route);
   if (id) {
     await sql`update vehicles set reg_no = ${v.reg_no.toUpperCase()}, model = ${v.model}, capacity = ${v.capacity}, route_id = ${route}, driver_name = ${v.driver_name}, driver_phone = ${v.driver_phone}, driver_license = ${v.driver_license},
+      verified_ping_at = case when gps_device_id = ${v.gps_device_id} then verified_ping_at else null end,
       gps_device_id = ${v.gps_device_id}, status = ${v.status}, fitness_due = ${v.fitness_due}, insurance_due = ${v.insurance_due}, license_expiry = ${v.license_expiry}, emergency_contact = ${v.emergency_contact}
       where id = ${id} and school_id = ${user.schoolId}`;
   } else {
@@ -117,6 +125,7 @@ export async function saveVehicle(form: FormData) {
 
 export async function logMaintenance(vehicleId: number, form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const note = String(form.get("note") ?? "").trim();
   if (note.length < 4) redirect(`/transport/vehicles?vehicle=${vehicleId}&error=note`);
   const [v] = await sql<{ reg_no: string }[]>`select reg_no from vehicles where id = ${vehicleId} and school_id = ${user.schoolId}`;
@@ -128,6 +137,7 @@ export async function logMaintenance(vehicleId: number, form: FormData) {
 // ── Assignments ─────────────────────────────────────────────────────────
 export async function assignStudent(form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const adm = String(form.get("student") ?? "").split("·")[0].trim();
   const routeId = Number(form.get("route_id")), stopId = Number(form.get("stop_id")), dropId = Number(form.get("drop_stop_id")) || null;
   const startsOn = String(form.get("starts_on") ?? "");
@@ -158,6 +168,7 @@ export async function assignStudent(form: FormData) {
 
 export async function unassignStudent(studentId: number, routeId: number) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   await sql`delete from transport_assignments a using students s where a.student_id = ${studentId} and s.id = a.student_id and s.school_id = ${user.schoolId}`;
   await audit(user, "transport.student_unassigned", "student", studentId, {}, "warning");
   redirect(`/transport/assignments?route=${routeId}&removed=1`);
@@ -166,6 +177,7 @@ export async function unassignStudent(studentId: number, routeId: number) {
 // ── Trips ───────────────────────────────────────────────────────────────
 export async function scheduleToday() {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const day = todayISO();
   const rows = await sql`insert into trips (school_id, vehicle_id, route_id, trip_date, direction)
     select ${user.schoolId}, v.id, v.route_id, ${day}::date, d from vehicles v cross join (values ('pickup'), ('drop')) x(d)
@@ -177,6 +189,7 @@ export async function scheduleToday() {
 
 export async function startTrip(tripId: number) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const [t] = await sql<{ route_id: number; direction: string }[]>`update trips set status = 'in_progress', started_at = now(), progress = 0 where id = ${tripId} and school_id = ${user.schoolId} and status = 'scheduled' returning route_id, direction`;
   if (t) { await notifyRoute(t.route_id, "Bus has left", t.direction === "pickup" ? "The school bus has started the morning pickup." : "The school bus has left school for drop-off."); await audit(user, "transport.trip_started", "trip", tripId); }
   redirect(`/transport/trips?trip=${tripId}`);
@@ -184,6 +197,7 @@ export async function startTrip(tripId: number) {
 
 export async function saveBoarding(tripId: number, form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const [t] = await sql<{ route_id: number; status: string; direction: string }[]>`select route_id, status, direction from trips where id = ${tripId} and school_id = ${user.schoolId}`;
   if (!t) redirect("/transport/trips");
   if (t.status === "scheduled") redirect(`/transport/trips?trip=${tripId}&error=not_started`);
@@ -206,6 +220,7 @@ export async function saveBoarding(tripId: number, form: FormData) {
 
 export async function reportIncident(tripId: number, form: FormData) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const d = z.object({ kind: z.enum(["delay", "breakdown", "accident", "behaviour", "medical", "other"]), severity: z.enum(["low", "medium", "high"]), description: z.string().trim().min(5).max(500) }).safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`/transport/trips?trip=${tripId}&error=incident`);
   const [t] = await sql<{ vehicle_id: number; route_id: number }[]>`select vehicle_id, route_id from trips where id = ${tripId} and school_id = ${user.schoolId}`;
@@ -218,6 +233,7 @@ export async function reportIncident(tripId: number, form: FormData) {
 
 export async function resolveIncident(id: number, tripId: number) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   await sql`update trip_incidents set status = 'resolved' where id = ${id} and school_id = ${user.schoolId}`;
   await audit(user, "transport.incident_resolved", "incident", id);
   redirect(`/transport/trips?trip=${tripId}`);
@@ -225,6 +241,7 @@ export async function resolveIncident(id: number, tripId: number) {
 
 export async function completeTrip(tripId: number) {
   const user = await TM();
+  await requirePermission(user, "transport.manage");
   const [t] = await sql<{ direction: string; route_id: number }[]>`select direction, route_id from trips where id = ${tripId} and school_id = ${user.schoolId} and status = 'in_progress'`;
   if (!t) redirect(`/transport/trips?trip=${tripId}`);
   if (t.direction === "drop") {

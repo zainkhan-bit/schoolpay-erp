@@ -3,13 +3,13 @@ import { sql } from "./db";
 
 export type AiPolicy = { enabled: boolean; allowStudentData: boolean; allowFinanceData: boolean; allowedRoles: string[]; retentionDays: number; approvalRequired: boolean; dataAccess?: string };
 export type Localization = { languages: string[]; default: string; alternate: string; direction: "auto" | "ltr" | "rtl"; timezone: string; currency: string; dateFormat: string; numberFormat: string; rtlForUrdu: boolean };
-export type Security = { mfaRequiredRoles: string[]; sessionTimeoutMinutes: number; passwordMinLength: number; ipAllowlist: string[]; retentionYears: number; schoolName?: string };
+export type Security = { mfaRequiredRoles: string[]; sessionTimeoutMinutes: number; passwordMinLength: number; ipAllowlist: string[]; retentionYears: number; automaticRetention: boolean; schoolName?: string };
 
 export const DEFAULTS = {
   ai: { enabled: true, allowStudentData: false, allowFinanceData: true, allowedRoles: ["school_admin"], retentionDays: 30, approvalRequired: true } as AiPolicy,
   localization: { languages: ["en", "ur"], default: "en", alternate: "ur", direction: "auto", timezone: "Asia/Karachi", currency: "PKR", dateFormat: "DD MMM YYYY", numberFormat: "1,234,567.89", rtlForUrdu: true } as Localization,
   notifications: { email: true, whatsapp: true } as { email: boolean; whatsapp: boolean },
-  security: { mfaRequiredRoles: ["school_admin"], sessionTimeoutMinutes: 30, passwordMinLength: 10, ipAllowlist: [], retentionYears: 7 } as Security,
+  security: { mfaRequiredRoles: ["school_admin"], sessionTimeoutMinutes: 30, passwordMinLength: 10, ipAllowlist: [], retentionYears: 7, automaticRetention: false } as Security,
 };
 
 export async function getSetting<K extends keyof typeof DEFAULTS>(schoolId: number, key: K): Promise<(typeof DEFAULTS)[K]> {

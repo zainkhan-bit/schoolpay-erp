@@ -15,7 +15,8 @@
     "db:seed": "tsx scripts/generate-seed.ts && tsx --env-file-if-exists=.env.local scripts/db.ts seed",
     "db:reset": "npm run db:migrate && npm run db:seed",
     "start:cluster": "node --env-file-if-exists=.env.local scripts/start-cluster.mjs",
-    "load-test": "node scripts/load-test.mjs"
+    "load-test": "node scripts/load-test.mjs",
+    "backup:work": "tsx --env-file-if-exists=.env.local scripts/backup-worker.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

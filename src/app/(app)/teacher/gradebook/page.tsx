@@ -1,3 +1,4 @@
+import { requirePermission } from "@/lib/permissions";
 import type { Metadata } from "next";
 import { MarksSheet } from "@/components/features/marks-sheet";
 import { PageHeader } from "@/components/shell/page-header";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Gradebook · School Pay" };
 
 export default async function Gradebook({ searchParams }: PageProps<"/teacher/gradebook">) {
   const user = await requireSchoolUser(["teacher"]);
+  await requirePermission(user, "exams.enter_marks");
   const sp = await searchParams;
   const t = await getTeacher(user.id);
   const exams = (await listExams(user.schoolId)).filter((e) => e.status !== "scheduled");

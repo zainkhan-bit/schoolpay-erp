@@ -1,0 +1,36 @@
+/** Explicit tenant inventory. Never add a table without an ownership predicate. */
+const direct = [
+  "academic_years", "applications", "attendance", "attendance_corrections", "attendance_exceptions",
+  "audit_log", "biometric_devices", "books", "book_loans", "calendar_events", "campuses", "cash_book",
+  "cash_handovers", "classes", "complaints", "concessions", "coordinator_grants", "course_content",
+  "cover_assignments", "device_events", "document_templates", "documents", "employees", "exams",
+  "expenses", "fee_structures", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
+  "notification_templates", "payment_gateways", "payment_intents", "payments", "payroll_runs",
+  "platform_invoices", "qr_sessions", "refunds", "role_permissions", "routes", "school_settings",
+  "staff_attendance", "student_leave", "student_transfers", "students", "subjects", "subscriptions",
+  "support_tickets", "trip_incidents", "trips", "users", "vehicles",
+];
+
+export const schoolBackupScope: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(direct.map((table) => [table, "r.school_id = $1"])),
+  schools: "r.id = $1",
+  subscription_plans: "r.id in (select plan_id from schools where id=$1 union select plan_id from subscriptions where school_id=$1 union select requested_plan_id from platform_invoices where school_id=$1)",
+  messages: "r.school_id=$1 and exists(select 1 from users u where u.id=r.sender_id and u.school_id=$1) and exists(select 1 from users u where u.id=r.recipient_id and u.school_id=$1)",
+  sections: "exists (select 1 from classes c where c.id=r.class_id and c.school_id=$1)",
+  section_subjects: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",
+  timetable_slots: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",
+  application_checks: "exists (select 1 from applications a where a.id=r.application_id and a.school_id=$1)",
+  application_files: "exists (select 1 from applications a where a.id=r.application_id and a.school_id=$1)",
+  exam_marks: "exists (select 1 from exams e where e.id=r.exam_id and e.school_id=$1)",
+  exam_schedule: "exists (select 1 from exams e where e.id=r.exam_id and e.school_id=$1)",
+  homework_submissions: "exists (select 1 from homework h where h.id=r.homework_id and h.school_id=$1)",
+  invoice_lines: "exists (select 1 from invoices i where i.id=r.invoice_id and i.school_id=$1)",
+  payslips: "exists (select 1 from payroll_runs p where p.id=r.run_id and p.school_id=$1)",
+  route_stops: "exists (select 1 from routes t where t.id=r.route_id and t.school_id=$1)",
+  transport_assignments: "exists (select 1 from students s where s.id=r.student_id and s.school_id=$1)",
+  trip_boardings: "exists (select 1 from trips t where t.id=r.trip_id and t.school_id=$1)",
+  support_replies: "exists (select 1 from support_tickets t where t.id=r.ticket_id and t.school_id=$1)",
+  support_attachments: "exists (select 1 from support_tickets t where t.id=r.ticket_id and t.school_id=$1)",
+  biometric_staff_links: "exists (select 1 from biometric_devices d where d.id=r.device_id and d.school_id=$1)",
+  notification_settings: "exists (select 1 from users u where u.id=r.user_id and u.school_id=$1)",
+};

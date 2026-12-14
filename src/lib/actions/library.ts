@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
+import { requirePermission } from "../permissions";
 import { sql } from "@/lib/db";
 import { FINE_PER_DAY, LIMITS, LOAN_DAYS } from "@/lib/queries/library";
 import { safePath } from "@/lib/safe-path";
@@ -21,6 +22,7 @@ const bookSchema = z.object({
 
 export async function saveBook(id: number | null, form: FormData) {
   const user = await requireSchoolUser([...ROLES]);
+  await requirePermission(user, "library.manage");
   const d = bookSchema.safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`${id ? `/library/catalog/${id}` : "/library/catalog/new"}?error=1`);
   const v = d.data;
@@ -45,6 +47,7 @@ export async function saveBook(id: number | null, form: FormData) {
 /** Issue: checks stock, borrowing limit (3 students / 8 staff) and blocks members with overdue books. */
 export async function issueBook(form: FormData) {
   const user = await requireSchoolUser([...ROLES]);
+  await requirePermission(user, "library.manage");
   const kind = String(form.get("kind"));
   const memberId = Number(form.get("member_id"));
   const bookId = Number(form.get("book_id"));
@@ -80,6 +83,7 @@ export async function issueBook(form: FormData) {
 /** Return with fine at PKR 20 per late day; a paid fine goes to the cash book. */
 export async function returnLoan(loanId: number, form: FormData) {
   const user = await requireSchoolUser([...ROLES]);
+  await requirePermission(user, "library.manage");
   const [l] = await sql<{ id: number; fine: number; book_id: number; title: string }[]>`
     update book_loans l set returned_on = current_date, fine = greatest(0, current_date - l.due_on) * ${FINE_PER_DAY}
     from books b where b.id = l.book_id and l.id = ${loanId} and l.school_id = ${user.schoolId} and l.returned_on is null returning l.id, l.fine, l.book_id, b.title`;
@@ -96,6 +100,7 @@ export async function returnLoan(loanId: number, form: FormData) {
 
 export async function renewLoan(loanId: number, form: FormData) {
   const user = await requireSchoolUser([...ROLES]);
+  await requirePermission(user, "library.manage");
   const [l] = await sql`update book_loans set due_on = greatest(due_on, current_date) + ${LOAN_DAYS}::int
     where id = ${loanId} and school_id = ${user.schoolId} and returned_on is null and due_on >= current_date and due_on - issued_on < ${LOAN_DAYS * 3} returning id`;
   await audit(user, "library.loan_renewed", "book_loan", loanId, { ok: !!l });
@@ -105,6 +110,7 @@ export async function renewLoan(loanId: number, form: FormData) {
 /** Notify the borrower (student and their guardian, or the staff member). */
 export async function remindBorrower(loanId: number, form: FormData) {
   const user = await requireSchoolUser([...ROLES]);
+  await requirePermission(user, "library.manage");
   const r = await sql`
     insert into notifications (user_id, title, body, link)
     select u, 'Library book due', 'Please return "' || b.title || '" (due ' || to_char(l.due_on, 'DD Mon') || '). Late fine is PKR 20 per day.', ''
