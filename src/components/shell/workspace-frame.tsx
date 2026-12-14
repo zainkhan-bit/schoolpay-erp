@@ -11,7 +11,6 @@ type Props = {
   brandSubtitle: string;
   groups: NavGroup[];
   home: string;
-  footer: ReactNode;
   locale: string;
   direction: "ltr" | "rtl";
   children: ReactNode;
@@ -21,7 +20,6 @@ export function WorkspaceFrame({
   brandSubtitle,
   groups,
   home,
-  footer,
   locale,
   direction,
   children,
@@ -120,7 +118,6 @@ export function WorkspaceFrame({
         brandSubtitle={brandSubtitle}
         groups={groups}
         home={home}
-        footer={footer}
         drawerOpen={drawerOpen}
         onToggle={openDrawer}
         onClose={closeDrawer}

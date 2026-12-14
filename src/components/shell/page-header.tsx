@@ -38,11 +38,29 @@ export async function PageHeader({
         </div>
         {user && cfg && (
           <div className="no-print flex flex-wrap items-center gap-3">
-            <div className="hidden h-[44px] flex-col justify-center rounded-12 border border-line bg-paper px-[14px] shadow-card xl:flex">
-              <p className="text-[11px] font-bold text-ink">{ctx ? `AY ${ctx.yearName}` : t("All tenants")}</p>
-              <p className="text-[10px] text-muted">{ctx ? `${ctx.campus} · ${ctx.term}` : t("School Pay platform")}</p>
-            </div>
+            <details name="workspace-header-panel" className="relative">
+              <summary aria-label={t("Academic year")} className="flex size-[44px] cursor-pointer list-none items-center justify-center rounded-12 border border-line bg-paper text-ink shadow-card hover:border-brand [&::-webkit-details-marker]:hidden">
+                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <rect x="3" y="5" width="18" height="16" rx="2" />
+                  <path d="M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2" />
+                </svg>
+              </summary>
+              <div className="anim-pop absolute start-0 z-40 mt-2 w-max sm:start-auto sm:end-0 max-w-[min(240px,70vw)] rounded-16 border border-line bg-paper p-3 shadow-card">
+                <p className="text-[12px] font-bold text-ink">{ctx ? `${t("Academic year")} ${ctx.yearName}` : t("All tenants")}</p>
+                <p className="text-[11px] text-muted">{ctx ? `${ctx.campus} · ${ctx.term}` : t("School Pay platform")}</p>
+              </div>
+            </details>
             {searchable && <GlobalSearch locale={user.locale} />}
+            <Link
+              href="/inbox"
+              aria-label={`${t("Inbox")}${unread?.messages ? ` (${unread.messages})` : ""}`}
+              className="relative flex size-[44px] items-center justify-center rounded-12 border border-line bg-paper text-ink shadow-card hover:border-brand"
+            >
+              <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 4h16v16H4zM4 13h4l2 3h4l2-3h4" />
+              </svg>
+              {!!unread?.messages && <span className="absolute top-[10px] end-[11px] size-2 rounded-full bg-coral" />}
+            </Link>
             <Link
               href="/notifications"
               aria-label={`${t("Notifications")}${unread?.notifications ? ` (${unread.notifications})` : ""}`}
@@ -54,18 +72,13 @@ export async function PageHeader({
               </svg>
               {!!unread?.notifications && <span className="absolute top-[10px] end-[11px] size-2 rounded-full bg-coral" />}
             </Link>
-            <details className="relative">
-              <summary aria-label={t("Your account")} className="flex h-[44px] cursor-pointer list-none items-center gap-2 rounded-12 border border-line bg-paper pe-4 ps-[8px] shadow-card hover:border-brand [&::-webkit-details-marker]:hidden">
+            <details name="workspace-header-panel" className="relative">
+              <summary aria-label={t("Your account")} className="flex size-[44px] cursor-pointer list-none items-center justify-center rounded-12 border border-line bg-paper shadow-card hover:border-brand [&::-webkit-details-marker]:hidden">
                 <Avatar name={user.name} size={28} />
-                <span className="leading-tight">
-                  <span className="block text-[12px] font-bold text-ink">{user.name}</span>
-                  <span className="block text-[10px] text-muted">{t(cfg.label)}</span>
-                </span>
-                <span aria-hidden className="ms-1 text-[10px] text-muted">▾</span>
               </summary>
               <div className="anim-pop absolute end-0 z-40 mt-2 w-[240px] rounded-16 border border-line bg-paper p-3 shadow-card">
-                <p className="px-2 text-[12px] font-bold text-ink">{t("Your account")}</p>
-                <p className="px-2 text-[11px] text-muted">{t("Manage your account and preferences.")}</p>
+                <p className="px-2 text-[12px] font-bold text-ink">{user.name}</p>
+                <p className="px-2 text-[11px] text-muted">{t(cfg.label)}</p>
                 <ul className="mt-2 text-[12px] font-bold">
                   {[["My profile", "/account"], ["Change password", "/account#password"], ["Language preferences", "/account/language"], ...(user.schoolId && user.role !== "parent" && user.role !== "student" ? [["Switch campus", "/account/campus"]] : []), ["Help & support", "/support"]].map(([label, href]) => (
                     <li key={href}><Link href={href} className="block rounded-12 px-2 py-2 text-ink hover:bg-canvas">{t(label)}</Link></li>

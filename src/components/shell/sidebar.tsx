@@ -13,7 +13,6 @@ type Props = {
   groups: NavGroup[];
   /** Root path of the workspace; only matched exactly so it isn't always active. */
   home: string;
-  footer: React.ReactNode;
   drawerOpen: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -58,7 +57,7 @@ function NavigationIcon({ href, home }: { href: string; home: string }) {
   );
 }
 
-export function Sidebar({ locale, brandSubtitle, groups, home, footer, drawerOpen, onToggle, onClose }: Props) {
+export function Sidebar({ locale, brandSubtitle, groups, home, drawerOpen, onToggle, onClose }: Props) {
   const pathname = usePathname();
 
   const isActive = (href: string) =>
@@ -130,11 +129,6 @@ export function Sidebar({ locale, brandSubtitle, groups, home, footer, drawerOpe
             </nav>
           </div>
         ))}
-      </div>
-
-      <div className="workspace-sidebar-footer">
-        {footer}
-        <p className="workspace-sidebar-credit">Developed by Muhammad Zain Khan</p>
       </div>
     </aside>
   );

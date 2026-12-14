@@ -1,11 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getUser, requireUser } from "@/lib/auth";
-import { getUnreadCounts } from "@/lib/queries/context";
 import { getSetting } from "@/lib/settings";
-import { translate, translateNav, workspaceDirection } from "@/lib/i18n";
+import { translateNav, workspaceDirection } from "@/lib/i18n";
 import { roleConfig, type Role } from "@/lib/roles";
-import { Avatar } from "@/components/ui/avatar";
 import { redirect } from "next/navigation";
 import { CommandPalette } from "./command-palette";
 import { ConnectionBanner } from "./connection-banner";
@@ -17,7 +15,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
   const user = (await getUser())!;
   if (process.env.MAINTENANCE_MODE === "1" && user.role !== "super_admin") redirect("/maintenance");
   const cfg = roleConfig[user.role];
-  const [unread, localization] = await Promise.all([getUnreadCounts(user.id), user.schoolId ? getSetting(user.schoolId, "localization") : null]);
+  const localization = user.schoolId ? await getSetting(user.schoolId, "localization") : null;
   const lapsed = ["expired", "past_due", "grace", "suspended"].includes(user.subscriptionState);
   const lapsedText = user.readOnly
     ? "Your school’s subscription has expired, so the workspace is read-only. All data is kept and can be viewed and exported."
@@ -25,7 +23,6 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
       ? "Your school’s subscription period has ended. You are in the grace period; renew to avoid read-only mode."
       : "Your school’s subscription has an unpaid invoice.";
   const locale = user.locale === "ur" ? "ur" : "en";
-  const t = (label: string) => translate(locale, label);
   const direction = workspaceDirection(locale, localization?.direction ?? "auto", localization?.rtlForUrdu);
   const nav = translateNav(cfg.nav, locale);
 
@@ -39,42 +36,6 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
         home={cfg.home}
         locale={locale}
         direction={direction}
-        footer={
-          <>
-          <div className="workspace-sidebar-user" title={`${user.name}, ${t(cfg.label)}`}>
-            <Avatar name={user.name} size={34} />
-            <span className="workspace-sidebar-user-copy">
-              <span className="block truncate text-[12px] font-bold text-ink">{user.name}</span>
-              <span className="block truncate text-[10px] text-muted">{t(cfg.label)}</span>
-            </span>
-          </div>
-          <div className="workspace-sidebar-actions">
-            <Link
-              href="/inbox"
-              className="workspace-sidebar-action"
-              aria-label={`${t("Inbox")}${unread.messages ? ` (${unread.messages})` : ""}`}
-              title={`${t("Inbox")}${unread.messages ? ` (${unread.messages})` : ""}`}
-            >
-              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 5h16v14H4zM4 13h4l2 3h4l2-3h4" />
-              </svg>
-              <span className="sidebar-label">Inbox{unread.messages ? ` (${unread.messages})` : ""}</span>
-            </Link>
-            <Link
-              href="/sign-out"
-              prefetch={false}
-              className="workspace-sidebar-action"
-              aria-label={t("Sign out")}
-              title={t("Sign out")}
-            >
-              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10" />
-              </svg>
-              <span className="sidebar-label">{t("Sign out")}</span>
-            </Link>
-          </div>
-          </>
-        }
       >
           {lapsed && (
             <p role="status" className="no-print mb-4 rounded-12 bg-amber-soft px-4 py-3 text-[12px] font-bold text-[#8a5a12]">

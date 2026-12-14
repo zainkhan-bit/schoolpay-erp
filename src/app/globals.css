@@ -146,8 +146,7 @@ body {
     font-size: 13px;
     font-weight: 700;
   }
-  .workspace-sidebar-brand-copy,
-  .workspace-sidebar-user-copy {
+  .workspace-sidebar-brand-copy {
     min-width: 0;
   }
   .workspace-sidebar-brand-name {
@@ -248,48 +247,6 @@ body {
     white-space: nowrap;
   }
 
-  .workspace-sidebar-footer {
-    display: grid;
-    flex: none;
-    gap: 10px;
-    border-top: 1px solid var(--color-line);
-    padding: 12px;
-  }
-  .workspace-sidebar-user {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 9px;
-    padding-inline: 2px;
-  }
-  .workspace-sidebar-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .workspace-sidebar-action {
-    display: inline-flex;
-    min-width: 44px;
-    min-height: 40px;
-    align-items: center;
-    gap: 8px;
-    border-radius: var(--radius-12);
-    padding: 0 8px;
-    color: var(--color-ink);
-    font-size: 11px;
-    font-weight: 700;
-    text-decoration: none;
-    transition: background-color 160ms ease, color 160ms ease;
-  }
-  .workspace-sidebar-action:hover { background: var(--color-canvas); color: var(--color-brand); }
-  .workspace-sidebar-action svg { width: 18px; height: 18px; flex: none; color: var(--color-muted); }
-  .workspace-sidebar-credit {
-    margin: 0;
-    color: var(--color-muted);
-    font-size: 9px;
-    line-height: 1.4;
-  }
-
   .workspace-mobilebar { display: none; }
   .workspace-main {
     width: 100%;
@@ -300,32 +257,16 @@ body {
 
 
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-head { min-height: 84px; flex-direction: row; justify-content: space-between; padding: 14px 16px; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-brand-copy,
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-group-heading,
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-user-copy,
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-credit,
-  .workspace-sidebar[data-drawer-open="true"] .sidebar-palette-label,
-  .workspace-sidebar[data-drawer-open="true"] .sidebar-palette kbd,
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-action .sidebar-label {
-    display: initial;
-  }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-brand-copy { display: block; }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-group-heading { display: block; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-user-copy { display: block; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-credit { display: block; }
   .workspace-sidebar[data-drawer-open="true"] .sidebar-palette-label { display: block; }
   .workspace-sidebar[data-drawer-open="true"] .sidebar-palette kbd { display: inline-block; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-action .sidebar-label { display: block; }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-toggle-compact { display: inline-flex; }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-scroll { padding-inline: 12px; }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-command { margin: 4px 8px 20px; }
   .workspace-sidebar[data-drawer-open="true"] .sidebar-palette { justify-content: flex-start; padding-inline: 12px; }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-group + .workspace-sidebar-group { margin-top: 20px; }
   .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-link { justify-content: flex-start; gap: 10px; padding-inline: 12px; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-footer { justify-items: stretch; padding-inline: 12px; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-user { justify-content: flex-start; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-actions { flex-direction: row; align-items: initial; }
-  .workspace-sidebar[data-drawer-open="true"] .workspace-sidebar-action { width: auto; justify-content: flex-start; padding-inline: 8px; }
   .workspace-sidebar[data-drawer-open="true"] .sidebar-label { max-width: 22rem; opacity: 1; }
 }
 
@@ -348,11 +289,8 @@ body {
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-brand { justify-content: center; }
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-brand-copy,
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-group-heading,
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-user-copy,
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-credit,
   .workspace-sidebar:not([data-drawer-open="true"]) .sidebar-palette-label,
-  .workspace-sidebar:not([data-drawer-open="true"]) .sidebar-palette kbd,
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-action .sidebar-label { display: none; }
+  .workspace-sidebar:not([data-drawer-open="true"]) .sidebar-palette kbd { display: none; }
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-toggle-compact { display: inline-flex; }
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-scroll { padding-inline: 10px; }
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-command { margin: 4px 0 16px; }
@@ -360,10 +298,6 @@ body {
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-group + .workspace-sidebar-group { margin-top: 12px; }
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-link { justify-content: center; gap: 0; padding-inline: 0; }
   .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-link .sidebar-label { max-width: 0; opacity: 0; }
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-footer { justify-items: center; padding-inline: 8px; }
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-user { justify-content: center; }
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-actions { flex-direction: column; align-items: center; }
-  .workspace-sidebar:not([data-drawer-open="true"]) .workspace-sidebar-action { width: 44px; justify-content: center; padding: 0; }
   .workspace-sidebar[data-drawer-open="true"] { z-index: 50; width: 260px; box-shadow: 0 12px 32px rgb(23 43 51 / 0.16); }
   .workspace-sidebar-backdrop[data-open="true"] {
     position: fixed;

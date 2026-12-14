@@ -24,7 +24,7 @@ const UR: Record<string, string> = {
   "Catalog": "کیٹلاگ", "Issue & return": "اجرا اور واپسی", "Dashboard": "ڈیش بورڈ", "Routes & stops": "روٹس اور اسٹاپس",
   "Vehicles & drivers": "گاڑیاں اور ڈرائیور", "Student assignments": "طلبہ کی تفویض", "GPS live tracking": "جی پی ایس ٹریکنگ",
   "Trip attendance": "سفر کی حاضری", "Staff attendance & QR": "عملے کی حاضری اور کیو آر",
-  "All tenants": "تمام ادارے", "All schools": "تمام اسکول", "ACADEMIC YEAR": "تعلیمی سال",
+  "All tenants": "تمام ادارے", "All schools": "تمام اسکول", "ACADEMIC YEAR": "تعلیمی سال", "Academic year": "تعلیمی سال",
   "Inbox": "پیغامات", "Sign out": "سائن آؤٹ", "Your account": "آپ کا اکاؤنٹ",
   "Manage your account and preferences.": "اپنے اکاؤنٹ اور ترجیحات کا انتظام کریں۔",
   "My profile": "میری پروفائل", "Change password": "پاس ورڈ تبدیل کریں",

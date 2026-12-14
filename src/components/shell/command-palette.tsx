@@ -120,7 +120,12 @@ export function CommandPalette({ groups, home, searchable, locale = "en", direct
       if (e.key === "/") {
         e.preventDefault();
         const field = document.querySelector<HTMLInputElement>("#main [role=search]:not([data-global]) input[name=q]") ?? document.querySelector<HTMLInputElement>("#main [role=search] input[name=q]");
-        if (field) { field.focus(); field.select(); } else openRef.current();
+        if (field) {
+          const panel = field.closest("details");
+          if (panel) panel.open = true;
+          field.focus();
+          field.select();
+        } else openRef.current();
         return;
       }
       if (e.key === "?") { e.preventDefault(); openRef.current(true); return; }

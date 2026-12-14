@@ -21,6 +21,21 @@ test("desktop sidebar stays fixed and scrolls without a visible scrollbar", asyn
   await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
   expect(await scroll.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   await expect(sidebar).toHaveCSS("position", "sticky");
+  await expect(sidebar.locator(".workspace-sidebar-footer")).toHaveCount(0);
+  const header = page.locator("[data-app-header]");
+  await expect(header.getByRole("link", { name: /^Inbox/ })).toHaveAttribute("href", "/inbox");
+  await expect(header.getByRole("link", { name: /^Notifications/ })).toHaveAttribute("href", "/notifications");
+  await header.locator('summary[aria-label="Academic year"]').click();
+  await expect(header.getByText(/^Academic year [0-9]/)).toBeVisible();
+  await header.locator('summary[aria-label="Search"]').click();
+  await expect(header.getByRole("textbox", { name: "Search" })).toBeVisible();
+  await header.locator('summary[aria-label="Search"]').click();
+  await page.keyboard.press("/");
+  await expect(header.getByRole("textbox", { name: "Search" })).toBeFocused();
+  await header.locator('summary[aria-label="Search"]').click();
+  await header.locator('summary[aria-label="Your account"]').click();
+  await expect(header.getByRole("link", { name: "My profile" })).toBeVisible();
+  await header.locator('summary[aria-label="Your account"]').click();
 
   for (const width of [1920, 1440, 1366, 1024]) {
     await page.setViewportSize({ width, height: width === 1920 ? 1080 : width === 1024 ? 768 : 900 });
@@ -90,7 +105,7 @@ test("mobile drawer supports backdrop, Escape, scrolling lock, and navigation", 
   await page.keyboard.press("Shift+Tab");
   await expect(page.getByRole("link", { name: "School Pay home" })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("link", { name: "Sign out" })).toBeFocused();
+  await expect(sidebar.getByRole("navigation").getByRole("link").last()).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "School Pay home" })).toBeFocused();
   await page.keyboard.press("Escape");
