@@ -84,13 +84,7 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
     account(s.guardian_user_id),
     studentEnrollments(schoolId, studentId),
     sql<{ event: string; created_at: string; school: string; from_label: string | null; to_label: string | null; from_status: string | null; to_status: string | null; effective_on: string | null; reason: string; actor: string | null }[]>`
-      select e.event, e.created_at::text, e.effective_on::text, case when e.school_id = ${schoolId} then e.reason else '' end as reason, case when e.school_id = ${schoolId} then u.name end as actor, sc.name as school, fc.name || fs.name as from_label, tc.name || ts.name as to_label, e.from_status, e.to_status
-      from enrollment_events e join students st on st.id = e.student_id join schools sc on sc.id = e.school_id left join users u on u.id = e.actor_id
-      left join sections fs on fs.id = e.from_section_id left join classes fc on fc.id = fs.class_id
-      left join sections ts on ts.id = e.to_section_id left join classes tc on tc.id = ts.class_id
-      where st.learner_id = (select learner_id from students where id = ${studentId})
-        and (e.school_id = ${schoolId} or e.event in ('admitted','transferred_in','readmitted'))
-      order by e.created_at desc, e.id desc limit 12`,
+      select event, created_at::text, effective_on::text, reason, actor, school, from_label, to_label, from_status, to_status from learner_history(${studentId}) order by created_at desc, id desc limit 12`,
   ]);
   const sections = s.status === "active" ? [] : await sql<{ id: number; label: string }[]>`
     select se.id, c.name || ' ' || se.name as label from sections se join classes c on c.id = se.class_id where c.school_id = ${schoolId} order by c.grade_level, se.name`;

@@ -3,17 +3,18 @@ import { cookies } from "next/headers";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Notice, Textarea } from "@/components/ui/form";
 import { hashToken } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { asPublic, sql, withSchool } from "@/lib/db";
 import { requestApplicationAccess, submitApplicationCorrections, verifyApplicationAccess } from "./actions";
 
 export default async function ApplicationStatus({ searchParams }: PageProps<"/apply/status">) {
   const sp = await searchParams;
   const token = (await cookies()).get("sp_application_access")?.value;
-  const [app] = token ? await sql<{ ref_no: string; status: string; decision_note: string }[]>`
+  const [found] = token ? await asPublic(() => sql<{ school: number | null }[]>`select application_school(${hashToken(token)}) as school`) : [];
+  const [app] = token && found?.school ? await withSchool(found.school, () => sql<{ ref_no: string; status: string; decision_note: string }[]>`
     select a.ref_no, a.status, a.decision_note from application_access_tokens k
     join applications a on a.id = k.application_id join schools s on s.id = a.school_id
     where k.token_hash = ${hashToken(token)} and k.used_at is null and k.expires_at > now()
-      and s.status in ('active','trial')` : [];
+      and s.status in ('active','trial')`) : [];
   return <main className="mx-auto max-w-2xl space-y-5 px-4 py-12">
     <h1 className="text-2xl font-bold">Application status</h1>
     <Link className="text-brand underline" href="/apply">Back to admissions</Link>

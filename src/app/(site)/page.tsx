@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { FeatureCard, Hero, Section } from "@/components/features/site";
 import { ButtonLink } from "@/components/ui/button";
-import { sql } from "@/lib/db";
+import { asPublic, sql } from "@/lib/db";
 import { num } from "@/lib/format";
 
 export const metadata: Metadata = { title: "School Pay · Admissions, fees and family portal", description: "One system for admissions, fee collection, attendance, exams, transport and parent communication, built for schools in Pakistan." };
@@ -16,9 +16,7 @@ const MODULES: [string, string, "mint" | "blue" | "amber" | "coral"][] = [
 ];
 
 export default async function Landing() {
-  const [stats] = await sql<{ schools: number; students: number; receipts: number }[]>`
-    select (select count(*) from schools where status <> 'suspended')::int as schools, (select count(*) from students where status = 'active')::int as students,
-      (select count(*) from payments where status = 'completed')::int as receipts`;
+  const [stats] = await asPublic(() => sql<{ schools: number; students: number; receipts: number }[]>`select * from platform_totals()`);
   return (
     <>
       <Hero eyebrow="School management for Pakistan" title="Admissions, fees and families in one calm workspace" body="School Pay brings your office, teachers, accounts, transport and parents onto the same records, so fees are collected on time and nobody chases paperwork.">

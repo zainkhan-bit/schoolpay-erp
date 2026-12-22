@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { asPublic, sql, withSchool } from "@/lib/db";
 import { typeMatches } from "@/lib/file-type";
 import { limitByIp } from "@/lib/rate-limit";
 
@@ -30,21 +30,26 @@ const schema = z.object({
 export async function submitApplication(form: FormData) {
   const slug = String(form.get("school") ?? "");
   const back = `/apply?school=${encodeURIComponent(slug)}`;
-  if (!(await limitByIp("apply", 10, 3600))) redirect(`${back}&error=rate#form`);
+  if (!(await asPublic(() => limitByIp("apply", 10, 3600)))) redirect(`${back}&error=rate#form`);
   const d = schema.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
   if (!d.success) redirect(`${back}&error=${String(d.error.issues[0]?.path[0] ?? "form")}#form`);
-  const [school] = await sql<{ id: number }[]>`select id from schools where slug = ${slug} and status in ('active','trial')`;
+  const [school] = await asPublic(() => sql<{ id: number }[]>`select id from schools where slug = ${slug} and status in ('active','trial')`);
   if (!school) redirect("/apply?error=school");
-  const [cls] = await sql<{ id: number }[]>`select id from classes where id = ${d.data.class_id} and school_id = ${school.id}`;
+  return withSchool(school.id, () => saveApplication(form, d.data, school, slug));
+}
+
+async function saveApplication(form: FormData, data: z.infer<typeof schema>, school: { id: number }, slug: string) {
+  const back = `/apply?school=${encodeURIComponent(slug)}`;
+  const [cls] = await sql<{ id: number }[]>`select id from classes where id = ${data.class_id} and school_id = ${school.id}`;
   if (!cls) redirect(`${back}&error=class_id#form`);
-  const age = (Date.now() - new Date(d.data.date_of_birth).getTime()) / (365.25 * 86400000);
+  const age = (Date.now() - new Date(data.date_of_birth).getTime()) / (365.25 * 86400000);
   if (age < 3 || age > 20) redirect(`${back}&error=date_of_birth#form`);
 
   const files = form.getAll("documents").filter((f): f is File => f instanceof File && f.size > 0);
   if (files.length > 3) redirect(`${back}&error=files#form`);
   for (const f of files) if (!ALLOWED.includes(f.type) || f.size > MAX_FILE) redirect(`${back}&error=files#form`);
 
-  const contact = d.data.guardian_contact;
+  const contact = data.guardian_contact;
   const email = contact.includes("@") ? contact.toLowerCase() : "";
   const phone = email ? "" : contact;
   if (email && !z.email().safeParse(email).success) redirect(`${back}&error=guardian_contact#form`);
@@ -59,21 +64,22 @@ export async function submitApplication(form: FormData) {
   if (buffers.some((b) => !typeMatches(b.data, b.mime))) redirect(`${back}&error=files#form`);
   const ref = await sql.begin(async (tx) => {
     const year = new Date().getFullYear();
+    await tx`select pg_advisory_xact_lock(hashtext('schoolpay.application_ref'), ${school.id})`;
     const [{ n }] = await tx<{ n: number }[]>`
       select coalesce(max(nullif(split_part(ref_no, '-', 3), '')::int), 0) + 1 as n from applications where school_id = ${school.id} and ref_no like ${`ADM-${year}-%`}`;
     const refNo = `ADM-${year}-${String(n).padStart(3, "0")}`;
     const [a] = await tx<{ id: number }[]>`
       insert into applications (school_id, ref_no, student_name, gender, date_of_birth, applying_class_id, previous_school, guardian_name, guardian_relationship,
         guardian_phone, guardian_email, address, needs_transport, status, source, notes)
-      values (${school.id}, ${refNo}, ${d.data.student_name}, ${d.data.gender}, ${d.data.date_of_birth}, ${cls.id}, ${d.data.previous_school}, ${d.data.guardian_name},
-        ${d.data.guardian_relationship}, ${phone}, ${email}, ${d.data.address}, ${d.data.needs_transport === "on"}, 'submitted', 'online',
+      values (${school.id}, ${refNo}, ${data.student_name}, ${data.gender}, ${data.date_of_birth}, ${cls.id}, ${data.previous_school}, ${data.guardian_name},
+        ${data.guardian_relationship}, ${phone}, ${email}, ${data.address}, ${data.needs_transport === "on"}, 'submitted', 'online',
         ${files.length ? `${files.length} document(s) uploaded online` : "No documents uploaded yet"})
       returning id`;
     for (const b of buffers) await tx`insert into application_files (application_id, name, mime, size, data) values (${a.id}, ${b.name}, ${b.mime}, ${b.size}, ${b.data})`;
     return refNo;
   });
   await sql`insert into notifications (user_id, title, body, link, category)
-    select id, 'New admission application', ${`${d.data.student_name} applied online (${ref}).`}, ${`/admin/admissions/${ref}`}, 'admissions'
+    select id, 'New admission application', ${`${data.student_name} applied online (${ref}).`}, ${`/admin/admissions/${ref}`}, 'admissions'
     from users where school_id = ${school.id} and role = 'school_admin' and status = 'active'`;
   await audit({ id: null, schoolId: school.id }, "admission.online_submitted", "application", ref, { files: files.length });
   redirect(`/apply?school=${encodeURIComponent(slug)}&sent=${ref}`);

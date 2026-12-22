@@ -48,13 +48,9 @@ export async function saveStudent(studentId: number | null, _: StudentFormState,
     const limit = await checkLimit(user.schoolId, "students");
     if (!limit.ok) return { error: limit.message };
     if (d.schoolpay_id) {
-      const [l] = await sql<{ id: number; dob_ok: boolean; active_elsewhere: boolean; here: boolean }[]>`
-        select l.id, l.date_of_birth = ${d.date_of_birth}::date as dob_ok,
-          exists (select 1 from students s where s.learner_id = l.id and s.status = 'active') as active_elsewhere,
-          exists (select 1 from students s where s.learner_id = l.id and s.school_id = ${user.schoolId}) as here
-        from learners l where l.uid = ${d.schoolpay_id}`;
+      const [l] = await sql<{ id: number; active_elsewhere: boolean; here: boolean }[]>`select * from find_learner(${d.schoolpay_id}, ${d.date_of_birth}::date)`;
       // Same message for "no such ID" and "wrong date of birth" so IDs can't be probed.
-      if (!l || !l.dob_ok) return { fieldErrors: { schoolpay_id: ["No student matches this SchoolPay ID and date of birth."] } };
+      if (!l) return { fieldErrors: { schoolpay_id: ["No student matches this SchoolPay ID and date of birth."] } };
       if (l.here) return { fieldErrors: { schoolpay_id: ["This student already has a record at your school. Open it and use Re-admit."] } };
       if (l.active_elsewhere) return { fieldErrors: { schoolpay_id: ["This student is still enrolled at another school. Ask that school to record the withdrawal first."] } };
       learnerId = l.id;

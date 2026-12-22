@@ -35,10 +35,7 @@ export async function resolveLogin(identifier: string): Promise<number | null> {
     return r?.id ?? null;
   }
   // A student ID signs in to the account of the learner's current (or most recent) enrollment.
-  const [r] = await sql<{ id: number }[]>`
-    select s.user_id as id from learners l join students s on s.learner_id = l.id
-    where l.uid = ${id.value} and s.user_id is not null
-    order by (s.status = 'active') desc, s.id desc limit 1`;
+  const [r] = await sql<{ id: number | null }[]>`select login_by_student_id(${id.value}) as id`;
   return r?.id ?? null;
 }
 

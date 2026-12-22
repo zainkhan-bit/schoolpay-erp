@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/shell/auth-shell";
 import { Notice } from "@/components/ui/form";
-import { sql } from "@/lib/db";
+import { asAuth, sql } from "@/lib/db";
 import { DEMO_COOKIE, pendingChallenge } from "@/lib/mfa";
 import { maskEmail } from "@/lib/totp";
 import { VerifyForm, type Method } from "./verify-form";
@@ -14,10 +14,10 @@ export default async function VerifyPage({ searchParams }: PageProps<"/verify">)
   const ch = await pendingChallenge();
   if (!ch) redirect("/login?expired=1");
   const sp = await searchParams;
-  const [u] = await sql<{ email: string; has_app: boolean; backups: number }[]>`
+  const [u] = await asAuth(() => sql<{ email: string; has_app: boolean; backups: number }[]>`
     select email, totp_enabled_at is not null as has_app,
       (select count(*) from backup_codes b where b.user_id = users.id and b.used_at is null)::int as backups
-    from users where id = ${ch.userId}`;
+    from users where id = ${ch.userId}`);
   const asked = typeof sp.method === "string" ? sp.method : "";
   const method: Method = asked === "backup" && u.backups > 0 ? "backup" : asked === "email" || !u.has_app ? "email" : "app";
   const demoCode = method === "email" ? (await cookies()).get(DEMO_COOKIE)?.value : undefined;

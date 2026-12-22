@@ -4,7 +4,7 @@ import { Hero, Section } from "@/components/features/site";
 import { ButtonLink } from "@/components/ui/button";
 import { FormField, Input, Notice, Select, Textarea } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
-import { sql } from "@/lib/db";
+import { asPublic, sql } from "@/lib/db";
 import { submitApplication } from "./actions";
 
 export const metadata: Metadata = { title: "Online admission · School Pay" };
@@ -20,9 +20,9 @@ const ERR: Record<string, string> = {
 export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
   const sp = await searchParams;
   const slug = typeof sp.school === "string" ? sp.school : "";
-  const schools = await sql<{ slug: string; name: string; city: string }[]>`select slug, name, city from schools where status in ('active','trial') order by name`;
+  const schools = await asPublic(() => sql<{ slug: string; name: string; city: string }[]>`select slug, name, city from schools where status in ('active','trial') order by name`);
   const school = schools.find((s) => s.slug === slug);
-  const classes = school ? await sql<{ id: number; name: string }[]>`select c.id, c.name from classes c join schools s on s.id = c.school_id where s.slug = ${slug} order by c.grade_level` : [];
+  const classes = school ? await asPublic(() => sql<{ id: number; name: string }[]>`select c.id, c.name from classes c join schools s on s.id = c.school_id where s.slug = ${slug} order by c.grade_level`) : [];
   const error = typeof sp.error === "string" ? sp.error : "";
 
   return (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicShell } from "@/components/shell/public-shell";
 import { audit } from "@/lib/auth";
+import { withSchool } from "@/lib/db";
 import { DOC_KINDS, documentVars, getDocumentByCode } from "@/lib/documents";
 import { longDate } from "@/lib/format";
 import { limitByIp } from "@/lib/rate-limit";
@@ -14,8 +15,8 @@ export default async function VerifyResult({ params }: PageProps<"/check/[code]"
   // Limit lookups per network so codes cannot be guessed by trying many in a row.
   const allowed = await limitByIp("verify-document", 30, 900);
   const doc = code && allowed ? await getDocumentByCode(code) : undefined;
-  const vars = doc ? await documentVars(doc) : null;
-  if (doc) await audit({ id: null, schoolId: doc.school_id }, "document.verified", "document", doc.id, { result: doc.status });
+  const vars = doc ? await withSchool(doc.school_id, () => documentVars(doc)) : null;
+  if (doc) await withSchool(doc.school_id, () => audit({ id: null, schoolId: doc.school_id }, "document.verified", "document", doc.id, { result: doc.status }));
   const holder = vars?.student_name ?? vars?.employee_name ?? vars?.candidate_name;
   const ok = doc?.status === "issued";
   return (

@@ -1,6 +1,6 @@
 import "server-only";
 import type { TransactionSql } from "postgres";
-import { sql } from "./db";
+import { asWorker, sql, withSchool } from "./db";
 import { allocatePayment, payableInvoice } from "./fees-core";
 import { pkrExact as pkr } from "./format";
 import { gatewayForAttempt, noteProviderAnswer, transferKey } from "./payment-accounts";
@@ -94,8 +94,21 @@ async function post(tx: Tx, a: Attempt, minor: number, providerRef: string, via:
 
 const attemptColumns = (q: Tx | typeof sql) => q`id, school_id, invoice_id, amount::text, gateway, mode, merchant_id, reference, method, status, payment_id, created_by, provider_ref, settled_on::text, account_id, transfer_ref`;
 
+/**
+ * Runs `fn` inside the school an attempt belongs to. Payments are followed by jobs, provider callbacks and the family's own
+ * pages, so the school always comes from the stored attempt, never from the caller.
+ */
+async function inAttemptSchool<T>(intentId: string, fn: (schoolId: number) => Promise<T>): Promise<T | null> {
+  const [a] = await asWorker(() => sql<{ school_id: number }[]>`select school_id from payment_intents where id = ${intentId}`);
+  return a ? withSchool(a.school_id, () => fn(a.school_id)) : null;
+}
+
 /** Applies what a provider said (already authenticated) to an attempt. */
 export async function applyReport(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
+  return (await inAttemptSchool(intentId, () => applyInSchool(intentId, r, via))) ?? { status: "missing", reason: "missing" };
+}
+
+async function applyInSchool(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
   return sql.begin(async (tx): Promise<Applied> => {
     const [a] = await tx<Attempt[]>`select ${attemptColumns(tx)} from payment_intents where id = ${intentId} for update`;
     if (!a) return { status: "missing", reason: "missing" };
@@ -168,13 +181,17 @@ export type Checked = Applied & { problem?: string; checked: boolean };
  * so reloading the page can't flood the provider.
  */
 export async function recheckAttempt(intentId: string, opts: { schoolId?: number; force?: boolean } = {}): Promise<Checked> {
+  return (await inAttemptSchool(intentId, (schoolId) => (opts.schoolId && opts.schoolId !== schoolId ? Promise.resolve(null) : askProvider(intentId, schoolId, Boolean(opts.force))))) ?? { status: "missing", checked: false };
+}
+
+async function askProvider(intentId: string, schoolId: number, force: boolean): Promise<Checked> {
   const [a] = await sql<(Attempt & { check_count: number; overdue: boolean; stale: boolean })[]>`
     update payment_intents set checked_at = now(), check_count = check_count + 1,
       next_check_at = case when status in ('review') or check_count >= ${CHECKS.length} then null
         when status = 'succeeded' then case when settled_on is null then now() + interval '1 day' end
         else now() + make_interval(mins => (${`{${CHECKS.join(",")}}`}::text::int[])[check_count + 1]) end
-    where id = ${intentId} and mode in ('sandbox','live') ${opts.schoolId ? sql`and school_id = ${opts.schoolId}` : sql``}
-      and (${Boolean(opts.force)} or checked_at is null or checked_at < now() - interval '10 seconds')
+    where id = ${intentId} and mode in ('sandbox','live') and school_id = ${schoolId}
+      and (${force} or checked_at is null or checked_at < now() - interval '10 seconds')
     returning ${attemptColumns(sql)}, check_count, expires_at < now() - interval '5 minutes' as overdue, expires_at < now() - interval '1 day' as stale`;
   if (!a) {
     const [now] = await sql<{ status: string }[]>`select status from payment_intents where id = ${intentId}`;
@@ -199,7 +216,7 @@ export async function recheckAttempt(intentId: string, opts: { schoolId?: number
 
 /** Background look at attempts whose next check is due. Runs from the cron routes and after ordinary requests. */
 export async function recheckDue(limit = 20) {
-  const due = await sql<{ id: string }[]>`select id from payment_intents where next_check_at <= now() and mode in ('sandbox','live') order by next_check_at limit ${limit}`;
+  const due = await asWorker(() => sql<{ id: string }[]>`select id from payment_intents where next_check_at <= now() and mode in ('sandbox','live') order by next_check_at limit ${limit}`);
   const seen: Record<string, number> = {};
   for (let i = 0; i < due.length; i += 4) {
     for (const r of await Promise.all(due.slice(i, i + 4).map((d) => recheckAttempt(d.id).catch((): Checked => ({ status: "error", checked: false }))))) {

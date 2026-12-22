@@ -1,13 +1,13 @@
 import type postgres from "postgres";
 
-export async function applyStudentRetention(db: postgres.Sql, limit = 250) {
+export async function applyStudentRetention(db: postgres.Sql, limit = 250, schoolId: number | null = null) {
   return db.begin(async tx => {
     const [{ acquired }] = await tx<{ acquired: boolean }[]>`select pg_try_advisory_xact_lock(2626, 0) as acquired`;
     if (!acquired) return 0;
     const [{ count }] = await tx<{ count: number }[]>`
       with policies as materialized (
         select school_id, (value->>'retentionYears')::int as years from school_settings
-        where key = 'security' and value->'automaticRetention' = 'true'::jsonb
+        where key = 'security' and (${schoolId}::int is null or school_id = ${schoolId}) and value->'automaticRetention' = 'true'::jsonb
           and value->>'retentionYears' in ('3', '5', '7', '10') for share
       ), candidates as (
         select s.id from students s join policies p on p.school_id = s.school_id

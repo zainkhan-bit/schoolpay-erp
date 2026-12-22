@@ -1,6 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
-import { sql } from "./db";
+import { asPublic, sql } from "./db";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "unknown"]);
 
@@ -18,14 +18,15 @@ export async function rateLimit(key: string, max: number, windowSec: number) {
   // Local test servers set RATE_LIMITS=off so the browser test suite can sign in many times from this machine;
   // requests from any other address are still limited.
   if (process.env.RATE_LIMITS === "off" && LOOPBACK.has(await clientIp())) return true;
-  const [r] = await sql<{ hits: number }[]>`
+  // Counters belong to no school and must also work before anyone is signed in.
+  const [r] = await asPublic(() => sql<{ hits: number }[]>`
     insert into rate_limits as rl (key, window_start, hits) values (${key}, now(), 1)
     on conflict (key) do update set
       hits = case when rl.window_start < now() - make_interval(secs => ${windowSec}) then 1 else rl.hits + 1 end,
       window_start = case when rl.window_start < now() - make_interval(secs => ${windowSec}) then now() else rl.window_start end
-    returning hits`;
+    returning hits`);
   // Occasionally clear out old windows so the table stays small.
-  if (Math.random() < 0.01) await sql`delete from rate_limits where window_start < now() - interval '1 day'`;
+  if (Math.random() < 0.01) await asPublic(() => sql`delete from rate_limits where window_start < now() - interval '1 day'`);
   return r.hits <= max;
 }
 

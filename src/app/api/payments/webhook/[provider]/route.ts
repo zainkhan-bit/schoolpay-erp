@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sql } from "@/lib/db";
+import { asWorker, sql, withSchool } from "@/lib/db";
 import { settleIntent, verifyWebhookSignature, WEBHOOK_PROVIDERS } from "@/lib/finance";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,10 @@ const eventSchema = z.object({
  * matched to the checkout intent by id, gateway and exact amount, then settled atomically.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/payments/webhook/[provider]">) {
+  return asWorker(() => receive(req, ctx));
+}
+
+async function receive(req: Request, ctx: RouteContext<"/api/payments/webhook/[provider]">) {
   const { provider } = await ctx.params;
   const cfg = WEBHOOK_PROVIDERS[provider];
   const secret = cfg ? process.env[cfg.secretEnv] : undefined;
@@ -58,7 +62,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/payments/webhoo
   if (!intent || intent.gateway !== cfg.gateway) outcome = "unknown_intent";
   else if (intent.verified_by_inquiry) outcome = "provider_inquiry_required";
   else if (event.status === "failed") {
-    const r = await sql`update payment_intents set status = 'failed', provider_ref = ${event.provider_ref} where id = ${event.intent_id} and status in ('created','processing')`;
+    const r = await withSchool(intent.school_id, () => sql`update payment_intents set status = 'failed', provider_ref = ${event.provider_ref} where id = ${event.intent_id} and status in ('created','processing')`);
     outcome = r.count ? "failed" : "ignored";
   } else {
     const r = await settleIntent(event.intent_id, { providerRef: event.provider_ref, amount: event.amount });

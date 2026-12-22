@@ -1,6 +1,6 @@
 import { cronAuthorized } from "@/lib/cron-auth";
 import { applyStudentRetention } from "@/lib/student-retention";
-import { sql } from "@/lib/db";
+import { asWorker, sql, withSchool } from "@/lib/db";
 import { flushDeliveries, linkBase } from "@/lib/delivery";
 import { queueScheduledReports } from "@/lib/scheduled-reports";
 import { deliverDueJobs } from "@/lib/notify";
@@ -15,10 +15,13 @@ export const maxDuration = 60;
  */
 export async function GET(req: Request) {
   if (!cronAuthorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
-  const schools = await sql<{ school_id: number }[]>`select distinct school_id from notification_jobs where status = 'scheduled' and scheduled_for <= now()`;
+  const schools = await asWorker(() => sql<{ school_id: number }[]>`select distinct school_id from notification_jobs where status = 'scheduled' and scheduled_for <= now()`);
   let jobs = 0;
-  for (const s of schools) jobs += await deliverDueJobs(s.school_id);
-  const retentionApplied = await applyStudentRetention(sql);
+  for (const s of schools) jobs += await withSchool(s.school_id, () => deliverDueJobs(s.school_id));
+  let retentionApplied = 0;
+  for (const s of await asWorker(() => sql<{ school_id: number }[]>`select school_id from school_settings where key = 'security' and value->'automaticRetention' = 'true'::jsonb`)) {
+    retentionApplied += await withSchool(s.school_id, () => applyStudentRetention(sql, 250, s.school_id));
+  }
   const reportDeliveries = await queueScheduledReports();
   const payments = await recheckDue(20);
   const base = await linkBase();

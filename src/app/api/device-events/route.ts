@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sql } from "@/lib/db";
+import { asPublic, sql, withSchool } from "@/lib/db";
 import { validDeviceSignature, validDeviceTime } from "@/lib/device-events";
 
 const shared = {
@@ -48,7 +48,8 @@ export async function POST(request: Request) {
   const observed = new Date(event.observedAt);
   if (!validDeviceTime(observed)) return Response.json({ error: "timestamp_out_of_range" }, { status: 422 });
 
-  const outcome = await sql.begin(async (tx) => {
+  const [known] = await asPublic(() => sql<{ id: number }[]>`select id from schools where slug = ${event.school} and status in ('trial','active')`);
+  const outcome = !known ? "unknown_device" : await withSchool(known.id, () => sql.begin(async (tx) => {
     const [school] = await tx<{ id: number; timezone: string }[]>`
       select s.id, coalesce((select name from pg_timezone_names where name = loc.value->>'timezone'), 'Asia/Karachi') as timezone
       from schools s left join school_settings loc on loc.school_id = s.id and loc.key = 'localization'
@@ -93,6 +94,6 @@ export async function POST(request: Request) {
     }
     await tx`update device_events set outcome = ${result} where id = ${ingest.id}`;
     return result;
-  });
+  }));
   return Response.json({ outcome }, { status: outcome === "unknown_device" ? 404 : 200 });
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AuthShell } from "@/components/shell/auth-shell";
 import { Notice } from "@/components/ui/form";
 import { checkToken } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { asAuth, sql } from "@/lib/db";
 import { ActivateForm } from "./activate-form";
 
 export const metadata: Metadata = { title: "Activate your account · School Pay" };
@@ -12,11 +12,11 @@ export default async function ActivatePage({ searchParams }: PageProps<"/activat
   const token = String(sp.token ?? "");
   const res = token ? await checkToken("activate", token) : ({ ok: false } as const);
   const [u] = res.ok
-    ? await sql<{ name: string; status: string; school: string | null; address: string | null; uid: string | null }[]>`
+    ? await asAuth(() => sql<{ name: string; status: string; school: string | null; address: string | null; uid: string | null }[]>`
         select u.name, u.status, s.name as school,
           (select value from user_identities i where i.user_id = u.id and i.status = 'active' order by id limit 1) as address,
-          (select l.uid from students st join learners l on l.id = st.learner_id where st.user_id = u.id order by st.id desc limit 1) as uid
-        from users u left join schools s on s.id = u.school_id where u.id = ${res.userId}`
+          student_uid_of(u.id) as uid
+        from users u left join schools s on s.id = u.school_id where u.id = ${res.userId}`)
     : [];
   const usable = res.ok && u?.status === "invited";
   return (

@@ -26,7 +26,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
     where t.id = ${id} and (${user.role === "super_admin"} or t.user_id = ${user.id} or (${user.role === "school_admin"} and t.school_id = ${user.schoolId ?? 0}))`;
   if (!t) notFound();
   const replies = await sql<{ id: number; body: string; attachment_name: string; created_at: string; name: string | null; staff: boolean }[]>`
-    select r.id, r.body, r.attachment_name, r.created_at::text, u.name, u.role = 'super_admin' as staff from support_replies r left join users u on u.id = r.user_id where r.ticket_id = ${t.id} order by r.created_at`;
+    select r.id, r.body, r.attachment_name, r.created_at::text, coalesce(u.name, 'School Pay support') as name, coalesce(u.role = 'super_admin', true) as staff from support_replies r left join users u on u.id = r.user_id where r.ticket_id = ${t.id} order by r.created_at`;
   const files = await sql<{ id: number; reply_id: number | null; name: string }[]>`select id, reply_id, name from support_attachments where ticket_id = ${t.id}`;
   const download = (replyId: number | null) => files.filter((file) => file.reply_id === replyId).map((file) =>
     <a key={file.id} className="block text-xs font-bold text-brand underline" href={`/support/${t.id}/files/${file.id}`}>{file.name}</a>);

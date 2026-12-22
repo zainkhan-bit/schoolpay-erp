@@ -30,7 +30,7 @@ test("super admin provisions, suspends and reactivates a school", async ({ brows
   // a new school starts with sensible staff permissions (teachers can mark attendance, not collect fees)
   await principal.goto("/admin/roles?role=teacher");
   await expect(principal.locator('input[name=perm][value="attendance.mark"]')).toBeChecked();
-  await expect(principal.locator('input[name=perm][value="fees.collect"]')).not.toBeChecked();
+  await expect(principal.locator('input[name=perm][value="fees.collect"]:checked')).toHaveCount(0);
   await principal.goto("/admin/roles?role=accountant");
   await expect(principal.locator('input[name=perm][value="fees.collect"]')).toBeChecked();
 

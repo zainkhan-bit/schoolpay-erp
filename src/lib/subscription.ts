@@ -17,10 +17,8 @@ export async function getEntitlements(schoolId: number): Promise<Entitlements> {
     max_staff: number | null; max_campuses: number | null; max_storage_mb: number | null; grace_days: number | null; students: number; staff: number; campuses: number;
   }[]>`
     select sub.status, sub.renews_on::text, sc.status as school_status, p.id as plan_id, p.name, p.max_students, p.max_staff, p.max_campuses, p.max_storage_mb, p.grace_days,
-      (select count(*) from students where school_id = sc.id and status = 'active')::int as students,
-      (select count(*) from employees where school_id = sc.id and status <> 'resigned')::int as staff,
-      (select count(*) from campuses where school_id = sc.id and status = 'active')::int as campuses
-    from schools sc
+      n.students, n.staff, n.campuses
+    from schools sc cross join lateral school_counts(sc.id) n
     left join subscriptions sub on sub.school_id = sc.id
     left join subscription_plans p on p.id = coalesce(sub.plan_id, sc.plan_id)
     where sc.id = ${schoolId}`;
@@ -94,10 +92,9 @@ export async function runSubscriptionLifecycle() {
     update subscriptions s set status = 'expired' from subscription_plans p
     where p.id = s.plan_id and s.status in ('trial','active','past_due','cancelled') and s.renews_on + p.grace_days < current_date
     returning s.school_id`;
-  const [{ n }] = await sql<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(invoice_no, '\\D', '', 'g'), '')::int), 0) as n from platform_invoices`;
   const renewals = await sql`
     insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, plan_id, billing_cycle, months, kind)
-    select s.school_id, 'SP-INV-' || lpad((${n} + row_number() over (order by s.school_id))::text, 5, '0'),
+    select s.school_id, next_platform_invoice_no(),
       to_char(s.renews_on, 'Mon YYYY') || case when s.billing_cycle = 'yearly' then ' (annual)' else '' end,
       case when s.billing_cycle = 'yearly' then coalesce(p.price_yearly, p.price_monthly * 10) else p.price_monthly end,
       'open', current_date, s.renews_on, s.plan_id, s.billing_cycle, case when s.billing_cycle = 'yearly' then 12 else 1 end, 'renewal'

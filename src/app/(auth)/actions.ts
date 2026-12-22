@@ -14,7 +14,7 @@ import {
   MAX_FAILED_LOGINS,
   verifyPassword,
 } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { asAuth, asPublic, sql } from "@/lib/db";
 import { resolveLogin } from "@/lib/identity";
 import { parseLoginIdentifier } from "@/lib/identity-core";
 import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/mailer";
@@ -41,6 +41,9 @@ const loginSchema = z.object({
 });
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
+  return asAuth(() => loginStep(_, form));
+}
+async function loginStep(_: FormState, form: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { email, password, next } = parsed.data;
@@ -134,6 +137,9 @@ async function failAttempt(challengeId: number, message: string): Promise<FormSt
 }
 
 export async function verifyMfa(_: FormState, form: FormData): Promise<FormState> {
+  return asAuth(() => verifyMfaStep(_, form));
+}
+async function verifyMfaStep(_: FormState, form: FormData): Promise<FormState> {
   const ch = await pendingChallenge();
   if (!ch) redirect("/login?expired=1");
   const method = String(form.get("method") ?? "email");
@@ -178,6 +184,9 @@ export async function verifyMfa(_: FormState, form: FormData): Promise<FormState
 
 /** Send (or re-send) an email code and switch the code step to it. */
 export async function resendMfa(): Promise<FormState> {
+  return asAuth(() => resendMfaStep());
+}
+async function resendMfaStep(): Promise<FormState> {
   const ch = await pendingChallenge();
   if (!ch) redirect("/login?expired=1");
   const res = await issueEmailCode(ch.userId);
@@ -186,6 +195,9 @@ export async function resendMfa(): Promise<FormState> {
 }
 
 export async function switchToEmailCode() {
+  return asAuth(() => switchToEmailCodeStep());
+}
+async function switchToEmailCodeStep() {
   const ch = await pendingChallenge();
   if (!ch) redirect("/login?expired=1");
   const res = await issueEmailCode(ch.userId);
@@ -200,6 +212,9 @@ export async function logout() {
 
 // ── Forgot / reset password ──────────────────────────────────────────
 export async function requestReset(_: FormState, form: FormData): Promise<FormState> {
+  return asAuth(() => requestResetStep(_, form));
+}
+async function requestResetStep(_: FormState, form: FormData): Promise<FormState> {
   const identifier = String(form.get("email") ?? "").trim().toLowerCase();
   if (parseLoginIdentifier(identifier).kind === "invalid") return { fieldErrors: { email: ["Enter your email or SchoolPay student ID."] } };
   if (!(await limitByIp("reset", 10, 3600))) return { error: "Too many reset requests from this network. Try again in an hour." };
@@ -230,6 +245,9 @@ const resetSchema = z
   .refine((d) => d.password === d.confirm, { path: ["confirm"], message: "Passwords do not match." });
 
 export async function resetPassword(_: FormState, form: FormData): Promise<FormState> {
+  return asAuth(() => resetPasswordStep(_, form));
+}
+async function resetPasswordStep(_: FormState, form: FormData): Promise<FormState> {
   const parsed = resetSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const res = await checkToken("reset", parsed.data.token);
@@ -259,6 +277,9 @@ const registerSchema = z.object({
 });
 
 export async function registerSchool(_: FormState, form: FormData): Promise<FormState> {
+  return asPublic(() => registerSchoolStep(_, form));
+}
+async function registerSchoolStep(_: FormState, form: FormData): Promise<FormState> {
   const parsed = registerSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const d = parsed.data;
@@ -268,14 +289,15 @@ export async function registerSchool(_: FormState, form: FormData): Promise<Form
   await sql`
     insert into signup_requests (school_name, contact_name, email, phone, city, students_estimate, plan_id)
     values (${d.school_name}, ${d.contact_name}, ${d.email}, ${d.phone}, ${d.city}, ${d.students_estimate}, ${d.plan_id ?? null})`;
-  await sql`
-    insert into notifications (user_id, title, body, link)
-    select id, 'New signup request', ${d.school_name + " · " + d.city}, '/platform/signup-requests' from users where role = 'super_admin'`;
+  await sql`select notify_platform('New signup request', ${d.school_name + " · " + d.city}, '/platform/signup-requests')`;
   redirect("/register?submitted=1");
 }
 
 // ── Account activation (first sign-in) ─────────────────────────────
 export async function activateAccount(_: FormState, form: FormData): Promise<FormState> {
+  return asAuth(() => activateAccountStep(_, form));
+}
+async function activateAccountStep(_: FormState, form: FormData): Promise<FormState> {
   const parsed = resetSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   if (!(await limitByIp("activate", 20, 3600))) return { error: "Too many attempts from this network. Try again in an hour." };

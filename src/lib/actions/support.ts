@@ -48,7 +48,7 @@ export async function createTicket(form: FormData) {
     if (att) await tx`insert into support_attachments (ticket_id, name, data) values (${ticket.id}, ${att.name}, ${att.data})`;
     return ticket;
   });
-  await sql`insert into notifications (user_id, title, body, link) select id, 'New support ticket', ${`${user.schoolName ?? "A school"}: ${d.data.subject}`}, ${`/support/${t.id}`} from users where role = 'super_admin' and status = 'active'`;
+  await sql`select notify_platform('New support ticket', ${`${user.schoolName ?? "A school"}: ${d.data.subject}`}, ${`/support/${t.id}`})`;
   await audit(user, "ticket.created", "support_ticket", t.id, { category: d.data.category, priority: d.data.priority });
   redirect(`/support/${t.id}?created=1`);
 }

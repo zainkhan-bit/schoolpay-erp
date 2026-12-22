@@ -155,7 +155,7 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
   // Check the login email before saving anything, so a clash doesn't leave a saved employee behind on a "new" form
   // (submitting again would then create the same person twice).
   if (v.account_role && v.email) {
-    const [taken] = await sql`select 1 from users where email = ${v.email.toLowerCase()}`;
+    const [{ taken }] = await sql<{ taken: boolean }[]>`select email_in_use(${v.email}) as taken`;
     if (taken) return { errors: { email: ["A login already uses this email."] }, message: "Use another email for the login, or leave the login role empty." };
   }
   if (!id) {
@@ -182,8 +182,8 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
     await audit(user, "employee.created", "employee", e.id);
   }
   if (v.account_role && v.email && empId) {
-    const [exists] = await sql`select 1 from users where email = ${v.email.toLowerCase()}`;
-    if (exists) return { errors: { email: ["A login already uses this email."] }, message: "Employee saved, but the login could not be created." };
+    const [{ taken }] = await sql<{ taken: boolean }[]>`select email_in_use(${v.email}) as taken`;
+    if (taken) return { errors: { email: ["A login already uses this email."] }, message: "Employee saved, but the login could not be created." };
     const [u] = await sql<{ id: number }[]>`
       insert into users (school_id, name, email, phone, password_hash, role, status) values (${user.schoolId}, ${v.name}, ${v.email.toLowerCase()}, ${v.phone}, ${await hashPassword(randomBytes(18).toString("hex"))}, ${v.account_role}, 'invited') returning id`;
     await sql`update employees set user_id = ${u.id} where id = ${empId}`;

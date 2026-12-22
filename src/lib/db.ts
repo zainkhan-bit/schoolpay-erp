@@ -1,4 +1,7 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+import { cookies } from "next/headers";
 import postgres from "postgres";
 
 declare global {
@@ -35,13 +38,86 @@ function getPool(): postgres.Sql {
 }
 
 /**
+ * Whose rows a statement may touch. PostgreSQL enforces it (db/migrations/0039_tenant_isolation.sql); the settings live only as long
+ * as the transaction they are made in. Without a scope the statement belongs to the signed-in session of the current request, and
+ * without a session it matches no rows.
+ */
+type Scope = { school: number } | { scope: "auth" | "public" | "worker" };
+const scopes = new AsyncLocalStorage<Scope>();
+const within = <T>(scope: Scope, fn: () => T | PromiseLike<T>): Promise<T> => scopes.run(scope, async () => await fn());
+
+/** One school, for work no person is doing: a job, or a provider callback after its payment attempt was found. */
+export const withSchool = <T>(schoolId: number, fn: () => T | PromiseLike<T>) => within({ school: schoolId }, fn);
+/** Accounts and sessions only: signing in, password reset, activation. */
+export const asAuth = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "auth" }, fn);
+/** The public website: school names, class names, plans, and new requests. */
+export const asPublic = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "public" }, fn);
+/** Finds work across schools (due payments, queued messages, subscriptions). Do the work itself with withSchool. */
+export const asWorker = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "worker" }, fn);
+
+export const SESSION_COOKIE = "sp_session";
+export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+
+/** The statement that gives a transaction its context. Everything in it is a checked number, a fixed word or a hex digest. */
+async function enter(): Promise<string> {
+  const scope = scopes.getStore();
+  if (scope && "school" in scope) {
+    if (!Number.isSafeInteger(scope.school) || scope.school < 1) throw new Error("withSchool needs a school id");
+    return `select app_enter_school(${scope.school})`;
+  }
+  if (scope) return `select app_enter_scope('${scope.scope}')`;
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? `select app_enter_session('${hashToken(token)}')` : "select app_set('', null, null, '')";
+}
+
+type Runnable = postgres.PendingQuery<postgres.Row[]> & { handler: ((q: unknown) => unknown) & Record<string, unknown>; reject: (e: unknown) => void };
+
+/**
+ * Runs one statement in its own short transaction: begin and context, the statement, commit. They are sent together, so this
+ * costs about one round trip. If the context can't be set the transaction is already aborted and the statement can't run.
+ */
+async function runScoped(real: postgres.Sql, q: Runnable) {
+  let lease: postgres.ReservedSql | undefined;
+  try {
+    const context = await enter();
+    lease = await real.reserve();
+    const opened = lease.unsafe(`begin; ${context}`).execute();
+    // execute() sends in a microtask. The statement has to wait its turn the same way, or it would overtake its own context.
+    const send = (lease`` as unknown as Runnable).handler;
+    queueMicrotask(() => send(q));
+    const closed = lease.unsafe("commit").execute();
+    const failure = await opened.then(() => null, (e: unknown) => e);
+    if (failure) q.reject(failure);
+    await Promise.allSettled([closed]);
+  } catch (e) {
+    q.reject(e);
+  } finally {
+    lease?.release();
+  }
+}
+
+/** Points a lazy query at runScoped. Queries used as fragments inside another one are never run, so this does not affect them. */
+function scoped<T>(real: postgres.Sql, value: T): T {
+  const q = value as unknown as Runnable;
+  if (value instanceof Promise && typeof q.handler === "function") q.handler = Object.assign((x: unknown) => runScoped(real, x as Runnable), q.handler);
+  return value;
+}
+
+/**
  * Shared connection pool (reused across hot reloads in dev). It connects on first use, so
  * `next build` can collect route configuration on hosts where DATABASE_URL is only set at runtime.
  */
 export const sql = new Proxy(function () {} as unknown as postgres.Sql, {
-  apply: (_target, _this, args) => (getPool() as unknown as (...a: unknown[]) => unknown)(...args),
+  apply: (_target, _this, args) => { const real = getPool(); return scoped(real, (real as unknown as (...a: unknown[]) => unknown)(...args)); },
   get: (_target, prop) => {
     const real = getPool();
+    if (prop === "begin") return async (fn: (tx: postgres.TransactionSql) => unknown) => {
+      const context = await enter();
+      return real.begin(async (tx) => { await tx.unsafe(context); return fn(tx); });
+    };
+    if (prop === "unsafe") return (...args: Parameters<postgres.Sql["unsafe"]>) => scoped(real, real.unsafe(...args));
+    // These would run outside a school's context.
+    if (["batch", "file", "reserve", "listen", "subscribe", "notify"].includes(String(prop))) throw new Error(`sql.${String(prop)} is not available: it has no school context`);
     const value = Reflect.get(real, prop);
     return typeof value === "function" ? value.bind(real) : value;
   },
