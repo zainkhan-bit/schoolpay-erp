@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signIn, trackErrors } from "./helpers";
+import { choose } from "./online-school";
 
 test("parent pays an invoice online and gets a receipt", async ({ page }) => {
   const errors = trackErrors(page);
@@ -10,11 +11,11 @@ test("parent pays an invoice online and gets a receipt", async ({ page }) => {
   await pay.click();
   await page.waitForURL(/\/parent\/fees\/pay\//);
   await page.waitForLoadState("networkidle");
-  await page.selectOption("#gateway", "JazzCash");
+  await choose(page, "JazzCash Checkout");
   await Promise.all([page.waitForURL(/provider\?intent=/), page.click('button:has-text("Continue to payment")')]);
   await Promise.all([page.waitForURL(/failed=1/), page.click('button:has-text("Simulate a declined")')]);
   await expect(page.getByText("declined the payment")).toBeVisible();
-  await page.selectOption("#gateway", "Easypaisa");
+  await choose(page, "Easypaisa Checkout");
   await Promise.all([page.waitForURL(/provider\?intent=/), page.click('button:has-text("Continue to payment")')]);
   await Promise.all([page.waitForURL(/\/receipts\/RCPT-\d+\?new=1/), page.click('button:has-text("Approve payment")')]);
   await expect(page.getByText("Payment recorded")).toBeVisible();

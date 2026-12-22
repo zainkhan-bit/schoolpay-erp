@@ -34,7 +34,7 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
         (select count(*) from guardians where school_id = ${id} and user_id is not null)::int as families,
         (select count(*) from biometric_devices where school_id = ${id})::int as devices,
         (select max(verified_import_at)::text from biometric_devices where school_id = ${id}) as last_sync,
-        (select count(*) from payment_gateways where school_id = ${id} and status = 'connected')::int as gateways,
+        (select count(*) from payment_accounts where school_id = ${id} and state = 'enabled')::int as gateways,
         (select count(*) from notification_templates where school_id = ${id} and enabled)::int as templates,
         (select count(*) from students s join guardians g on g.id = s.guardian_id where s.school_id = ${id} and g.school_id <> s.school_id)::int as cross`,
     sql<{ action: string; severity: string; created_at: string; actor: string | null }[]>`select a.action, a.severity, a.created_at::text, u.name as actor from audit_log a left join users u on u.id = a.user_id where a.school_id = ${id} order by a.created_at desc limit 6`,

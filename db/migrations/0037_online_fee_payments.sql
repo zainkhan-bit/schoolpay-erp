@@ -22,7 +22,7 @@ alter table payment_intents add column if not exists net_amount numeric(12,2);
 alter table payment_intents add column if not exists settled_on date;
 
 alter table payment_intents drop constraint if exists payment_intents_mode_check;
-alter table payment_intents add constraint payment_intents_mode_check check (mode in ('demo','sandbox','live'));
+alter table payment_intents add constraint payment_intents_mode_check check (mode in ('demo','sandbox','live','manual')); -- 'manual' and 'staff' below come from 0038; files run again on each db:migrate
 alter table payment_intents drop constraint if exists payment_intents_currency_check;
 alter table payment_intents add constraint payment_intents_currency_check check (currency = 'PKR');
 alter table payment_intents drop constraint if exists payment_intents_status_check;
@@ -30,7 +30,7 @@ alter table payment_intents add constraint payment_intents_status_check
   check (status in ('created','processing','succeeded','failed','cancelled','expired','review'));
 alter table payment_intents drop constraint if exists payment_intents_settled_via_check;
 alter table payment_intents add constraint payment_intents_settled_via_check
-  check (settled_via in ('simulator','webhook','reconciliation','wallet_inquiry','notification','status_check','review'));
+  check (settled_via in ('simulator','webhook','reconciliation','wallet_inquiry','notification','status_check','review','staff'));
 do $$ begin
   alter table payment_intents add constraint payment_intents_id_school_key unique (id, school_id);
 exception when duplicate_table or duplicate_object then null; end $$;

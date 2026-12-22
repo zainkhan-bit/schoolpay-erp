@@ -7,15 +7,17 @@ import { audit, requireSchoolUser } from "../auth";
 import { checkoutOptions, FAMILY, feesPath, payerAttempt, payerInvoice } from "../checkout";
 import { sql } from "../db";
 import { demoCheckoutEnabled, payableInvoice, payableRange } from "../fees-core";
-import { gatewayForAttempt, toMinorUnits, type Checkout } from "../gateways";
+import { GatewayError, toMinorUnits, type Checkout } from "../gateways";
 import { demoGateway } from "../gateways/demo";
 import { appUrl } from "../mailer";
 import { applyReport, recheckAttempt } from "../online-payments";
+import { typeMatches } from "../file-type";
+import { gatewayForAttempt, methodName, accountLabel, noteProviderAnswer, transferKey } from "../payment-accounts";
 import { rateLimit } from "../rate-limit";
 import { getSetting } from "../settings";
 
 const family = () => requireSchoolUser([...FAMILY]);
-const MINUTES = 30;
+const MINUTES = 30, TRANSFER_DAYS = 14;
 
 /**
  * Creates the attempt, or returns to the one already open. The invoice row is locked while deciding, and the database allows
@@ -31,13 +33,14 @@ export async function startCheckout(invoiceNo: string, form: FormData) {
   if (!options.length) redirect(`${back}?error=unavailable`);
   const option = options.find((o) => o.value === String(form.get("gateway") ?? ""));
   if (!option) redirect(`${back}?error=gateway`);
-  const { gateway, method } = option, demo = gateway.mode === "demo";
+  const { gateway, account, channel: method } = option, demo = gateway?.mode === "demo";
+  const provider = gateway ? gateway.provider : methodName(account), mode = gateway?.mode ?? "manual", merchant = gateway?.merchant ?? "";
   const mobile = String(form.get("mobile") ?? "").trim();
-  if (gateway.needsMobile && !/^03\d{9}$/.test(mobile)) redirect(`${back}?error=wallet`);
+  if (gateway?.needsMobile && !/^03\d{9}$/.test(mobile)) redirect(`${back}?error=wallet`);
   const wanted = toMinorUnits(form.get("amount")), rules = await getSetting(user.schoolId, "fees");
 
   // An attempt whose time has run out is settled with the provider first, so it neither blocks the invoice nor is forgotten.
-  const [stale] = demo ? [] : await sql<{ id: string }[]>`select id from payment_intents where invoice_id = ${inv.id} and mode <> 'demo' and status in ('created','processing') and expires_at < now()`;
+  const [stale] = demo ? [] : await sql<{ id: string }[]>`select id from payment_intents where invoice_id = ${inv.id} and mode in ('sandbox','live') and set_aside_at is null and status in ('created','processing') and expires_at < now()`;
   if (stale) await recheckAttempt(stale.id, { force: true });
 
   const result = await sql.begin(async (tx) => {
@@ -45,34 +48,44 @@ export async function startCheckout(invoiceNo: string, form: FormData) {
     if (!payableInvoice(now)) return { error: "paid" };
     const { min, max } = payableRange(now.balance, rules);
     if (wanted === null || wanted < Math.round(min * 100) || wanted > Math.round(max * 100)) return { error: "amount" };
-    const open = await tx<{ id: string; status: string; mine: boolean; same: boolean; unsent: boolean }[]>`
-      select id, status, coalesce(created_by = ${user.id}, false) as mine, sent_at is null and status = 'created' as unsent,
-        amount = ${wanted / 100} and gateway = ${gateway.provider} and method = ${method} and merchant_id = ${gateway.merchant} and expires_at > now() + interval '5 minutes' as same
-      from payment_intents where invoice_id = ${inv.id} and (mode = 'demo') = ${demo} and status in ('created','processing','review')
+    const open = await tx<{ id: string; status: string; mode: string; mine: boolean; same: boolean; unsent: boolean }[]>`
+      select id, status, mode, coalesce(created_by = ${user.id}, false) as mine, sent_at is null and status = 'created' as unsent,
+        amount = ${wanted / 100} and account_id = ${account.id} and method = ${method} and expires_at > now() + interval '5 minutes' as same
+      from payment_intents where invoice_id = ${inv.id} and (mode = 'demo') = ${demo} and status in ('created','processing','review') and set_aside_at is null
         and (mode <> 'demo' or (created_by = ${user.id} and status = 'created' and expires_at > now())) order by created_at desc`;
     const reuse = open.find((o) => o.unsent && o.mine && o.same);
     if (reuse) return { id: reuse.id, reused: true };
     const busy = demo ? undefined : open.find((o) => !o.unsent);
     if (busy) return busy.mine ? { pending: busy.id } : { error: "pending" };
     // Never reached the provider, so nothing can be paid on it.
-    if (open.length) await tx`update payment_intents set status = 'cancelled' where id in ${tx(open.map((o) => o.id))}`;
+    // Transfer instructions stay valid: that money may already be on its way.
+    const unused = open.filter((o) => o.mode !== "manual").map((o) => o.id);
+    if (unused.length) await tx`update payment_intents set status = 'cancelled' where id in ${tx(unused)}`;
     const id = `pi_${randomBytes(12).toString("hex")}`;
     // Easypaisa sends its prompt straight away; a hosted page counts as sent only once the browser is on its way there.
-    await tx`insert into payment_intents (id, school_id, invoice_id, amount, gateway, created_by, mode, merchant_id, reference, method, status, expires_at, sent_at, next_check_at)
-      values (${id}, ${user.schoolId}, ${inv.id}, ${wanted / 100}, ${gateway.provider}, ${user.id}, ${gateway.mode}, ${gateway.merchant}, ${`SP${randomBytes(9).toString("hex").toUpperCase()}`}, ${method},
-        ${gateway.needsMobile ? "processing" : "created"}, now() + make_interval(mins => ${MINUTES}), ${gateway.needsMobile ? sql`now()` : null}, ${gateway.needsMobile ? sql`now() + interval '1 minute'` : null})`;
+    await tx`insert into payment_intents (id, school_id, invoice_id, amount, gateway, created_by, mode, merchant_id, reference, method, status, expires_at, sent_at, next_check_at, account_id, account_label)
+      values (${id}, ${user.schoolId}, ${inv.id}, ${wanted / 100}, ${provider}, ${user.id}, ${mode}, ${merchant}, ${`SP${randomBytes(9).toString("hex").toUpperCase()}`}, ${method},
+        ${gateway?.needsMobile ? "processing" : "created"}, now() + make_interval(mins => ${gateway ? MINUTES : TRANSFER_DAYS * 1440}), ${gateway?.needsMobile ? sql`now()` : null}, ${gateway?.needsMobile ? sql`now() + interval '1 minute'` : null},
+        ${account.id}, ${accountLabel(account)})`;
     return { id, reused: false };
   });
   if ("error" in result) redirect(result.error === "paid" ? `${fees}?error=paid` : `${back}?error=${result.error}`);
   if ("pending" in result) redirect(`${back}/pending?intent=${result.pending}`);
-  if (!result.reused) await audit(user, "checkout.started", "invoice", invoiceNo, { amount: wanted! / 100, gateway: gateway.provider, method, mode: gateway.mode });
+  if (!result.reused) await audit(user, "checkout.started", "invoice", invoiceNo, { amount: wanted! / 100, method: methodName(account), channel: method, account: accountLabel(account), mode });
   if (demo) redirect(`${back}/provider?intent=${result.id}`);
+  if (!gateway) redirect(`${back}/transfer?intent=${result.id}`);
   if (!gateway.needsMobile) redirect(`${back}/go?intent=${result.id}`);
 
   const [a] = await sql<{ reference: string; expires_at: Date }[]>`select reference, expires_at from payment_intents where id = ${result.id}`;
   // Whatever happens to this request, the prompt may have reached the phone: the inquiry decides, not the answer to this call.
-  await gateway.createCheckout({ reference: a.reference, amountMinor: wanted!, invoiceNo, expiresAt: a.expires_at, method, returnUrl: "" }, { mobile, email: user.email }).catch(() => {});
-  redirect(`${back}/pending?intent=${result.id}`);
+  const failed = await gateway.createCheckout({ reference: a.reference, amountMinor: wanted!, invoiceNo, expiresAt: a.expires_at, method, returnUrl: "" }, { mobile, email: user.email })
+    .then(() => null, (e: unknown) => (e instanceof GatewayError ? e : new GatewayError("The payment could not be started.")));
+  if (failed) {
+    if (failed.code === "unreachable") await noteProviderAnswer(account.id, "unreachable");
+    await sql`update payment_intents set provider_message = ${failed.message.slice(0, 200)} where id = ${result.id} and status = 'processing'`;
+    await audit(user, "checkout.not_started", "payment_intent", result.id, { method: methodName(account), reason: failed.message }, "warning");
+  }
+  redirect(`${back}/pending?intent=${result.id}${failed ? "&start=failed" : ""}`);
 }
 
 /**
@@ -82,11 +95,11 @@ export async function startCheckout(invoiceNo: string, form: FormData) {
 export async function openCheckout(invoiceNo: string, id: string): Promise<Extract<Checkout, { kind: "form" }> | { kind: "status" }> {
   const user = await family();
   if (!(await payerAttempt(user, invoiceNo, id))) return { kind: "status" };
-  const [a] = await sql<{ school_id: number; gateway: string; mode: string; merchant_id: string; reference: string; method: string; amount: number; expires_at: Date }[]>`
+  const [a] = await sql<{ school_id: number; account_id: number | null; gateway: string; mode: string; merchant_id: string; reference: string; method: string; amount: number; expires_at: Date }[]>`
     update payment_intents set status = 'processing', sent_at = coalesce(sent_at, now()), next_check_at = coalesce(next_check_at, now() + interval '2 minutes')
-    where id = ${id} and created_by = ${user.id} and mode <> 'demo' and status in ('created','processing') and expires_at > now() + interval '1 minute'
-    returning school_id, gateway, mode, merchant_id, reference, method, amount, expires_at`;
-  const { gateway } = a ? gatewayForAttempt(a) : { gateway: null };
+    where id = ${id} and created_by = ${user.id} and mode in ('sandbox','live') and status in ('created','processing') and expires_at > now() + interval '1 minute'
+    returning school_id, account_id, gateway, mode, merchant_id, reference, method, amount, expires_at`;
+  const { gateway } = a ? await gatewayForAttempt(a) : { gateway: null };
   if (!gateway || gateway.needsMobile) return { kind: "status" };
   const checkout = await gateway.createCheckout({
     reference: a.reference, amountMinor: Math.round(a.amount * 100), invoiceNo, expiresAt: a.expires_at, method: a.method,
@@ -116,7 +129,7 @@ export async function cancelAttempt(invoiceNo: string, id: string) {
   const fees = feesPath(user), back = `${fees}/pay/${encodeURIComponent(invoiceNo)}`;
   const a = await payerAttempt(user, invoiceNo, id);
   if (!a) redirect(`${fees}?error=session`);
-  if (a.mode !== "demo" && a.sent) {
+  if ((a.mode === "sandbox" || a.mode === "live") && a.sent) {
     const r = await recheckAttempt(id, { schoolId: user.schoolId, force: true });
     if (!r.checked) redirect(`${back}/pending?intent=${id}&checked=unreachable`);
     if (r.status !== "processing" && r.status !== "created") redirect(`${back}/pending?intent=${id}`);
@@ -124,6 +137,62 @@ export async function cancelAttempt(invoiceNo: string, id: string) {
   const done = await sql`update payment_intents set status = 'cancelled' where id = ${id} and status in ('created','processing')`;
   if (done.count) await audit(user, "checkout.cancelled", "invoice", invoiceNo, { reference: a.reference, by: "family" });
   redirect(`${back}?cancelled=1`);
+}
+
+/**
+ * Lets the family choose another method while an automatic payment is still open, for example when the provider isn't answering.
+ * The first attempt is still followed: if it turns out to be paid, that money is posted or held for the accounts office.
+ */
+export async function setAttemptAside(invoiceNo: string, id: string) {
+  const user = await family();
+  const back = `${feesPath(user)}/pay/${encodeURIComponent(invoiceNo)}`;
+  const a = await payerAttempt(user, invoiceNo, id);
+  if (!a || (a.mode !== "sandbox" && a.mode !== "live")) redirect(`${feesPath(user)}?error=session`);
+  const r = await recheckAttempt(id, { schoolId: user.schoolId, force: true });
+  if (r.checked && r.status !== "processing" && r.status !== "created") redirect(`${back}/pending?intent=${id}`);
+  const done = await sql`update payment_intents set set_aside_at = now() where id = ${id} and status in ('created','processing') and set_aside_at is null`;
+  if (done.count) await audit(user, "checkout.set_aside", "payment_intent", id, { reference: a.reference, reason: r.problem ?? "still open" }, "warning");
+  redirect(`${back}?aside=1`);
+}
+
+/** The family says it has sent the transfer. Nothing is posted: an accountant checks it against the bank or wallet record first. */
+export async function submitTransfer(invoiceNo: string, id: string, form: FormData) {
+  const user = await family();
+  const back = `${feesPath(user)}/pay/${encodeURIComponent(invoiceNo)}`, at = `${back}/transfer?intent=${id}`;
+  const a = await payerAttempt(user, invoiceNo, id);
+  if (!a || a.mode !== "manual") redirect(`${feesPath(user)}?error=session`);
+  if (a.status !== "created") redirect(`${back}/pending?intent=${id}`);
+  if (!(await rateLimit(`transfer:${user.id}`, 20, 900))) redirect(`${at}&error=busy`);
+  const reference = String(form.get("reference") ?? "").trim().replace(/\s+/g, " "), key = transferKey(reference);
+  if (key.length < 4 || reference.length > 40) redirect(`${at}&error=reference`);
+  const sentOn = String(form.get("sent_on") ?? "");
+  const [day] = /^\d{4}-\d{2}-\d{2}$/.test(sentOn) ? await sql<{ ok: boolean }[]>`select ${sentOn} <= to_char(now() at time zone 'Asia/Karachi', 'YYYY-MM-DD') and ${sentOn} > to_char(now() - interval '90 days', 'YYYY-MM-DD') as ok` : [];
+  if (!day?.ok || Number.isNaN(Date.parse(sentOn))) redirect(`${at}&error=sent_on`);
+  const file = form.get("proof");
+  let proof: { name: string; type: string; data: Buffer } | null = null;
+  if (file instanceof File && file.size > 0) {
+    if (file.size > 2 * 1024 * 1024) redirect(`${at}&error=proof`);
+    const data = Buffer.from(await file.arrayBuffer());
+    if (!["application/pdf", "image/png", "image/jpeg"].includes(file.type) || !typeMatches(data, file.type)) redirect(`${at}&error=proof`);
+    proof = { name: file.name.slice(0, 120), type: file.type, data };
+  }
+  const error = await sql.begin(async (tx) => {
+    await tx`select 1 from invoices where invoice_no = ${invoiceNo} and school_id = ${user.schoolId} for update`;
+    // The same person sending the same reference twice is a repeat. The same reference from someone else is left for the accountant to judge.
+    const [again] = await tx`select 1 from payment_intents where school_id = ${user.schoolId} and transfer_key = ${key} and created_by = ${user.id} and id <> ${id} and status in ('processing','review','succeeded')`;
+    if (again) return "again";
+    const [sent] = await tx<{ amount: number }[]>`update payment_intents set status = 'processing', sent_at = now(), expires_at = null, transfer_ref = ${reference}, transfer_key = ${key}, transferred_on = ${sentOn}
+      where id = ${id} and created_by = ${user.id} and status = 'created' returning amount`;
+    if (!sent) return "session";
+    if (proof) await tx`insert into payment_proofs (intent_id, school_id, name, type, data) values (${id}, ${user.schoolId}, ${proof.name}, ${proof.type}, ${proof.data}) on conflict (intent_id) do nothing`;
+    await tx`insert into notifications (user_id, title, body, link, category) select u.id, 'Transfer to verify', ${`${a.gateway} of PKR ${sent.amount.toLocaleString("en")} for invoice ${invoiceNo}, reference ${reference}.`}, '/accountant/reconciliation?view=transfers', 'fees'
+      from users u where u.school_id = ${user.schoolId} and u.role in ('accountant','school_admin') and u.status = 'active'`;
+    return null;
+  });
+  if (error === "session") redirect(`${back}/pending?intent=${id}`);
+  if (error) redirect(`${at}&error=${error}`);
+  await audit(user, "checkout.transfer_submitted", "payment_intent", id, { method: a.gateway, reference, proof: Boolean(proof) });
+  redirect(`${back}/pending?intent=${id}&submitted=1`);
 }
 
 /** The demo provider page posts back here. It exists only where demo checkout is allowed; real money is never confirmed by a browser. */

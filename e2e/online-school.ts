@@ -1,14 +1,15 @@
 import { expect, type Page } from "@playwright/test";
+import { sealSecrets } from "../src/lib/secret-box";
 import { signIn } from "./helpers";
 import { addDays, db, testSchool, today } from "./test-school";
 
 /** Set by `npm run payments:simulator -- --env`. The online payment specs need the simulator running next to the app. */
 export const SIMULATOR = process.env.PAYMENTS_SIMULATOR_ORIGIN ?? "";
 
-/** Simulator accounts exist for school IDs 990001 to 990060. Odd ones can refund through the API, even ones only by hand. */
+/** Test schools use the IDs 990001 to 990999. Odd ones can refund through the API, even ones only by hand. */
 async function freeId(odd: boolean) {
-  const rows = await db<{ id: number }[]>`select g as id from generate_series(990001, 990060) g where g % 2 = ${odd ? 1 : 0} and not exists (select 1 from schools where id = g) order by g limit 1`;
-  if (!rows.length) throw new Error("All simulator schools are used. Remove schools 990001 to 990060 from the test database.");
+  const rows = await db<{ id: number }[]>`select g as id from generate_series(990001, 990999) g where g % 2 = ${odd ? 1 : 0} and not exists (select 1 from schools where id = g) order by g limit 1`;
+  if (!rows.length) throw new Error("All test school IDs are used. Remove schools 990001 to 990999 from the test database.");
   return rows[0].id;
 }
 
@@ -21,7 +22,18 @@ export async function onlineSchool(tag: string, opts: { odd?: boolean; connected
   const parent = await school.user("Sana Parent", "parent"), student = await school.user("Ali Student", "student"), accountant = await school.user("Amna Accounts", "accountant"), second = await school.user("Bilal Accounts", "accountant");
   const [g] = await db<{ id: number }[]>`insert into guardians (school_id, user_id, name, phone) values (${school.id}, ${parent.id}, 'Sana Parent', '03001234567') returning id`;
   await db`update students set guardian_id = ${g.id}, user_id = ${student.id} where id = ${studentId}`;
-  if (opts.connected !== false) await db`insert into payment_gateways (school_id, provider, mode, merchant_id, enabled, status) values (${school.id}, 'JazzCash', 'test', ${`SIM${school.id}`}, true, 'connected')`;
+  /** Puts an account straight into the database, enabled and tested, after the ones already there. */
+  const account = async (kind: "bank" | "wallet" | "checkout", provider: string, over: { details?: object; merchant?: string; state?: string } = {}) => {
+    const n = (over.merchant ?? `SIM${school.id}`).slice(3), odd = opts.odd ?? true;
+    const secrets: Record<string, string> = provider === "Easypaisa" ? { username: `sim-user-${n}`, password: `sim-pass-${n}` } : { password: `sim-pass-${n}`, salt: `sim-salt-${n}`, ...(odd ? { mpin: "1234" } : {}) };
+    const details = kind === "checkout" ? { ...(provider === "JazzCash" ? { channels: ["MWALLET", "MPAY"], platform: "current" } : { account: n }), saved: Object.keys(secrets) }
+      : { title: `${tag} School`, number: kind === "bank" ? `0042-${school.id}` : "03001112223", instructions: "Transfer the exact amount and quote the invoice.", ...(kind === "bank" ? { bank: "Test Bank" } : {}), ...over.details };
+    const [r] = await db<{ id: number }[]>`insert into payment_accounts (school_id, kind, provider, environment, merchant_id, details, secrets, state, check_state, priority)
+      select ${school.id}, ${kind}, ${provider}, ${kind === "checkout" ? "sandbox" : "manual"}, ${kind === "checkout" ? `SIM${n}` : ""}, ${db.json(details)}, ${kind === "checkout" ? sealSecrets(secrets, `payment:${school.id}:${provider}:sandbox`) : null}, ${over.state ?? "enabled"}, 'ok',
+        coalesce(max(priority), 0) + 1 from payment_accounts where school_id = ${school.id} returning id`;
+    return r.id;
+  };
+  const checkoutId = opts.connected === false ? 0 : await account("checkout", "JazzCash");
   let n = 0;
   const invoice = async (amount: number) => {
     const no = `INV-${school.id}-${Date.now().toString(36)}${++n}`.toUpperCase();
@@ -38,19 +50,22 @@ export async function onlineSchool(tag: string, opts: { odd?: boolean; connected
   /** Money in minus money out in the bank side of this school's cash book. */
   const ledger = async () => Number((await db<{ net: number }[]>`select coalesce(sum(case direction when 'in' then amount else -amount end), 0) as net from cash_book where school_id = ${school.id} and account = 'bank'`)[0].net);
   const exceptions = () => db<{ id: number; kind: string; amount: number | null; status: string; reference: string; reason: string; resolution: string }[]>`select id, kind, amount, status, reference, reason, resolution from payment_exceptions where school_id = ${school.id} order by id`;
-  return { ...school, merchant: `SIM${school.id}`, studentId, guardianId: g.id, parent, student, accountant, second, invoice, state, ledger, exceptions };
+  return { ...school, account, checkoutId, merchant: `SIM${school.id}`, studentId, guardianId: g.id, parent, student, accountant, second, invoice, state, ledger, exceptions };
 }
 export type OnlineSchool = Awaited<ReturnType<typeof onlineSchool>>;
 
 /** Test controls of the simulator. */
-export const sim = async <T = Record<string, unknown>>(path: "order" | "notify" | "down", body: object): Promise<T> =>
+export const sim = async <T = Record<string, unknown>>(path: "order" | "notify" | "down" | "wallet", body: object): Promise<T> =>
   (await fetch(`${SIMULATOR}/sim/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json() as Promise<T>;
+
+/** Picks a method on the payment page by its visible name, for example "JazzCash Checkout" and "Debit or credit card". */
+export const choose = (page: Page, name: string, note = "") => page.locator("label", { hasText: name }).filter({ hasText: note }).locator('input[name="gateway"]').check();
 
 /** Starts a payment and stops on the simulator's hosted page. */
 export async function openHostedPage(page: Page, invoiceNo: string, opts: { amount?: number; method?: string; portal?: "parent" | "student" } = {}) {
   await page.goto(`/${opts.portal ?? "parent"}/fees/pay/${invoiceNo}`);
   if (opts.amount) await page.fill("#amount", String(opts.amount));
-  await page.selectOption("#gateway", `JazzCash|${opts.method ?? "MWALLET"}`);
+  await choose(page, "JazzCash Checkout", opts.method === "MPAY" ? "Debit or credit card" : "JazzCash wallet");
   await page.click('button:has-text("Continue to payment")');
   await expect(page.getByRole("heading", { name: /^Pay PKR/ })).toBeVisible({ timeout: 30_000 });
   return page.locator('input[name="reference"]').inputValue();

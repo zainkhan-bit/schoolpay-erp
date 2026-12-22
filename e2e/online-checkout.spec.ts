@@ -1,6 +1,6 @@
 /** Family checkout through a hosted page: paid, partial, declined, cancelled, expired, duplicate clicks and access. */
 import { expect, test } from "@playwright/test";
-import { onlineSchool, openHostedPage, signInAs, sim, SIMULATOR, type OnlineSchool } from "./online-school";
+import { choose, onlineSchool, openHostedPage, signInAs, sim, SIMULATOR, type OnlineSchool } from "./online-school";
 import { db } from "./test-school";
 
 test.skip(!SIMULATOR, "Needs the JazzCash simulator (npm run payments:simulator)");
@@ -17,7 +17,7 @@ test("a parent pays an invoice in full and the money reaches the receipt, invoic
   await expect(page.locator("#total")).toHaveValue(/12,500/);
   await expect(page.locator("#paid")).toHaveValue(/0/);
   await expect(page.locator("#out")).toHaveValue(/12,500/);
-  await expect(page.locator("#gateway option")).toHaveText(["Select method", "JazzCash wallet", "Debit or credit card"]);
+  await expect(page.locator('label:has(input[name="gateway"])')).toHaveText([/JazzCash Checkout.*JazzCash wallet/, /JazzCash Checkout.*Debit or credit card/]);
   const reference = await openHostedPage(page, inv.no);
   expect((await a.state(inv.id)).attempts).toMatchObject([{ status: "processing", reference }]);
   await page.click('button:has-text("Pay now")');
@@ -49,7 +49,7 @@ test("a part payment leaves the rest open, and a school can require the full bal
     await expect(page.locator("#amount")).toHaveValue("4999.5");
     // A changed form still can't pay less: the amount is decided on the server.
     await page.locator("#amount").evaluate((el: HTMLInputElement) => { el.removeAttribute("readonly"); el.removeAttribute("min"); el.value = "1000"; });
-    await page.selectOption("#gateway", "JazzCash|MPAY");
+    await choose(page, "JazzCash Checkout", "Debit or credit card");
     await page.click('button:has-text("Continue to payment")');
     await expect(page.getByText(/has to be paid at once/)).toBeVisible();
     expect((await a.state(inv.id)).attempts).toHaveLength(1);
@@ -103,7 +103,7 @@ test("double clicks, two tabs and reloads create one attempt; another parent’s
   const tab = await context.newPage();
   for (const p of [page, tab]) {
     await p.goto(`/parent/fees/pay/${inv.no}`);
-    await p.selectOption("#gateway", "JazzCash|MWALLET");
+    await choose(p, "JazzCash Checkout", "JazzCash wallet");
   }
   await Promise.all([page, tab].map((p) => p.locator('button:has-text("Continue to payment")').dblclick()));
   await expect.poll(async () => (await a.state(inv.id)).attempts.length).toBe(1);

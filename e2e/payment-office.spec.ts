@@ -5,7 +5,7 @@ import { addDays, db, today } from "./test-school";
 
 test.skip(!SIMULATOR, "Needs the JazzCash simulator (npm run payments:simulator)");
 let a: OnlineSchool, b: OnlineSchool;
-test.beforeAll(async () => { a = await onlineSchool("desk-a"); b = await onlineSchool("desk-b", { odd: false, connected: false }); });
+test.beforeAll(async () => { a = await onlineSchool("desk-a"); b = await onlineSchool("desk-b", { odd: false }); });
 
 /** Pays an invoice in its own browser and returns its reference. `set` changes what the provider reports. */
 async function pay(page: Page, school: OnlineSchool, invoiceNo: string, opts: { amount?: number; method?: string; set?: Record<string, unknown> } = {}) {
@@ -32,41 +32,6 @@ async function resolve(page: Page, reference: string, action: string, reason = "
   await page.fill(`input[aria-label="Reason for ${reference}"]`, reason);
   await page.click('button:has-text("Resolve")');
 }
-
-test("only an administrator can set up the gateway; secrets are never shown and a broken account is reported", async ({ page }) => {
-  await signInAs(page, b.accountant);
-  await page.goto("/accountant/gateways");
-  await expect(page.getByText("Only a school administrator can change them")).toBeVisible();
-  await expect(page.locator('button:has-text("Test connection")')).toHaveCount(0);
-  await page.context().clearCookies();
-  await signInAs(page, b.admin);
-  await page.goto("/accountant/gateways");
-  await expect(page.getByText(`/api/payments/ipn/jazzcash/${b.id}`)).toBeVisible();
-  await expect(page.getByText("JazzCash wallet")).toBeVisible();
-  const html = await page.content();
-  for (const secret of [`sim-pass-${b.id}`, `sim-salt-${b.id}`, b.merchant]) expect(html).not.toContain(secret);
-  // Not offered to families until the connection test has passed.
-  const inv = await b.invoice(1000);
-  const family = await (await page.context().browser()!.newContext()).newPage();
-  await signInAs(family, b.parent);
-  await family.goto(`/parent/fees/pay/${inv.no}`);
-  await expect(family.getByText("Online payment is not set up at this school yet")).toBeVisible();
-  await sim("down", { merchant: b.merchant, on: true });
-  await page.click('button:has-text("Test connection")');
-  await expect(page.getByText(/Connection test failed/)).toBeVisible();
-  await sim("down", { merchant: b.merchant, on: false });
-  await page.click('button:has-text("Test connection")');
-  await expect(page.getByText(/JazzCash accepted this school’s account/)).toBeVisible();
-  await page.check('input[name="enabled"]');
-  await page.click('button:has-text("Save configuration")');
-  await expect(page.getByText("Families can now pay with this provider")).toBeVisible();
-  await family.goto(`/parent/fees/pay/${inv.no}`);
-  await expect(family.locator('button:has-text("Continue to payment")')).toBeVisible();
-  await family.context().close();
-  // A provider without credentials says what is missing.
-  await page.goto("/accountant/gateways?provider=Easypaisa");
-  await expect(page.getByText(`No Easypaisa credentials are stored on the server for this school (ID ${b.id})`)).toBeVisible();
-});
 
 test("excess money is held, then used for another invoice or left visible, with the ledger always right", async ({ page }) => {
   const first = await a.invoice(4000), second = await a.invoice(2500), start = await a.ledger();

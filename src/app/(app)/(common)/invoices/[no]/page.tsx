@@ -6,7 +6,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { PrintButton } from "@/components/ui/print-button";
 import { canViewStudentFees } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
-import { feesPath } from "@/lib/checkout";
+import { feesPath, schoolPaymentText } from "@/lib/checkout";
 import { sql } from "@/lib/db";
 import { payableInvoice } from "@/lib/fees-core";
 import { date, pkrExact as pkr } from "@/lib/format";
@@ -16,12 +16,12 @@ export const metadata: Metadata = { title: "Fee challan · School Pay" };
 export default async function InvoicePage({ params }: PageProps<"/invoices/[no]">) {
   const user = await requireUser();
   const no = (await params).no;
-  const [inv] = await sql<{ id: number; invoice_no: string; period: string; issued_on: Date; due_on: Date; amount: number; discount: number; fine: number; paid: number; status: string; student_id: number; student_name: string; admission_no: string; class_label: string; guardian_name: string | null; school_name: string; school_address: string }[]>`
+  const [inv] = await sql<{ id: number; school_id: number; invoice_no: string; period: string; issued_on: Date; due_on: Date; amount: number; discount: number; fine: number; paid: number; status: string; student_id: number; student_name: string; admission_no: string; class_label: string; guardian_name: string | null; school_name: string; school_address: string }[]>`
     select i.*, s.full_name as student_name, s.admission_no, coalesce(c.name || se.name, '—') as class_label, g.name as guardian_name, sc.name as school_name, sc.address as school_address
     from invoices i join students s on s.id = i.student_id left join sections se on se.id = s.section_id left join classes c on c.id = se.class_id
     left join guardians g on g.id = s.guardian_id join schools sc on sc.id = i.school_id where i.invoice_no = ${no}`;
   if (!inv || !(await canViewStudentFees(user, inv.student_id))) notFound();
-  const lines = await sql<{ description: string; amount: number }[]>`select description, amount from invoice_lines where invoice_id = ${inv.id} order by id`;
+  const [lines, pay] = await Promise.all([sql<{ description: string; amount: number }[]>`select description, amount from invoice_lines where invoice_id = ${inv.id} order by id`, schoolPaymentText(inv.school_id)]);
   const total = inv.amount - inv.discount + inv.fine;
   const balance = total - inv.paid;
   return (
@@ -53,7 +53,7 @@ export default async function InvoicePage({ params }: PageProps<"/invoices/[no]"
             <tr className="text-[15px] font-bold text-brand"><td className="py-2">Balance due</td><td className="text-right">{pkr(balance)}</td></tr>
           </tbody>
         </table>
-        <p className="mt-6 text-[10px] text-muted">Pay at any HBL branch (account 0042-7788-0001), online via the parent portal, or at the school cash counter.</p>
+        <p className="mt-6 text-[10px] text-muted">{[...pay.transfers.map((t) => `Transfer to ${t}.`), pay.text || "Pay at the school cash counter."].join(" ")} Quote the invoice number.</p>
       </Card>
       <div className="no-print mt-4 flex gap-2">
         <PrintButton>Print challan</PrintButton>

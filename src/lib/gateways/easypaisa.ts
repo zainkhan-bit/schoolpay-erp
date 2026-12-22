@@ -34,10 +34,11 @@ export function easypaisa(config: EasypaisaConfig): PaymentGateway {
     methods: [{ code: "MA", label: "Easypaisa wallet" }],
     async createCheckout(order, customer) {
       if (!customer?.mobile) throw new GatewayError("A mobile number is needed.", "rejected");
-      await postJson(`${url}/initiate-ma-transaction`, {
+      const answer = await postJson(`${url}/initiate-ma-transaction`, {
         orderId: order.reference, storeId: config.store, transactionAmount: fromMinorUnits(order.amountMinor), transactionType: "MA",
         mobileAccountNo: customer.mobile, emailAddress: customer.email,
       }, headers);
+      if (answer.responseCode !== undefined && String(answer.responseCode) !== "0000") throw new GatewayError(`Easypaisa did not start the payment: ${String(answer.responseDesc ?? answer.responseCode).slice(0, 120)}`, "rejected");
       return { kind: "prompt" };
     },
     checkStatus: (order) => inquire(order.reference),

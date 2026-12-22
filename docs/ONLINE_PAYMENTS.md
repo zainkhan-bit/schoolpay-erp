@@ -1,28 +1,63 @@
-# Online fee payments: setup guide
+# Payment methods and online fee payments
 
-Families pay on **JazzCash's hosted page**. School Pay creates the order, JazzCash takes the card or wallet details, and
-School Pay's server asks JazzCash whether the money arrived before it posts anything.
+Every school connects its own accounts under **Accounts → Payment gateways** and chooses what families see. Families and money of one
+school never touch another school's accounts.
 
-## Why JazzCash
+| Method | The school needs | Who confirms the payment |
+| --- | --- | --- |
+| Bank Transfer | A bank account | An accountant, against the bank record |
+| JazzCash or Easypaisa **Wallet Transfer** | A wallet number | An accountant, against the wallet record |
+| JazzCash or Easypaisa **Checkout** | A merchant agreement and its credentials | The provider, automatically |
 
-| Need | JazzCash |
-| --- | --- |
-| Pakistani merchants, PKR | Payment gateway for Pakistani businesses; amounts and settlement in PKR |
-| Hosted checkout | "Page redirection": card and wallet details are entered on JazzCash's site |
-| Server-side confirmation | Signed IPN (server to server) and a status inquiry API |
-| Sandbox | `sandbox.jazzcash.com.pk`, with self sign-up for test credentials |
-| Refunds | API for card and wallet payments when the merchant account has an MPIN |
+## Set up a method
 
-The project already targeted JazzCash and Easypaisa. Easypaisa stays available as a second provider (mobile account prompt,
-no hosted page, refunds in its portal). Stripe does not open accounts for Pakistani businesses, so its entry only works with the demo.
+Only a school administrator (permission "Manage settings") can do this. **Add payment method** starts five steps. **Save draft and finish later**
+works at any point, and families see nothing until the last step.
 
-**Checked, and not checked.** The hash code reproduces the example in JazzCash's integration guide. The full flow is
-tested against `scripts/jazzcash-simulator.mjs`, a local stand-in written from the published rules. It has **not yet run
-against JazzCash's own sandbox**, because that needs credentials. JazzCash runs two platforms with different addresses; the
-onboarding e-mail says which one an account is on (`platform` below). Compare the addresses in `src/lib/gateways/jazzcash.ts`
-with that e-mail before the first sandbox payment.
+1. **Choose a method.**
+2. **Account details.**
+   * Bank: bank name, account title, account number or IBAN (its check digits are tested), instructions.
+   * Wallet: title, 11-digit number, instructions.
+   * JazzCash Checkout: system (sandbox or live), merchant ID, password, integrity salt, channels in your agreement, optional MPIN for refunds.
+     Copy the two addresses on the page into JazzCash's portal.
+   * Easypaisa Checkout: system, store ID, merchant account number, API username and password.
+3. **Verify setup.** For a transfer account, compare it with the school's own record and tick the box. For a checkout, press **Test connection**.
+4. **Preview checkout.** Exactly what families will see.
+5. **Enable and order.** Make it the default, or add it as a backup.
 
-## How a payment travels
+### Default and backups
+
+The first enabled method is the default and is preselected. The others are backups, in the order of the list: use **Make default**, **Up** and **Down**.
+Families may pick any of them. If a provider stops answering, its method moves behind the backups for ten minutes. If its credentials are refused, or the
+connection test fails, families don't see it until a test passes. With no method available they see the **School payment instructions** from the same page.
+Those instructions and the enabled bank and wallet accounts are also printed on vouchers and challans.
+
+### Verify a test payment
+
+* **Transfer.** Sign in as a parent, open an invoice, choose the transfer, enter any reference and send. As accountant open
+  **Reconciliation → Transfers to verify**. The parent sees "Awaiting verification" until you confirm (a receipt is issued) or reject with a reason.
+  Do this with a test school or a small real transfer: a confirmed transfer is a real receipt.
+* **Checkout.** Set it up with **sandbox** credentials on a test site, pay an invoice as a parent, and find it in **Reconciliation**.
+  Sandbox accounts never appear on a live site; there they stay at "Ready in sandbox".
+
+### Change, disable or replace
+
+An account in use is never edited in place. **Edit** prepares a replacement while the current one keeps working. Enabling the replacement archives the old
+account. **Disable** stops new payments at once. Payments that already started keep their account, so late confirmations still arrive. Every change is recorded
+with the person, time and method, under **Change history** and in the audit log. Credentials are never part of it.
+
+## Verify transfers (accountants)
+
+Needs the permission to collect fees. For each transfer the queue shows the receiving account, invoice, current balance, reference and proof.
+
+1. Find the transfer in the bank or wallet record. A screenshot is not proof.
+2. Correct the amount, date or reference if the record says otherwise, tick the box and confirm.
+
+* A reference that was already posted at this school is refused, however it is typed. One submitted twice is marked.
+* If the balance changed while the page was open, nothing is posted until you look again.
+* If the invoice was paid another way meanwhile, the part above the balance goes to **Exceptions**, where it is used for another invoice or refunded.
+
+## How an automatic payment travels
 
 1. **Pay online** (`/parent/fees/pay/<invoice>` or `/student/fees/pay/<invoice>`): the server reads the invoice, checks the family, status and amount, and
    creates a `payment_intents` row with a unique reference. One open attempt per invoice is enforced by the database.
@@ -35,59 +70,44 @@ with that e-mail before the first sandbox payment.
 A payment attempt (what the family tried) and a payment (the accounting record) are separate rows. `payments.online_key` is unique,
 so one confirmed attempt can't be posted twice.
 
-## Payment methods
+## Server settings
 
-Only the channels listed in the school's `methods` are offered: `MWALLET` (JazzCash wallet), `MPAY` (debit or credit card), `RAASTQR` (Raast QR).
-List exactly what the merchant agreement includes. Cash vouchers (OTC) are not offered: they stay unpaid for days and would block the invoice.
+Set these where the server runs (Vercel: Project → Settings → Environment Variables), then redeploy.
 
-## Environment variables
-
-Set these where the server runs (Vercel: Project → Settings → Environment Variables). Never put them in the repository, a chat or a School Pay form.
-
-| Variable | Sandbox | Production |
+| Variable | Test site | Live site |
 | --- | --- | --- |
-| `PAYMENT_WALLET_MERCHANTS` | JSON below with `"sandbox": true` | JSON with `"sandbox": false` |
+| `PAYMENT_SECRETS_KEY` | 64 hex characters from `openssl rand -hex 32` | another one |
 | `PAYMENTS_SANDBOX` | `1`, only with a test database | unset |
-| `PAYMENTS_LIVE` | unset | `1` |
+| `PAYMENTS_LIVE` | unset | `1` when a school may take live checkout payments |
 | `PAYMENTS_DEMO` | `0` | `0` |
 | `APP_URL` | `https://<test site>` | `https://<live site>` |
 | `CRON_SECRET` | any long random text | any long random text |
 
-```json
-{ "12": { "JazzCash": {
-  "sandbox": true, "merchant": "MC00000", "password": "…", "salt": "…",
-  "mpin": "…", "methods": ["MWALLET", "MPAY"], "platform": "current"
-} } }
-```
+Merchant credentials are entered in the setup steps, encrypted (AES-256-GCM) with `PAYMENT_SECRETS_KEY` and stored only in that form. Pages show which ones are
+saved, never their value. Keep a copy of the key in a password manager: without it the credentials have to be entered again. To change it, move the
+old value to `PAYMENT_SECRETS_KEY_OLD`; accounts saved afterwards use the new key. Bank and wallet transfers need none of these settings.
 
-* The key (`"12"`) is the school's ID. It is shown on **Accounts → Payment gateways**. Each school has its own account, so money can't reach another school.
-* `salt` is JazzCash's "Integrity Salt" (or "Hash Key"). `mpin` is optional; without it refunds are made in JazzCash's portal and confirmed in School Pay.
-* `platform` is `current` (payment orchestrator, the default) or `classic` (`payments.jazzcash.com.pk`).
-* Easypaisa: `"Easypaisa": { "sandbox", "username", "password", "store", "account" }`.
-* Redeploy after changing a variable.
+## About the providers
 
-## Addresses to register with JazzCash
+* **JazzCash**: "page redirection" checkout, signed IPN, status inquiry, refund API with an MPIN. Channels offered: `MWALLET` (wallet), `MPAY` (card),
+  `RAASTQR`. Cash vouchers (OTC) are not offered: they stay unpaid for days and would block the invoice. JazzCash runs two platforms; its onboarding e-mail says which one an account is on.
+* **Easypaisa**: the parent enters a mobile number and approves the payment in the app. School Pay asks Easypaisa's inquiry API for the result, so there are no
+  addresses to register. Refunds are made in its portal and recorded here.
 
-Both are shown, ready to copy, on **Payment gateways → JazzCash**. They must be HTTPS and must match exactly.
-
-* Return URL: `https://<site>/api/payments/return/jazzcash/<school ID>`
-* IPN URL: `https://<site>/api/payments/ipn/jazzcash/<school ID>`
-
-## Sandbox, step by step
-
-1. Sign up on `https://sandbox.jazzcash.com.pk` and copy the merchant ID, password and integrity salt.
-2. Use a separate deployment with its own database. Run `npm run db:migrate`, then set the sandbox variables.
-3. Enter the two addresses above in the sandbox portal.
-4. As school administrator, open **Payment gateways → JazzCash**, press **Test connection**, tick **Offer this provider** and save.
-5. Pay a test invoice as a parent. JazzCash's guide lists test wallets and cards (wallet `03123456789` with CNIC digits `345678` at the time of writing).
+**Checked, and not checked.** The JazzCash hash code reproduces the example in JazzCash's integration guide. Both flows are tested against
+`scripts/jazzcash-simulator.mjs`, a local stand-in. Neither has **run against the provider's own sandbox yet**, because that needs credentials. The Easypaisa
+fields come from secondary sources, since its official guide is given to merchants. Compare `src/lib/gateways/` with the guide you receive before the first sandbox payment.
 
 ### Without credentials, on one machine
 
 ```bash
-npm run payments:simulator -- --env 1 >> .env.local   # settings for school 1
+npm run payments:simulator -- --env >> .env.local     # once: settings and an encryption key
 npm run payments:simulator                            # terminal 1
 npm run dev                                           # terminal 2
 ```
+
+Then set up a sandbox account in **Payment gateways**. The simulator accepts merchant ID `SIM1`, password `sim-pass-1`, salt `sim-salt-1`, MPIN `1234`, and for
+Easypaisa a store ID `SIM1000`, account `1000`, username `sim-user-1000`, password `sim-pass-1000` (any number works in place of 1 or 1000).
 
 With no merchant account at all, development keeps the built-in demo page (`PAYMENTS_DEMO`).
 
@@ -106,12 +126,13 @@ With no merchant account at all, development keeps the built-in demo page (`PAYM
 ## Going live
 
 - [ ] JazzCash has approved the school's merchant application (business documents, bank account for settlement, signed agreement)
-- [ ] The agreement lists the channels in `methods`, and the refund API if `mpin` is set
-- [ ] Production merchant ID, password, salt and MPIN are in the server's variables
+- [ ] The agreement lists the channels you ticked, and the refund API if an MPIN is entered
+- [ ] `PAYMENT_SECRETS_KEY` is set on the server, with a copy kept safe
 - [ ] The site runs on HTTPS and `APP_URL` is that address
 - [ ] Return and IPN URLs are registered in the **production** portal
-- [ ] Migration 0037 has run on the live database
-- [ ] `PAYMENTS_LIVE=1`, `PAYMENTS_SANDBOX` removed, redeployed, **Test connection** passed
+- [ ] Migrations 0037 and 0038 have run on the live database
+- [ ] `PAYMENTS_LIVE=1`, `PAYMENTS_SANDBOX` removed, redeployed
+- [ ] The school administrator set up the **live** account, the connection test passed, and they pressed **Activate live payments**
 - [ ] `/api/cron/payments` is called every 5 to 10 minutes (see below)
 - [ ] One real payment of a small amount was made, seen in JazzCash's portal and refunded
 
@@ -133,16 +154,19 @@ due attempts are also checked while people use the site.
 | Action | Who |
 | --- | --- |
 | Pay an invoice | The student's linked parent, or the student |
-| Change gateway settings and part-payment rules | School administrator |
+| Change payment methods, their order and part-payment rules | School administrator |
+| Activate a live checkout account | School administrator, whatever other permissions the school gave out |
+| Confirm or reject transfers | Administrator, or accountant with fee collection |
 | Recheck, resolve exceptions, request and approve refunds | Administrator, or accountant with "Refund or reverse payments". An accountant can't approve their own request |
 
 ## When something looks wrong
 
 | Sign | Look at |
 | --- | --- |
-| "Setup problem" on the gateway page | It names the missing or wrong setting |
+| "Families don't see it" on a method | The reason is next to it: a failed test, or a setting of the server |
+| "Credentials can't be stored yet" | `PAYMENT_SECRETS_KEY` is missing or not 64 hex characters |
 | Payments stay pending | **Payment attempts** shows JazzCash's last answer and the next check. Check the IPN URL and the scheduled check |
-| "A notification with a wrong signature was refused" | The salt on the server and in the portal differ, or someone is sending forged calls |
+| "A notification with a wrong signature was refused" | The saved salt and the one in the portal differ, or someone is sending forged calls |
 | Browser stays on "Taking you to JazzCash" | The hosted page's address must be in `PAYMENT_PAGES` in `next.config.ts` |
 
 Callbacks are stored in `payment_webhook_events` without passwords, hashes or MPINs, and with phone, CNIC and card numbers masked.

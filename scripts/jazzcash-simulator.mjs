@@ -1,34 +1,26 @@
 /**
- * Local stand-in for JazzCash's sandbox: hosted page, status inquiry, refunds and server-to-server notifications.
- * It checks and signs messages with its own code, written from JazzCash's published rules, so the app is tested against
- * the protocol and not against itself. It moves no money and only listens on this machine.
+ * Local stand-in for the JazzCash and Easypaisa sandboxes: JazzCash's hosted page, status inquiry, refunds and notifications,
+ * and Easypaisa's mobile account payment and inquiry. It checks and signs messages with its own code, written from the
+ * published rules, so the app is tested against the protocol and not against itself. It moves no money and only listens on this machine.
  *
- *   npm run payments:simulator -- --env 1 2     print the settings for schools 1 and 2, to paste into .env.local
- *   npm run payments:simulator                  start it (reads PAYMENT_WALLET_MERCHANTS from .env.local)
+ *   npm run payments:simulator -- --env     print the settings to paste into .env.local
+ *   npm run payments:simulator              start it
+ *
+ * Merchant accounts follow a pattern, so any school can be given one in the setup wizard. For the number 7:
+ *   JazzCash   merchant ID SIM7, password sim-pass-7, integrity salt sim-salt-7, MPIN 1234
+ *   Easypaisa  store ID SIM7, account number 7, username sim-user-7, password sim-pass-7
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PAYMENTS_SIMULATOR_PORT ?? 3199), ORIGIN = `http://localhost:${PORT}`;
-/** School IDs the browser tests use for the schools they create. */
-const TEST_SCHOOLS = Array.from({ length: 60 }, (_, i) => 990001 + i);
 
-const args = process.argv.slice(2);
-if (args[0] === "--env") {
-  const ids = args.slice(1).map(Number).filter((n) => n > 0);
-  const merchants = Object.fromEntries((ids.length ? ids : TEST_SCHOOLS).map((id) => [id, { JazzCash: {
-    // Test schools ending in an even number have no MPIN, so their refunds follow the manual route.
-    sandbox: true, merchant: `SIM${id}`, password: `sim-pass-${id}`, salt: `sim-salt-${id}`, ...(ids.length || id % 2 ? { mpin: "1234" } : {}), methods: ["MWALLET", "MPAY"], baseUrl: ORIGIN,
-  } }]));
-  console.log(`PAYMENTS_SANDBOX=1\nPAYMENTS_SIMULATOR_ORIGIN=${ORIGIN}\nPAYMENT_WALLET_MERCHANTS='${JSON.stringify(merchants)}'`);
+if (process.argv[2] === "--env") {
+  console.log(`PAYMENTS_SANDBOX=1\nPAYMENTS_SIMULATOR_ORIGIN=${ORIGIN}\nPAYMENT_SECRETS_KEY=${randomBytes(32).toString("hex")}`);
   process.exit(0);
 }
 
-const accounts = new Map(Object.values(JSON.parse(process.env.PAYMENT_WALLET_MERCHANTS || "{}")).map((s) => s.JazzCash).filter((c) => c?.baseUrl).map((c) => [c.merchant, c]));
-if (!accounts.size) {
-  console.error("No simulator merchants in PAYMENT_WALLET_MERCHANTS. Run with --env first and paste the output into .env.local.");
-  process.exit(1);
-}
+const accounts = { get: (merchant) => { const n = /^SIM(\d+)$/.exec(merchant ?? "")?.[1]; return n && { merchant, password: `sim-pass-${n}`, salt: `sim-salt-${n}`, mpin: "1234" }; } };
 
 const mac = (fields, salt) => {
   let message = salt;
@@ -124,15 +116,42 @@ const refund = (wallet) => (f) => {
 routes["/api/v1/rest/payments/m-wallet/refund"] = refund(true);
 routes["/api/v1/rest/payments/mpgs/v2.0/authorize/refund"] = refund(false);
 
+/** Easypaisa: `next` decides what happens to the next payment of a store: "refuse" at the start, or nothing. */
+const wallet = new Map(), refuse = new Set();
+const store = (f, headers) => {
+  const n = /^SIM(\d+)$/.exec(f.storeId ?? "")?.[1];
+  return n && headers.credentials === Buffer.from(`sim-user-${n}:sim-pass-${n}`).toString("base64") && (f.accountNum === undefined || f.accountNum === n) ? n : null;
+};
+routes["/easypaisa/initiate-ma-transaction"] = (f, headers) => {
+  if (down.has(f.storeId)) return [503, { error: "down" }];
+  if (!store(f, headers)) return [200, { responseCode: "0005", responseDesc: "Merchant account not active or credentials wrong" }];
+  if (refuse.has(f.storeId)) return [200, { responseCode: "0001", responseDesc: "System error" }];
+  if (wallet.has(f.orderId)) return [200, { responseCode: "0010", responseDesc: "Order already exists" }];
+  wallet.set(f.orderId, { orderId: f.orderId, storeId: f.storeId, transactionAmount: f.transactionAmount, transactionStatus: "PENDING", transactionId: String(++rrn) });
+  return [200, { responseCode: "0000", responseDesc: "SUCCESS", orderId: f.orderId, storeId: f.storeId, transactionId: wallet.get(f.orderId).transactionId }];
+};
+routes["/easypaisa/inquire-transaction"] = (f, headers) => {
+  if (down.has(f.storeId)) return [503, { error: "down" }];
+  const n = store(f, headers), o = wallet.get(f.orderId);
+  if (!n) return [200, { responseCode: "0005", responseDesc: "Merchant account not active or credentials wrong" }];
+  if (!o || o.storeId !== f.storeId) return [200, { responseCode: "0003", responseDesc: "Invalid order ID" }];
+  return [200, { responseCode: "0000", responseDesc: "SUCCESS", paymentMode: "MA", accountNum: n, ...o }];
+};
+routes["/sim/wallet"] = (f) => {
+  if (f.store) { if (f.refuse) refuse.add(f.store); else refuse.delete(f.store); return [200, {}]; }
+  const order = wallet.get(f.reference);
+  return order ? [200, Object.assign(order, { transactionStatus: f.status })] : [404, {}];
+};
+
 createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) if ((body += chunk).length > 50_000) return res.destroy();
   try {
     const route = req.method === "POST" && routes[req.url.replace(/\/$/, "")];
-    const [status, out] = !route ? [req.url === "/" ? 200 : 404, page("JazzCash simulator", `<p>Running for ${accounts.size} merchant account(s).</p>`)]
-      : await route((req.headers["content-type"] ?? "").includes("json") ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body)));
+    const [status, out] = !route ? [req.url === "/" ? 200 : 404, page("Payment simulator", "<p>Running. See the top of scripts/jazzcash-simulator.mjs for the test accounts.</p>")]
+      : await route((req.headers["content-type"] ?? "").includes("json") ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body)), req.headers);
     res.writeHead(status, { "content-type": typeof out === "string" ? "text/html; charset=utf-8" : "application/json" }).end(typeof out === "string" ? out : JSON.stringify(out));
   } catch (e) {
     res.writeHead(500).end(String(e));
   }
-}).listen(PORT, "localhost", () => console.log(`JazzCash simulator on ${ORIGIN} for ${accounts.size} merchant account(s)`));
+}).listen(PORT, "localhost", () => console.log(`JazzCash and Easypaisa simulator on ${ORIGIN}`));

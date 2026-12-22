@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-import { gatewayFor, gatewayForAttempt, maskPayload } from "../gateways";
+import { maskPayload } from "../gateways";
 import { demoGateway } from "../gateways/demo";
 import { easypaisa, readEasypaisa } from "../gateways/easypaisa";
 import { jazzcash, jazzcashHash, jazzcashSigned, jazzcashState, readInquiry } from "../gateways/jazzcash";
@@ -86,35 +86,6 @@ describe("Easypaisa inquiry", () => {
   it("needs a mobile number and leaves refunds to its portal", () => {
     const g = easypaisa({ sandbox: true, username: "u", password: "p", store: "1", account: "2" });
     expect([g.needsMobile, g.refunds, g.readNotification({})]).toEqual([true, "manual", null]);
-  });
-});
-
-describe("choosing a school's account", () => {
-  const set = (value: unknown) => { process.env.PAYMENT_WALLET_MERCHANTS = typeof value === "string" ? value : JSON.stringify(value); };
-  const before = { ...process.env };
-  beforeEach(() => { process.env.PAYMENTS_SANDBOX = "1"; delete process.env.PAYMENTS_LIVE; });
-  afterEach(() => { process.env = { ...before }; });
-  it("keeps every school on its own account", () => {
-    set({ 1: { JazzCash: config }, 2: { JazzCash: { ...config, merchant: "MC2" } } });
-    expect([gatewayFor(1, "JazzCash").gateway?.merchant, gatewayFor(2, "JazzCash").gateway?.merchant, gatewayFor(3, "JazzCash").gateway]).toEqual(["MC1", "MC2", null]);
-    expect(gatewayForAttempt({ school_id: 1, gateway: "JazzCash", mode: "sandbox", merchant_id: "OLD" }).problem).toMatch(/no longer configured/);
-    expect(gatewayForAttempt({ school_id: 1, gateway: "JazzCash", mode: "live", merchant_id: "MC1" }).gateway).toBeNull();
-  });
-  it.each([
-    ["{", /not valid JSON/], [{}, /No JazzCash credentials/], [{ 1: { JazzCash: { ...config, salt: "" } } }, /missing: salt/], [{ 1: { JazzCash: { ...config, sandbox: undefined } } }, /sandbox \(true\) or live/],
-    [{ 1: { JazzCash: { ...config, sandbox: false } } }, /PAYMENTS_LIVE/], [{ 1: { JazzCash: { ...config, methods: ["OTC"] } } }, /List the channels/], [{ 1: { JazzCash: { ...config, baseUrl: "https://evil.example" } } }, /baseUrl/],
-    [{ 1: { JazzCash: { ...config, sandbox: false, baseUrl: "http://localhost:1" } } }, /PAYMENTS_LIVE|baseUrl/],
-  ])("explains a set-up problem without printing values: %j", (value, message) => {
-    set(value);
-    const { gateway, problem } = gatewayFor(1, "JazzCash");
-    expect(gateway).toBeNull();
-    expect(problem).toMatch(message);
-    expect(problem).not.toContain(salt);
-  });
-  it("turns sandbox off unless the server allows it", () => {
-    set({ 1: { JazzCash: config } });
-    delete process.env.PAYMENTS_SANDBOX;
-    expect(gatewayFor(1, "JazzCash").problem).toMatch(/PAYMENTS_SANDBOX/);
   });
 });
 

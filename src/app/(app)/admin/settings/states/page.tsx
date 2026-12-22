@@ -20,7 +20,7 @@ export default async function StatesPage({ searchParams }: PageProps<"/admin/set
       (select max(last_sync_at)::text from biometric_devices where school_id = ${user.schoolId}) as last_sync,
       (select count(*) from notification_jobs where school_id = ${user.schoolId} and status = 'scheduled')::int as jobs,
       (select count(*) from payments where school_id = ${user.schoolId} and status = 'failed' and received_at > now() - interval '7 days')::int as failed_payments,
-      (select count(*) from payment_gateways where school_id = ${user.schoolId} and status = 'error')::int as pending_gateways`;
+      (select count(*) from payment_accounts where school_id = ${user.schoolId} and state in ('draft','enabled') and check_state = 'error')::int as pending_gateways`;
   const dbMs = nowMs() - t0;
   const retried = Boolean(sp.retry);
   const states = [

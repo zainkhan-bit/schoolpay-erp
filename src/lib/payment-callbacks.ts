@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "./db";
-import { gatewayFor, REAL_PROVIDERS, type PaymentGateway, type ProviderReport } from "./gateways";
+import { callbackGateways } from "./payment-accounts";
+import { REAL_PROVIDERS, type PaymentGateway, type ProviderReport } from "./gateways";
 
 /**
  * Reads a provider callback for one school. The address names the school, and the message must be signed with that school's
@@ -12,8 +13,8 @@ export async function readCallback(req: Request, params: { provider: string; sch
   const provider = REAL_PROVIDERS.find((p) => p.toLowerCase() === params.provider);
   const schoolId = /^\d{1,9}$/.test(params.school) ? Number(params.school) : 0;
   if (!provider || !schoolId) return { ok: false, status: 404 };
-  const { gateway } = gatewayFor(schoolId, provider);
-  if (!gateway) return { ok: false, status: 404 };
+  const gateways = await callbackGateways(schoolId, provider);
+  if (!gateways.length) return { ok: false, status: 404 };
   const body = await req.text();
   if (body.length > 20_000) return { ok: false, status: 413 };
   let fields: Record<string, unknown>;
@@ -23,8 +24,11 @@ export async function readCallback(req: Request, params: { provider: string; sch
   } catch {
     return { ok: false, status: 400, schoolId };
   }
-  const report = gateway.readNotification(fields);
-  if (report) return { ok: true, schoolId, gateway, fields, report };
+  // A school can have replaced its account while payments were open, so the signature decides which of its accounts this is about.
+  for (const gateway of gateways) {
+    const report = gateway.readNotification(fields);
+    if (report) return { ok: true, schoolId, gateway, fields, report };
+  }
   const reference = /^[A-Za-z0-9]{4,40}$/.test(String(fields.pp_TxnRefNo)) ? String(fields.pp_TxnRefNo) : undefined;
   // One line per reference and hour, so a flood of forged calls can't fill the audit log.
   await sql`insert into audit_log (school_id, user_id, action, entity, entity_id, details, severity, ip)

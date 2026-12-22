@@ -1,134 +1,107 @@
 import type { Metadata } from "next";
-import { BuilderLayout } from "@/components/features/builder";
+import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
-import { Badge, type Tone } from "@/components/ui/badge";
+import { MethodList } from "@/components/features/payment-methods";
+import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { FormField, Input, Notice } from "@/components/ui/form";
+import { FormField, Input, Notice, Textarea } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
-import { saveGateway, saveOnlineRules, testGateway } from "@/lib/actions/online-payments";
+import { saveOnlineRules } from "@/lib/actions/online-payments";
+import { moveAccount } from "@/lib/actions/payment-accounts";
 import { requireSchoolUser } from "@/lib/auth";
+import { checkoutOptions, methodChoice, schoolPaymentText } from "@/lib/checkout";
 import { sql } from "@/lib/db";
-import { demoCheckoutEnabled } from "@/lib/fees-core";
-import { ago, pkr } from "@/lib/format";
-import { gatewayFor, maskId, REAL_PROVIDERS } from "@/lib/gateways";
-import { appUrl } from "@/lib/mailer";
+import { pkr } from "@/lib/format";
+import { accountLabel, accountStatus, hiddenReason, methodName, schoolAccounts, type Account } from "@/lib/payment-accounts";
 import { can } from "@/lib/permissions";
 import { getSetting } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Payment gateways · School Pay" };
-const PROVIDERS = ["JazzCash", "Easypaisa", "Stripe", "1LINK / bank transfer"];
-type G = { provider: string; mode: string; merchant_id: string; enabled: boolean; status: string; secret_hint: string; webhook_verified: boolean; last_tested_at: string | null };
-const ERR: Record<string, string> = {
-  merchant_id: "Merchant reference: 4–40 letters, numbers, dashes or underscores.", secret: "Enter a secret key for the demo gateway.", provider: "Choose a provider.",
-  test: "Connection test failed.", setup: "This provider has no working account on the server yet, so families can’t use it. See the setup problem below.",
-  busy: "Too many connection tests. Wait a few minutes.", minimum: "Enter the smallest part payment in whole rupees.",
-};
-const MODE: Record<string, { label: string; tone: Tone }> = { live: { label: "Live", tone: "mint" }, sandbox: { label: "Sandbox", tone: "blue" }, demo: { label: "Demo", tone: "gray" }, none: { label: "Not set up", tone: "gray" } };
+const ERR: Record<string, string> = { missing: "That payment method was not found.", minimum: "Enter the smallest part payment in whole rupees." };
+export const ENVIRONMENT = { manual: null, demo: { label: "Demo", tone: "gray" }, sandbox: { label: "Sandbox", tone: "blue" }, live: { label: "Live", tone: "mint" } } as const;
 
 export default async function Gateways({ searchParams }: PageProps<"/accountant/gateways">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const sp = await searchParams;
-  const [rows, manage, rules, site] = await Promise.all([
-    sql<G[]>`select provider, mode, merchant_id, enabled, status, secret_hint, webhook_verified, last_tested_at::text from payment_gateways where school_id = ${user.schoolId} order by provider`,
-    can(user, "settings.manage"), getSetting(user.schoolId, "fees"), appUrl(),
+  const [accounts, manage, rules, { options }, printed, [open]] = await Promise.all([
+    schoolAccounts(user.schoolId), can(user, "settings.manage"), getSetting(user.schoolId, "fees"), checkoutOptions(user.schoolId), schoolPaymentText(user.schoolId),
+    sql<{ exceptions: number; transfers: number }[]>`select (select count(*) from payment_exceptions where school_id = ${user.schoolId} and status = 'open')::int as exceptions,
+      (select count(*) from payment_intents where school_id = ${user.schoolId} and mode = 'manual' and status = 'processing')::int as transfers`,
   ]);
-  const demoAllowed = demoCheckoutEnabled();
-  const list = PROVIDERS.map((provider) => {
-    const row = rows.find((r) => r.provider === provider), { gateway, problem } = gatewayFor(user.schoolId, provider);
-    const mode = gateway?.mode ?? (demoAllowed && row ? "demo" : "none");
-    // A test passed with an earlier account says nothing about the one on the server now.
-    const current = !gateway || (row?.merchant_id === gateway.merchant && (row.mode === "live") === (gateway.mode === "live"));
-    const status = mode === "none" ? "not_connected" : row && current ? row.status : "not_connected";
-    return { provider, row, gateway, problem, mode, status, offered: Boolean(row?.enabled) && status === "connected" };
-  });
-  const g = list.find((x) => x.provider === sp.provider) ?? list.find((x) => x.gateway) ?? list.find((x) => x.row) ?? list[0];
-  const { provider, row, gateway } = g, real = REAL_PROVIDERS.some((p) => p === provider), demo = g.mode === "demo";
-  const [[events], [open]] = await Promise.all([
-    sql<{ last: string | null; rejected: string | null }[]>`select (select max(received_at)::text from payment_webhook_events where school_id = ${user.schoolId} and provider = ${provider.toLowerCase()} and signature_ok) as last,
-      (select max(created_at)::text from audit_log where school_id = ${user.schoolId} and action = 'payment.callback_rejected' and entity_id = ${provider} and created_at > now() - interval '7 days') as rejected`,
-    sql<{ n: number }[]>`select count(*)::int as n from payment_exceptions where school_id = ${user.schoolId} and status = 'open'`,
-  ]);
-  const key = provider.toLowerCase(), https = site.startsWith("https://");
-  const verified = gateway ? Boolean(events.last) : demo && Boolean(row?.webhook_verified);
-  const button = <SubmitButton size="sm" variant="secondary" pendingText="Testing…" formAction={testGateway.bind(null, provider)} formNoValidate>Test connection</SubmitButton>;
+  const enabled = accounts.filter((a) => a.state === "enabled"), rest = accounts.filter((a) => a.state !== "enabled");
+  const card = (a: Account, i?: number) => {
+    const status = accountStatus(a), environment = ENVIRONMENT[a.environment], hidden = a.state === "enabled" ? hiddenReason(a) : null;
+    return (
+      <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 py-4" data-account={a.id}>
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2 text-[14px] font-bold text-ink">
+            {i !== undefined && <Badge tone={i === 0 ? "mint" : "gray"}>{i === 0 ? "Default" : `Backup ${i}`}</Badge>}
+            <Link href={`/accountant/gateways/${a.id}`} className="hover:text-brand">{methodName(a)}</Link>
+            <Badge tone={status.tone}>{status.label}</Badge>{environment && <Badge tone={environment.tone}>{environment.label}</Badge>}
+          </p>
+          <p className="mt-1 text-[12px] text-muted">{accountLabel(a) === methodName(a) ? "No details yet" : accountLabel(a)} · {a.kind === "checkout" ? "Confirmed by the provider" : "Checked by an accountant"}{a.replaces_id && a.state === "draft" ? " · Replaces an account in use" : ""}</p>
+          {hidden && <p className="mt-1 text-[12px] font-bold text-coral-ink">Families don’t see it. {hidden}</p>}
+          {a.state === "enabled" && !hidden && a.trouble && <p className="mt-1 text-[12px] font-bold text-coral-ink">The provider is not answering, so families see the backups first for now.</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {manage && i !== undefined && enabled.length > 1 && <>
+            {i > 0 && <form action={moveAccount.bind(null, a.id, "default")}><SubmitButton size="sm" variant="secondary">Make default</SubmitButton></form>}
+            {i > 1 && <form action={moveAccount.bind(null, a.id, "up")}><SubmitButton size="sm" variant="secondary" aria-label={`Move ${methodName(a)} up`}>Up</SubmitButton></form>}
+            {i < enabled.length - 1 && <form action={moveAccount.bind(null, a.id, "down")}><SubmitButton size="sm" variant="secondary" aria-label={`Move ${methodName(a)} down`}>Down</SubmitButton></form>}
+          </>}
+          <ButtonLink size="sm" variant={a.state === "draft" ? "primary" : "secondary"} href={`/accountant/gateways/${a.id}`}>{a.state === "draft" && manage ? "Continue setup" : "Open"}</ButtonLink>
+        </div>
+      </li>
+    );
+  };
   return (
     <>
-      <PageHeader title="Payment gateway setup" subtitle="Configure online fee collection" actions={<ButtonLink href="/accountant/reconciliation?view=attempts" size="sm" variant="secondary">Payment attempts</ButtonLink>} />
+      <PageHeader title="Payment gateways" subtitle="How families can pay this school, and in which order they see it" actions={<>
+        <ButtonLink href="/accountant/reconciliation" size="sm" variant="secondary">Reconciliation</ButtonLink>{manage && <ButtonLink href="/accountant/gateways/new" size="sm">Add payment method</ButtonLink>}</>} />
       <div className="mb-4 space-y-3 empty:hidden">
-        {typeof sp.error === "string" && <Notice tone="coral">{ERR[sp.error] ?? "Check the form."}{sp.error === "test" && typeof sp.detail === "string" ? ` ${sp.detail}` : ""}</Notice>}
-        {sp.saved && <Notice>{g.offered ? "Saved. Families can now pay with this provider." : row?.enabled ? "Saved. Run a connection test before families can pay." : "Saved. Families are not offered this provider."}</Notice>}
-        {sp.tested && <Notice>{demo ? "Connection test passed. This is a demo gateway: no real provider was contacted." : `Connection test passed: ${provider} accepted this school’s account.`}</Notice>}
+        {typeof sp.error === "string" && <Notice tone="coral">{ERR[sp.error] ?? "Something went wrong. Try again."}</Notice>}
+        {sp.saved && <Notice>Draft saved. Finish it whenever you are ready.</Notice>}
+        {sp.enabled && <Notice>Enabled. New payments can use it from now on.</Notice>}
+        {sp.disabled && <Notice tone="amber">Disabled. New payments can’t use it. Payments already started are still followed.</Notice>}
+        {sp.ordered && <Notice>Order saved.</Notice>}
+        {sp.deleted && <Notice>Draft deleted.</Notice>}
         {sp.rules && <Notice>Online payment rules saved.</Notice>}
         {!manage && <Notice tone="blue">You can view these settings. Only a school administrator can change them.</Notice>}
-        {open.n > 0 && <Notice tone="amber">{open.n} online payment{open.n === 1 ? " needs" : "s need"} review. <a className="font-bold underline" href="/accountant/reconciliation?view=exceptions">Open exceptions</a></Notice>}
+        {open.transfers > 0 && <Notice tone="amber">{open.transfers} transfer{open.transfers === 1 ? "" : "s"} to verify. <Link className="font-bold underline" href="/accountant/reconciliation?view=transfers">Open the queue</Link></Notice>}
+        {open.exceptions > 0 && <Notice tone="amber">{open.exceptions} online payment{open.exceptions === 1 ? " needs" : "s need"} review. <Link className="font-bold underline" href="/accountant/reconciliation?view=exceptions">Open exceptions</Link></Notice>}
       </div>
-      <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {list.map((x) => (
-          <a key={x.provider} href={`/accountant/gateways?provider=${encodeURIComponent(x.provider)}`} aria-current={x.provider === provider ? "true" : undefined} className={`rounded-16 border bg-paper p-5 shadow-card ${x.provider === provider ? "border-brand" : "border-line"}`}>
-            <div className="flex items-center justify-between gap-2"><p className="text-[14px] font-bold text-ink">{x.provider}</p><Badge tone={MODE[x.mode].tone}>{MODE[x.mode].label}</Badge></div>
-            <p className="mt-2 text-[12px] text-muted">{x.status === "connected" ? "Connected" : x.status === "error" ? "Connection error" : "Not connected"} · {x.offered ? "Shown to families" : "Hidden"}</p>
-          </a>
-        ))}
-      </div>
-      <form action={saveGateway}>
-        <input type="hidden" name="provider" value={provider} />
-        <BuilderLayout
-          summary={[["Provider", provider], ["Mode", MODE[g.mode].label], ["Connection", g.status === "connected" ? "Connected" : g.status === "error" ? "Error" : "Not tested"], ["Merchant account", gateway ? maskId(gateway.merchant) : demo && row?.merchant_id ? maskId(row.merchant_id) : "None"], ["Shown to families", g.offered ? "Yes" : "No"]]}
-          steps={[{ label: "Account on the server", done: Boolean(gateway) || demo }, { label: "Connection test", done: g.status === "connected" }, { label: "Notification received", done: verified }, { label: "Shown to families", done: g.offered }]}
-          actions={<><ButtonLink href="/accountant/reconciliation" variant="secondary">Reconciliation</ButtonLink>{manage && (gateway || demoAllowed) && <SubmitButton>Save configuration</SubmitButton>}</>}
-        >
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="space-y-6">
           <Card className="p-6">
-            <CardHeader title={provider} subtitle={row?.last_tested_at ? `Last tested ${ago(row.last_tested_at)}` : "Not tested yet"} action={manage && (gateway || (demo && row)) ? button : undefined} />
-            <div className="mt-4 space-y-4">
-              {!gateway && real && <Notice tone="amber"><strong>Setup problem.</strong> {g.problem}</Notice>}
-              {!gateway && !real && <Notice tone="blue">{provider} has no live integration in School Pay yet{demoAllowed ? ". It can only be used with the demo checkout." : "."}</Notice>}
-              {gateway?.mode === "sandbox" && <Notice tone="blue">Sandbox: families can walk through the payment, but no real money moves. Receipts made here are test data.</Notice>}
-              {gateway && (
-                <dl className="grid gap-4 text-[13px] sm:grid-cols-2">
-                  <div><dt className="text-muted">Payment methods on this account</dt><dd className="mt-1 flex flex-wrap gap-2">{gateway.methods.map((m) => <Badge key={m.code} tone="mint">{m.label}</Badge>)}</dd></div>
-                  <div><dt className="text-muted">Refunds</dt><dd className="font-bold text-ink">{gateway.refunds === "api" ? "Sent from School Pay" : `Made in the ${provider} portal, confirmed here`}</dd></div>
-                  <div><dt className="text-muted">Credentials</dt><dd className="font-bold text-ink">Held in the server’s secret storage</dd></div>
-                  <div><dt className="text-muted">Last verified notification</dt><dd className="font-bold text-ink">{events.last ? ago(events.last) : "None yet"}</dd></div>
-                </dl>
-              )}
-              {gateway && events.rejected && <Notice tone="coral">A notification with a wrong signature was refused {ago(events.rejected)}. If payments stop confirming, check that the integrity salt on the server matches the {provider} portal.</Notice>}
-              {demo && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField label="Merchant reference" name="merchant_id" hint="Demo only"><Input id="merchant_id" name="merchant_id" defaultValue={row?.merchant_id ?? ""} placeholder="MC12345" disabled={!manage} required /></FormField>
-                  <FormField label="Secret key" name="secret" hint={row?.secret_hint ? `Stored: ${row.secret_hint}` : "Demo only, never enter a real key"}><Input id="secret" name="secret" type="password" autoComplete="off" disabled={!manage} placeholder={row?.secret_hint ? "Leave blank to keep it" : "Any text"} /></FormField>
-                </div>
-              )}
-              {g.mode === "none" && demoAllowed && manage && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField label="Merchant reference" name="merchant_id" hint="Demo only"><Input id="merchant_id" name="merchant_id" placeholder="MC12345" required /></FormField>
-                  <FormField label="Secret key" name="secret" hint="Demo only, never enter a real key"><Input id="secret" name="secret" type="password" autoComplete="off" placeholder="Any text" /></FormField>
-                </div>
-              )}
-              {(gateway || demoAllowed) && <label className="flex items-center gap-2 text-[13px] font-bold text-ink"><input type="checkbox" name="enabled" defaultChecked={row?.enabled ?? false} disabled={!manage} /> Offer this provider on the family checkout</label>}
-            </div>
+            <CardHeader title="Enabled methods" subtitle="Families see the default first, then the backups in this order" />
+            {enabled.length ? <ol className="mt-2 divide-y divide-line">{enabled.map(card)}</ol> : <p className="mt-4 text-[13px] text-muted">No method is enabled. Families see your payment instructions and pay at the school.</p>}
           </Card>
-          {provider === "JazzCash" && (
-            <Card className="p-6">
-              <CardHeader title="Addresses to register with JazzCash" subtitle="They belong to this school only. Enter them exactly in the JazzCash merchant portal." />
-              <dl className="mt-4 space-y-3 text-[13px]">
-                <div><dt className="text-muted">Return URL</dt><dd className="font-mono text-[12px] break-all text-ink">{site}/api/payments/return/{key}/{user.schoolId}</dd></div>
-                <div><dt className="text-muted">IPN (notification) URL</dt><dd className="font-mono text-[12px] break-all text-ink">{site}/api/payments/ipn/{key}/{user.schoolId}</dd></div>
-              </dl>
-              {!https && <div className="mt-4"><Notice tone="amber">These addresses must start with https:// before JazzCash can use them.</Notice></div>}
-            </Card>
-          )}
-        </BuilderLayout>
-      </form>
-      <Card className="mt-6 p-6" id="rules">
-        <CardHeader title="Online payment rules" subtitle="They apply to every provider and to parents and students alike" />
-        <form action={saveOnlineRules} className="mt-4 flex flex-wrap items-end gap-4">
-          <label className="flex h-[44px] items-center gap-2 text-[13px] font-bold text-ink"><input type="checkbox" name="partial" defaultChecked={rules.onlinePartial} disabled={!manage} /> Families may pay part of an invoice</label>
-          <FormField label="Smallest part payment (PKR)" name="minimum" className="w-[220px]"><Input id="minimum" name="minimum" type="number" min={1} step={1} defaultValue={rules.onlineMinimum} disabled={!manage} /></FormField>
-          {manage && <SubmitButton variant="secondary">Save rules</SubmitButton>}
-        </form>
-        <p className="mt-3 text-[12px] text-muted">{rules.onlinePartial ? `Families can pay from ${pkr(rules.onlineMinimum)} up to the balance.` : "Families must pay the whole balance at once."}</p>
-      </Card>
+          {rest.length > 0 && <Card className="p-6">
+            <CardHeader title="Drafts and disabled methods" subtitle="Families don’t see these" />
+            <ul className="mt-2 divide-y divide-line">{rest.map((a) => card(a))}</ul>
+          </Card>}
+          <Card className="p-6" id="rules">
+            <CardHeader title="Online payment rules" subtitle="They apply to every method and to parents and students alike" />
+            <form action={saveOnlineRules} className="mt-4 space-y-4">
+              <div className="flex flex-wrap items-end gap-4">
+                <label className="flex h-[44px] items-center gap-2 text-[13px] font-bold text-ink"><input type="checkbox" name="partial" defaultChecked={rules.onlinePartial} disabled={!manage} /> Families may pay part of an invoice</label>
+                <FormField label="Smallest part payment (PKR)" name="minimum" className="w-[220px]"><Input id="minimum" name="minimum" type="number" min={1} step={1} defaultValue={rules.onlineMinimum} disabled={!manage} /></FormField>
+              </div>
+              <FormField label="School payment instructions" name="paymentInstructions" hint="Printed on vouchers, and shown when no method is available">
+                <Textarea id="paymentInstructions" name="paymentInstructions" rows={3} maxLength={500} defaultValue={rules.paymentInstructions} disabled={!manage} placeholder="For example: Pay at the accounts office, Monday to Friday, 8 AM to 2 PM." />
+              </FormField>
+              {manage && <SubmitButton variant="secondary">Save rules</SubmitButton>}
+            </form>
+            <p className="mt-3 text-[12px] text-muted">{rules.onlinePartial ? `Families can pay from ${pkr(rules.onlineMinimum)} up to the balance.` : "Families must pay the whole balance at once."}</p>
+          </Card>
+        </div>
+        <Card className="h-fit p-6">
+          <CardHeader title="What families see now" subtitle="On the payment page of an open invoice" />
+          <div className="mt-4">{options.length ? <MethodList choices={options.map(methodChoice)} preview /> : <Notice tone="amber">Online payment is not set up at this school yet. {printed.text || "Please pay at the accounts office."}</Notice>}</div>
+          <p className="mt-4 text-[12px] text-muted">Vouchers print: {printed.transfers.join("; ") || "no bank account"}{printed.text ? ` · ${printed.text}` : ""}</p>
+        </Card>
+      </div>
     </>
   );
 }

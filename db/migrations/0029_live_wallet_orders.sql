@@ -12,4 +12,4 @@ alter table live_wallet_orders enable row level security;
 
 alter table payment_intents drop constraint if exists payment_intents_settled_via_check;
 alter table payment_intents add constraint payment_intents_settled_via_check
-  check (settled_via in ('simulator','webhook','reconciliation','wallet_inquiry','notification','status_check','review')); -- the last three come from 0037; files run again on each db:migrate
+  check (settled_via in ('simulator','webhook','reconciliation','wallet_inquiry','notification','status_check','review','staff')); -- the last four come from 0037 and 0038; files run again on each db:migrate

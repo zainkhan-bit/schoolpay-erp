@@ -149,7 +149,7 @@ Applicants without an account get admission decisions by email.
 - Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
 - My account shows signed-in devices, with "Sign out all other devices".
 - Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`: in development `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`, in production none unless set). The demo sign-in buttons on /login follow `SHOW_DEMO_ACCOUNTS` the same way, and `npm run db:seed` refuses to wipe a non-local database unless `ALLOW_DEMO_SEED=yes`. Every other account needs real email, an authenticator app or a backup code.
-- Families pay on JazzCash's hosted page; a payment is posted only after the server has confirmed it with the provider. The built-in demo page is for development.
+- Each school sets up its own bank, wallet and merchant accounts, with a default and backups. Transfers are confirmed by an accountant; a checkout payment is posted only after the server has confirmed it with the provider. The built-in demo page is for development.
 - Local test servers can set `RATE_LIMITS=off` so the test suite can sign in many times from the same machine.
 - Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
 
@@ -172,9 +172,9 @@ subscriptions and applies school late fees.
 
 ## Online fee payments
 
-JazzCash hosted checkout (card and wallet), with Easypaisa as a second provider and a demo page for development. Setup,
+Bank and wallet transfers checked by staff, JazzCash and Easypaisa checkout, and a demo page for development. Every school connects its own accounts. Setup,
 environment variables, callback addresses, testing and the go-live checklist are in [docs/ONLINE_PAYMENTS.md](docs/ONLINE_PAYMENTS.md).
-`npm run payments:simulator` runs a local JazzCash stand-in; the `online-checkout`, `payment-confirmation` and `payment-office` browser tests need it.
+`npm run payments:simulator` runs a local JazzCash and Easypaisa stand-in; the `online-checkout` and `payment-*` browser tests need it.
 
 `POST /api/payments/webhook/<jazzcash|easypaisa|stripe|bank>` still accepts School Pay's own signed events
 (`x-schoolpay-signature: t=<unix>,v1=<hex HMAC-SHA256("t.body", PAYMENT_WEBHOOK_SECRET_<PROVIDER>)>`, body
