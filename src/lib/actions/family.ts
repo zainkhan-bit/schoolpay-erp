@@ -1,14 +1,10 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { canViewStudent } from "../access";
 import { audit, requireSchoolUser } from "../auth";
-import { demoCheckoutEnabled, OPEN_INVOICE_STATUSES } from "../fees-core";
 import { sql } from "../db";
-import { settleIntent } from "../finance";
 import { todayISO } from "../format";
 
 // ── Leave ───────────────────────────────────────────────────────────────
@@ -47,62 +43,6 @@ export async function decideLeave(id: number, decision: "approved" | "rejected")
   if (l.requested_by) await sql`insert into notifications (user_id, title, body, link) values (${l.requested_by}, ${`Leave ${decision}`}, ${`${l.from_date} to ${l.to_date}`}, '/parent/attendance')`;
   await audit(user, `leave.${decision}`, "student", l.student_id, { id });
   redirect(`/teacher/attendance?leave=${decision}`);
-}
-
-// ── Online checkout ─────────────────────────────────────────────────────
-async function invoiceFor(userId: number, schoolId: number, invoiceNo: string) {
-  const [inv] = await sql<{ id: number; student_id: number; balance: number; guardian_user: number | null; student_user: number | null }[]>`
-    select i.id, i.student_id, (i.amount - i.discount + i.fine - i.paid)::float as balance, g.user_id as guardian_user, s.user_id as student_user
-    from invoices i join students s on s.id = i.student_id left join guardians g on g.id = s.guardian_id
-    where i.invoice_no = ${invoiceNo} and i.school_id = ${schoolId} and i.status in ${sql(OPEN_INVOICE_STATUSES)}`;
-  if (!inv || (inv.guardian_user !== userId && inv.student_user !== userId)) return null;
-  return inv;
-}
-
-export async function startCheckout(invoiceNo: string, form: FormData) {
-  const user = await requireSchoolUser(["parent"]);
-  const back = `/parent/fees/pay/${invoiceNo}`;
-  if (!demoCheckoutEnabled()) redirect(`${back}?error=unavailable`);
-  const inv = await invoiceFor(user.id, user.schoolId, invoiceNo);
-  if (!inv || inv.balance <= 0) redirect("/parent/fees?error=invoice");
-  const amount = Number(form.get("amount"));
-  const gateway = String(form.get("gateway") ?? "");
-  if (!Number.isFinite(amount) || amount < Math.min(500, inv.balance) || amount > inv.balance + 0.001) redirect(`${back}?error=amount`);
-  const [g] = await sql`select 1 from payment_gateways where school_id = ${user.schoolId} and provider = ${gateway} and enabled and status = 'connected'`;
-  if (!g) redirect(`${back}?error=gateway`);
-  const id = `pi_${randomBytes(12).toString("hex")}`;
-  await sql`insert into payment_intents (id, school_id, invoice_id, amount, gateway, created_by) values (${id}, ${user.schoolId}, ${inv.id}, ${amount}, ${gateway}, ${user.id})`;
-  await audit(user, "checkout.started", "invoice", invoiceNo, { amount, gateway });
-  redirect(`/parent/fees/pay/${invoiceNo}/provider?intent=${id}`);
-}
-
-/**
- * The built-in provider page (a simulator) posts back here. With PAYMENTS_LIVE=1 only the provider's signed webhook
- * (/api/payments/webhook/<provider>) may mark a payment as succeeded, never the family's browser.
- */
-export async function completeCheckout(intentId: string, outcome: "succeeded" | "failed" | "cancelled") {
-  const user = await requireSchoolUser(["parent"]);
-  if (!demoCheckoutEnabled()) redirect("/parent/fees?error=unavailable");
-  const [pi] = await sql<{ status: string; invoice_no: string; fresh: boolean }[]>`
-    select p.status, i.invoice_no, p.created_at > now() - interval '30 minutes' as fresh from payment_intents p join invoices i on i.id = p.invoice_id
-    where p.id = ${intentId} and p.created_by = ${user.id} and p.school_id = ${user.schoolId}`;
-  if (!pi) redirect("/parent/fees?error=session");
-  if (pi.status === "succeeded") {
-    // Replayed submit (double click, back button): show the receipt that was already issued.
-    const [p] = await sql<{ receipt_no: string }[]>`select pay.receipt_no from payment_intents p join payments pay on pay.id = p.payment_id where p.id = ${intentId}`;
-    if (p) redirect(`/receipts/${p.receipt_no}`);
-  }
-  if (pi.status !== "created" || !pi.fresh) redirect("/parent/fees?error=session");
-  if (outcome !== "succeeded") {
-    await sql`update payment_intents set status = ${outcome} where id = ${intentId} and status = 'created'`;
-    await audit(user, `checkout.${outcome}`, "invoice", pi.invoice_no, {}, outcome === "failed" ? "warning" : "info");
-    redirect(`/parent/fees/pay/${pi.invoice_no}?${outcome}=1`);
-  }
-  const r = await settleIntent(intentId, "simulator", { userId: user.id });
-  if (!r.ok) redirect(r.reason === "nothing_due" ? "/parent/fees?error=paid" : "/parent/fees?error=session");
-  if (!r.replay) await audit(user, "payment.online", "payment", r.receipt, { intent: intentId, via: "simulator" });
-  revalidatePath("/parent/fees");
-  redirect(`/receipts/${r.receipt}?new=1`);
 }
 
 // ── Student homework ────────────────────────────────────────────────────

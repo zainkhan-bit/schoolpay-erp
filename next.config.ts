@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+/** Hosted payment pages the family's browser may post to. PAYMENTS_SIMULATOR_ORIGIN is read at build time and only accepts this machine. */
+const PAYMENT_PAGES = ["https://sandbox.jazzcash.com.pk", "https://payments.jazzcash.com.pk", "https://onlinepayments.jazzcash.com.pk"];
+const simulator = process.env.PAYMENTS_SIMULATOR_ORIGIN;
+if (simulator && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(simulator)) PAYMENT_PAGES.push(simulator);
+
 const nextConfig: NextConfig = {
   // Every ERP page is per-user and reads live data, so pages render on request.
   turbopack: {
@@ -27,7 +32,7 @@ const nextConfig: NextConfig = {
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      `form-action 'self' ${PAYMENT_PAGES.join(" ")}`,
       "upgrade-insecure-requests",
     ].join("; ");
     return [

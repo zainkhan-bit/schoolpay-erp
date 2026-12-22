@@ -8,7 +8,7 @@ import { audit, requireSchoolUser } from "../auth";
 import { requirePermission } from "../permissions";
 import { sql } from "../db";
 import { applyLateFees } from "../finance";
-import { saveSetting } from "../settings";
+import { getSetting, saveSetting } from "../settings";
 import { pkr, todayISO } from "../format";
 import { safePath } from "@/lib/safe-path";
 
@@ -304,7 +304,7 @@ export async function saveLateFee(form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const d = z.object({ late_fee: z.coerce.number().min(0).max(100_000), grace_days: z.coerce.number().int().min(0).max(90) }).safeParse(Object.fromEntries(form));
   if (!d.success) redirect("/accountant/fee-structure?error=late_fee");
-  await saveSetting(user.schoolId, "fees", { lateFee: d.data.late_fee, lateFeeGraceDays: d.data.grace_days });
+  await saveSetting(user.schoolId, "fees", { ...(await getSetting(user.schoolId, "fees")), lateFee: d.data.late_fee, lateFeeGraceDays: d.data.grace_days });
   await audit(user, "fees.late_fee_saved", "school", user.schoolId, d.data, "warning");
   redirect("/accountant/fee-structure?late_fee=1");
 }

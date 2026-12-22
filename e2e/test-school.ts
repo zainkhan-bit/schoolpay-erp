@@ -7,9 +7,9 @@ export const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ka
 export { addDays };
 
 export type TestSchool = Awaited<ReturnType<typeof testSchool>>;
-export async function testSchool(tag: string, classes: readonly (readonly [grade: number, sections: string[], capacity: number])[], opts: { percent?: number; nextYear?: boolean } = {}) {
+export async function testSchool(tag: string, classes: readonly (readonly [grade: number, sections: string[], capacity: number])[], opts: { percent?: number; nextYear?: boolean; id?: number } = {}) {
   const run = `${tag}-${Date.now().toString(36)}`;
-  const [{ id }] = await db<{ id: number }[]>`insert into schools (name, slug, plan_id, setup_completed_at) select ${`Test ${run}`}, ${run}, plan_id, now() from schools where id = 1 returning id`;
+  const [{ id }] = await db<{ id: number }[]>`insert into schools (id, name, slug, plan_id, setup_completed_at) select coalesce(${opts.id ?? null}::int, nextval(pg_get_serial_sequence('schools', 'id')))::int, ${`Test ${run}`}, ${run}, plan_id, now() from schools where id = 1 returning id`;
   await db`insert into subscriptions (school_id, plan_id, status, renews_on, amount) select ${id}, plan_id, 'active', ${addDays(today, 300)}, amount from subscriptions where school_id = 1 limit 1`;
   await db`insert into role_permissions (school_id, role, permission, allowed) select ${id}, role, permission, allowed from role_permissions where school_id = 1`;
   const user = async (name: string, role: string) => {

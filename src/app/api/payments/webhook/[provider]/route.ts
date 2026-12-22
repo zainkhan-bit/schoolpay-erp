@@ -13,7 +13,8 @@ const eventSchema = z.object({
 });
 
 /**
- * Payment gateway callback for webhook-backed intents. Wallet orders use the provider inquiry flow.
+ * Payment gateway callback through SchoolPay's own signed event format. Attempts on a real merchant account are never settled here:
+ * they are confirmed by asking the provider (see src/lib/online-payments.ts).
  * Verified (HMAC + timestamp), stored once per provider event id (retries are acknowledged, never re-applied),
  * matched to the checkout intent by id, gateway and exact amount, then settled atomically.
  */
@@ -50,17 +51,17 @@ export async function POST(req: Request, ctx: RouteContext<"/api/payments/webhoo
   if (stored.processed_at) return Response.json({ ok: true, duplicate: true });
   if (!inserted) event = eventSchema.parse(stored.payload);
 
-  const [intent] = await sql<{ gateway: string; school_id: number; wallet_order: boolean }[]>`
-    select p.gateway, p.school_id, exists(select 1 from live_wallet_orders w where w.intent_id = p.id) as wallet_order
+  const [intent] = await sql<{ gateway: string; school_id: number; verified_by_inquiry: boolean }[]>`
+    select p.gateway, p.school_id, p.mode <> 'demo' as verified_by_inquiry
     from payment_intents p where p.id = ${event.intent_id}`;
   let outcome: string;
   if (!intent || intent.gateway !== cfg.gateway) outcome = "unknown_intent";
-  else if (intent.wallet_order) outcome = "wallet_inquiry_required";
+  else if (intent.verified_by_inquiry) outcome = "provider_inquiry_required";
   else if (event.status === "failed") {
     const r = await sql`update payment_intents set status = 'failed', provider_ref = ${event.provider_ref} where id = ${event.intent_id} and status in ('created','processing')`;
     outcome = r.count ? "failed" : "ignored";
   } else {
-    const r = await settleIntent(event.intent_id, "webhook", { providerRef: event.provider_ref, expectAmount: event.amount });
+    const r = await settleIntent(event.intent_id, { providerRef: event.provider_ref, amount: event.amount });
     outcome = r.ok ? (r.replay ? "already_settled" : `settled:${r.receipt}`) : r.reason;
   }
   await sql`update payment_webhook_events set outcome = ${outcome}, processed_at = now() where id = ${stored.id}`;

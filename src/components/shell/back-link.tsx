@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 const PARENTS: [RegExp, string | null][] = [
   [/^\/admin\/academics\/sections\/[^/]+$/, "/admin/academics"],
   [/^\/parent\/fees\/pay\/[^/]+$/, "/parent/fees"],
+  [/^\/student\/fees\/pay\/[^/]+$/, "/student/fees"],
   [/^\/transport\/vehicles\/[^/]+\/tracker$/, "/transport/vehicles"],
   [/^\/(documents|invoices|payslips|receipts|reports)\/[^/]+$/, null],
   [/^\/report-cards\/[^/]+\/[^/]+$/, null],

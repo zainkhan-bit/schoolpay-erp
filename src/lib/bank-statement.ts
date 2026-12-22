@@ -1,4 +1,4 @@
-import { toMinorUnits } from "./wallet-protocol";
+import { toMinorUnits } from "./gateways/money";
 
 export type StatementLine = { reference: string; amount: string };
 

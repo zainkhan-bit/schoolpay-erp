@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ row: null as null | { id: number; payload: unknown; processed_at: string | null }, settle: vi.fn(), walletOrder: false }));
+const state = vi.hoisted(() => ({ row: null as null | { id: number; payload: unknown; processed_at: string | null }, settle: vi.fn(), byInquiry: false }));
 vi.mock("@/lib/db", () => {
   const sql = Object.assign(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
@@ -10,7 +10,7 @@ vi.mock("@/lib/db", () => {
       return [{ id: 1 }];
     }
     if (query.includes("select id, payload, processed_at")) return state.row ? [state.row] : [];
-    if (query.includes("select p.gateway, p.school_id")) return [{ gateway: "Stripe", school_id: 1, wallet_order: state.walletOrder }];
+    if (query.includes("select p.gateway, p.school_id")) return [{ gateway: "Stripe", school_id: 1, verified_by_inquiry: state.byInquiry }];
     if (query.includes("update payment_webhook_events")) { state.row!.processed_at = "2026-01-01"; return []; }
     if (query.includes("insert into audit_log")) return [];
     throw new Error(`Unexpected SQL: ${query}`);
@@ -31,13 +31,13 @@ const context = { params: Promise.resolve({ provider: "stripe" }) };
 describe("payment webhook recovery", () => {
   beforeEach(() => {
     state.row = null;
-    state.walletOrder = false;
+    state.byInquiry = false;
     state.settle.mockReset();
     process.env.PAYMENT_WEBHOOK_SECRET_STRIPE = "test";
   });
-  it("keeps wallet orders in the provider inquiry flow", async () => {
-    state.walletOrder = true;
-    expect(await (await POST(request(), context)).json()).toEqual({ ok: true, outcome: "wallet_inquiry_required" });
+  it("never settles an attempt on a real merchant account", async () => {
+    state.byInquiry = true;
+    expect(await (await POST(request(), context)).json()).toEqual({ ok: true, outcome: "provider_inquiry_required" });
     expect(state.settle).not.toHaveBeenCalled();
   });
   it("retries an event recorded before settlement crashed, using the original payload", async () => {
@@ -45,7 +45,7 @@ describe("payment webhook recovery", () => {
     await expect(POST(request(), context)).rejects.toThrow("interrupted");
     const retry = await POST(request({ ...event, amount: 999 }), context);
     expect(await retry.json()).toEqual({ ok: true, outcome: "settled:RCPT-1" });
-    expect(state.settle).toHaveBeenLastCalledWith(event.intent_id, "webhook", { providerRef: "ref_1", expectAmount: 500 });
+    expect(state.settle).toHaveBeenLastCalledWith(event.intent_id, { providerRef: "ref_1", amount: 500 });
     const duplicate = await POST(request(), context);
     expect(await duplicate.json()).toEqual({ ok: true, duplicate: true });
     expect(state.settle).toHaveBeenCalledTimes(2);

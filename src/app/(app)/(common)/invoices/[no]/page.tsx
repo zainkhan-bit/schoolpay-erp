@@ -6,7 +6,9 @@ import { StatusBadge } from "@/components/ui/badge";
 import { PrintButton } from "@/components/ui/print-button";
 import { canViewStudentFees } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
+import { feesPath } from "@/lib/checkout";
 import { sql } from "@/lib/db";
+import { payableInvoice } from "@/lib/fees-core";
 import { date, pkr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Fee challan · School Pay" };
@@ -55,7 +57,7 @@ export default async function InvoicePage({ params }: PageProps<"/invoices/[no]"
       </Card>
       <div className="no-print mt-4 flex gap-2">
         <PrintButton>Print challan</PrintButton>
-        {user.role === "parent" && balance > 0 && <ButtonLink href={`/parent/fees/pay/${inv.invoice_no}`}>Pay online</ButtonLink>}
+        {(user.role === "parent" || user.role === "student") && payableInvoice({ status: inv.status, balance }) && <ButtonLink href={`${feesPath(user)}/pay/${inv.invoice_no}`}>Pay online</ButtonLink>}
       </div>
     </div>
   );

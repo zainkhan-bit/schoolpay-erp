@@ -20,7 +20,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
   if (!r || !(await canViewStudentFees(user, r.student_id))) notFound();
   const isNew = !!(await searchParams).new;
   const receipts = isNew ? await getCounterReceipts(r.receipt_no, r.school_id, r.student_id) : [];
-  const back = user.role === "parent" ? "/parent/fees" : user.role === "accountant" ? "/accountant/collect" : user.role === "school_admin" ? "/admin/fees" : roleConfig[user.role].home;
+  const back = user.role === "parent" ? "/parent/fees" : user.role === "student" ? "/student/fees" : user.role === "accountant" ? "/accountant/collect" : user.role === "school_admin" ? "/admin/fees" : roleConfig[user.role].home;
 
   return (
     <div className="mx-auto max-w-[720px]">

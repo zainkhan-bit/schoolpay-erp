@@ -1,4 +1,5 @@
 import "server-only";
+import { recheckDue } from "./online-payments";
 import { after } from "next/server";
 import { sql } from "./db";
 import { appUrl, isDemoAddress, mailEnabled, sendNotificationEmail } from "./mailer";
@@ -76,7 +77,7 @@ let lastKick = 0;
 let running = false;
 
 /**
- * Called on signed-in requests: after the response is sent, push out anything queued.
+ * Called on signed-in requests: after the response is sent, recheck online payments that are due and push out anything queued.
  * Throttled to once every few seconds per server; the cron route is the backstop.
  */
 export async function kickDeliveries() {
@@ -88,6 +89,8 @@ export async function kickDeliveries() {
     if (running) return;
     running = true;
     try {
+      // Payments first: a confirmed one queues the family's receipt alert.
+      await recheckDue(4);
       await flushDeliveries(base);
     } catch (e) {
       console.error("[notify] delivery failed:", e instanceof Error ? e.message : e);
