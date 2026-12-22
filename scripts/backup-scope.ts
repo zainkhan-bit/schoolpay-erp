@@ -51,5 +51,6 @@ export const notBackedUp: Readonly<Record<string, string>> = {
   signup_requests: "Belongs to the platform, not to a school.",
   tenant_backups: "The list of backups itself.",
   restore_requests: "The list of restores itself.",
+  job_runs: "When scheduled jobs ran. Belongs to the platform.",
   schema_migrations: "The ledger belongs to the database it describes.",
 };

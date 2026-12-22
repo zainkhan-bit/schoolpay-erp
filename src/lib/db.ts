@@ -70,27 +70,38 @@ async function enter(): Promise<string> {
   return token ? `select app_enter_session('${hashToken(token)}')` : "select app_set('', null, null, '')";
 }
 
-type Runnable = postgres.PendingQuery<postgres.Row[]> & { handler: ((q: unknown) => unknown) & Record<string, unknown>; reject: (e: unknown) => void };
+type Runnable = postgres.PendingQuery<postgres.Row[]> & { handler: ((q: unknown) => unknown) & Record<string, unknown>; resolve: (rows: unknown) => void; reject: (e: unknown) => void };
 
 /**
  * Runs one statement in its own short transaction: begin and context, the statement, commit. They are sent together, so this
  * costs about one round trip. If the context can't be set the transaction is already aborted and the statement can't run.
+ *
+ * The caller gets the answer only after the commit. The driver has the rows a moment earlier, and a caller who went on with them
+ * could read on another connection and miss what it had just written.
  */
 async function runScoped(real: postgres.Sql, q: Runnable) {
+  const resolve = q.resolve.bind(q), reject = q.reject.bind(q);
   let lease: postgres.ReservedSql | undefined;
   try {
     const context = await enter();
     lease = await real.reserve();
+    const answer = new Promise<{ rows: unknown } | { error: unknown }>((done) => {
+      q.resolve = (rows) => done({ rows });
+      q.reject = (error) => done({ error });
+    });
     const opened = lease.unsafe(`begin; ${context}`).execute();
     // execute() sends in a microtask. The statement has to wait its turn the same way, or it would overtake its own context.
     const send = (lease`` as unknown as Runnable).handler;
     queueMicrotask(() => send(q));
     const closed = lease.unsafe("commit").execute();
-    const failure = await opened.then(() => null, (e: unknown) => e);
-    if (failure) q.reject(failure);
-    await Promise.allSettled([closed]);
+    const failed = (e: unknown) => ({ error: e });
+    const [start, a, end] = await Promise.all([opened.then(() => null, failed), answer, closed.then(() => null, failed)]);
+    if (start) reject(start.error);
+    else if ("error" in a) reject(a.error);
+    else if (end) reject(end.error);
+    else resolve(a.rows);
   } catch (e) {
-    q.reject(e);
+    reject(e);
   } finally {
     lease?.release();
   }

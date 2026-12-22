@@ -124,9 +124,10 @@ export async function reconTransfers(schoolId: number, f: ReconFilter, page = 1,
 }
 
 export async function reconCounts(schoolId: number) {
-  const [c] = await sql<{ exceptions: number; open_attempts: number; transfers: number; refunds: number; held: number }[]>`
+  const [c] = await sql<{ exceptions: number; open_attempts: number; transfers: number; refunds: number; held: number; late: number }[]>`
     select (select count(*) from payment_exceptions where school_id = ${schoolId} and status = 'open')::int as exceptions,
       (select count(*) from payment_intents where school_id = ${schoolId} and mode in ('sandbox','live') and status in ('processing','review'))::int as open_attempts,
+      (select count(*) from payment_intents where school_id = ${schoolId} and mode in ('sandbox','live') and status in ('created','processing') and next_check_at < now() - interval '30 minutes')::int as late,
       (select count(*) from payment_intents where school_id = ${schoolId} and mode = 'manual' and status = 'processing')::int as transfers,
       (select count(*) from refunds where school_id = ${schoolId} and (status = 'pending' or (status = 'approved' and provider_status <> '')))::int as refunds,
       (select coalesce(sum(amount), 0) from payment_exceptions where school_id = ${schoolId} and status = 'open' and kind = 'excess') as held`;

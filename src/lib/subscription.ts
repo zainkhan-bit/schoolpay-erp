@@ -52,56 +52,92 @@ export async function planChangeBlocker(schoolId: number, planId: number) {
 
 export { periodPrice };
 
+export type PlatformPayment = { ok: true; schoolId: number } | { ok: false; error: "invoice" | "settlement_used" };
+
 /**
- * A platform invoice was paid: apply what it pays for (plan, cycle, months) and extend the period from today
- * or the current end date, whichever is later. Idempotent: an invoice is applied once.
+ * A platform invoice was paid: apply what it says, once. The invoice's own plan, price, cycle and months count, whatever the plan costs today.
+ *
+ * The paid period continues where the last one ended when the school pays in time or within the grace period, so nobody gains or
+ * loses days. After that the school was read-only, and the period starts on the day of payment; the invoice then shows those dates.
  */
-export async function applyPlatformPayment(invoiceId: number, settlementReference?: string) {
-  return sql.begin(async (tx) => {
-    const [inv] = await tx<{ school_id: number; plan_id: number | null; billing_cycle: string | null; months: number | null; amount: number }[]>`
-      update platform_invoices set status = 'paid', paid_on = coalesce(paid_on, current_date), applied_at = now(), settlement_reference = coalesce(${settlementReference ?? null}, settlement_reference)
-      where id = ${invoiceId} and applied_at is null and status in ('open','overdue','paid') returning school_id, plan_id, billing_cycle, months, amount::float`;
-    if (!inv) return null;
+export async function applyPlatformPayment(invoiceId: number, settlementReference?: string): Promise<PlatformPayment> {
+  const reference = settlementReference?.trim().replace(/\s+/g, " ") ?? null;
+  return sql.begin(async (tx): Promise<PlatformPayment> => {
+    if (reference) {
+      await tx`select pg_advisory_xact_lock(hashtext('schoolpay.platform_settlement'), hashtext(lower(${reference})))`;
+      const [used] = await tx`select 1 from platform_invoices where lower(settlement_reference) = lower(${reference}) and id <> ${invoiceId} and status = 'paid'`;
+      if (used) return { ok: false, error: "settlement_used" };
+    }
+    const [inv] = await tx<{ school_id: number; plan_id: number | null; billing_cycle: string | null; months: number | null; amount: number; kind: string }[]>`
+      update platform_invoices set status = 'paid', paid_on = coalesce(paid_on, current_date), applied_at = now(), settlement_reference = coalesce(${reference}, settlement_reference)
+      where id = ${invoiceId} and applied_at is null and status in ('open','overdue') returning school_id, plan_id, billing_cycle, months, amount::float, kind`;
+    if (!inv) return { ok: false, error: "invoice" };
     const months = inv.months ?? (inv.billing_cycle === "yearly" ? 12 : 1);
+    const [period] = await tx<{ starts: string; ends: string }[]>`
+      with base as (select case when current_date <= s.renews_on + p.grace_days then s.renews_on else current_date - 1 end as day
+        from subscriptions s join subscription_plans p on p.id = s.plan_id where s.school_id = ${inv.school_id} for update of s)
+      select (day + 1)::text as starts, (day + make_interval(months => ${months}))::date::text as ends from base`;
+    if (!period) return { ok: false, error: "invoice" };
+    await tx`update platform_invoices set period_start = ${period.starts}, period_end = ${period.ends} where id = ${invoiceId}`;
+    // A paid request replaces an unpaid renewal of the old plan: the school doesn't owe both for the same time.
+    if (inv.kind === "upgrade") await tx`update platform_invoices set status = 'void', void_reason = 'Replaced by the plan change' where school_id = ${inv.school_id} and kind = 'renewal' and status in ('open','overdue')`;
     await tx`
       update subscriptions set
         plan_id = coalesce(${inv.plan_id}, plan_id),
         billing_cycle = coalesce(${inv.billing_cycle}, billing_cycle),
         amount = case when ${inv.plan_id}::int is not null then ${inv.amount} else amount end,
-        status = 'active', cancelled_at = null, pending_plan_id = null,
-        renews_on = greatest(renews_on, current_date) + make_interval(months => ${months})
+        status = case when exists (select 1 from platform_invoices where school_id = ${inv.school_id} and status = 'overdue' and kind <> 'upgrade') then 'past_due' else 'active' end,
+        cancelled_at = null, renews_on = ${period.ends},
+        -- A renewal leaves a request that is still waiting alone.
+        pending_plan_id = case when exists (select 1 from platform_invoices where school_id = ${inv.school_id} and kind = 'upgrade' and status in ('open','overdue')) then pending_plan_id end
       where school_id = ${inv.school_id}`;
     await tx`update schools set plan_id = coalesce(${inv.plan_id}, plan_id), status = case when status = 'trial' then 'active' else status end where id = ${inv.school_id}`;
-    // Still owing older invoices keeps the account flagged past due.
-    await tx`update subscriptions set status = 'past_due' where school_id = ${inv.school_id} and exists (select 1 from platform_invoices where school_id = ${inv.school_id} and status = 'overdue')`;
-    return inv.school_id;
+    return { ok: true, schoolId: inv.school_id };
   });
 }
 
+/** Cancels an unpaid invoice. Only a cancelled plan request ends the wait for that plan. */
+export async function voidPlatformInvoice(id: number, reason = "Cancelled by the platform") {
+  return sql.begin(async (tx) => {
+    const [inv] = await tx<{ school_id: number; kind: string }[]>`update platform_invoices set status = 'void', void_reason = ${reason} where id = ${id} and status in ('open','overdue') and applied_at is null returning school_id, kind`;
+    if (inv?.kind === "upgrade") await tx`update subscriptions set pending_plan_id = null where school_id = ${inv.school_id}`;
+    return Boolean(inv);
+  });
+}
+
+/** The plan, cycle or dates were changed by hand, so an unpaid renewal no longer says the right thing. The daily job issues a new one. */
+export const voidOpenRenewals = (schoolId: number, reason: string) =>
+  sql`update platform_invoices set status = 'void', void_reason = ${reason} where school_id = ${schoolId} and kind = 'renewal' and status in ('open','overdue')`;
+
 /**
- * Daily lifecycle job (cron): moves subscriptions through trial → active → past due → expired by date, issues
- * renewal invoices a week before the period ends, and flags overdue invoices. Never deletes school data.
+ * Daily lifecycle job (cron): trial → active → past due → expired by date, renewal invoices a week before the period or trial
+ * ends, and overdue invoices. Never deletes school data. Safe to run twice, or from two servers at once.
+ *
+ * A renewal is always for the plan the school has now, at that plan's price. A plan change that is still waiting has an invoice of its
+ * own; whichever is paid counts, and paying the change cancels the unpaid renewal.
  */
 export async function runSubscriptionLifecycle() {
+  const renewals = await sql`
+    insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, plan_id, plan_name, billing_cycle, months, kind, period_start, period_end)
+    select d.school_id, next_platform_invoice_no(), d.name || ' · ' || to_char(d.starts, 'DD Mon YYYY') || ' to ' || to_char(d.ends, 'DD Mon YYYY'), d.price, 'open', current_date, greatest(d.renews_on, current_date),
+      d.plan_id, d.name, d.billing_cycle, d.months, 'renewal', d.starts, d.ends
+    from (select s.school_id, s.plan_id, p.name, s.billing_cycle, s.renews_on, m.months, s.renews_on + 1 as starts, (s.renews_on + make_interval(months => m.months))::date as ends,
+        case when s.billing_cycle = 'yearly' then coalesce(p.price_yearly, p.price_monthly * 10) else p.price_monthly end as price
+      from subscriptions s join subscription_plans p on p.id = s.plan_id cross join lateral (select case when s.billing_cycle = 'yearly' then 12 else 1 end as months) m
+      where s.status in ('trial','active','past_due') and not s.cancel_at_period_end and s.renews_on <= current_date + 7 and s.renews_on + p.grace_days >= current_date
+        and not exists (select 1 from platform_invoices i where i.school_id = s.school_id and i.status in ('open','overdue') and i.kind = 'renewal')
+      order by s.school_id) d
+    where d.price > 0
+    on conflict (school_id, period_start) where kind = 'renewal' and status in ('open','overdue') and period_start is not null do nothing
+    returning id`;
   const overdue = await sql`update platform_invoices set status = 'overdue' where status = 'open' and due_on < current_date returning id`;
   const pastDue = await sql`
-    update subscriptions s set status = 'past_due' from subscription_plans p
-    where p.id = s.plan_id and s.status = 'active' and (s.renews_on < current_date or exists (select 1 from platform_invoices i where i.school_id = s.school_id and i.status = 'overdue'))
+    update subscriptions s set status = 'past_due'
+    where s.status = 'active' and (s.renews_on < current_date or exists (select 1 from platform_invoices i where i.school_id = s.school_id and i.status = 'overdue' and i.kind <> 'upgrade'))
     returning s.school_id`;
   const expired = await sql`
     update subscriptions s set status = 'expired' from subscription_plans p
     where p.id = s.plan_id and s.status in ('trial','active','past_due','cancelled') and s.renews_on + p.grace_days < current_date
     returning s.school_id`;
-  const renewals = await sql`
-    insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, plan_id, billing_cycle, months, kind)
-    select s.school_id, next_platform_invoice_no(),
-      to_char(s.renews_on, 'Mon YYYY') || case when s.billing_cycle = 'yearly' then ' (annual)' else '' end,
-      case when s.billing_cycle = 'yearly' then coalesce(p.price_yearly, p.price_monthly * 10) else p.price_monthly end,
-      'open', current_date, s.renews_on, s.plan_id, s.billing_cycle, case when s.billing_cycle = 'yearly' then 12 else 1 end, 'renewal'
-    from subscriptions s join subscription_plans p on p.id = coalesce(s.pending_plan_id, s.plan_id)
-    where s.status in ('active','past_due') and not s.cancel_at_period_end and s.renews_on <= current_date + 7
-      and not exists (select 1 from platform_invoices i where i.school_id = s.school_id and i.status in ('open','overdue') and i.kind = 'renewal')
-      and (p.price_monthly > 0)
-    returning id`;
   return { overdue: overdue.count, pastDue: pastDue.count, expired: expired.count, renewals: renewals.count };
 }

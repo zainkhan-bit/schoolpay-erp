@@ -168,7 +168,7 @@ Applicants without an account get admission decisions by email.
 
 Plans set prices, student/staff/campus limits, trial and grace days (Platform → Plans). Limits are enforced on the server.
 After the period plus grace ends the school becomes read-only (nothing is deleted) until a renewal invoice is paid.
-A daily job (`/api/cron/subscriptions`, needs `CRON_SECRET`) issues renewal invoices, flags overdue ones, expires lapsed
+A daily job (`/api/cron/subscriptions`, needs `CRON_SECRET`) issues renewal invoices, flags overdue ones, expires lapsed Rules, schedulers and payment tracing: [docs/BILLING_AND_FOLLOW_UP.md](docs/BILLING_AND_FOLLOW_UP.md).
 subscriptions and applies school late fees.
 
 ## Online fee payments

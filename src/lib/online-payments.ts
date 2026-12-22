@@ -15,12 +15,12 @@ import { fromMinorUnits, GatewayError, maskPayload, toMinorUnits, type ProviderR
 type Tx = TransactionSql;
 export type Via = "simulator" | "webhook" | "notification" | "status_check" | "review" | "staff";
 export type ExceptionKind = "amount_mismatch" | "amount_unconfirmed" | "merchant_mismatch" | "currency_mismatch" | "reference_mismatch" |
-  "duplicate_reference" | "excess" | "unmatched" | "dispute" | "provider_refund" | "provider_reversal";
+  "duplicate_reference" | "excess" | "unmatched" | "dispute" | "provider_refund" | "provider_reversal" | "no_answer";
 
 export const EXCEPTIONS: Record<ExceptionKind, string> = {
   amount_mismatch: "Amount differs", amount_unconfirmed: "Amount not confirmed", merchant_mismatch: "Different merchant account", currency_mismatch: "Different currency",
   reference_mismatch: "Different reference", duplicate_reference: "Provider reference used twice", excess: "Paid more than was due", unmatched: "No matching payment attempt",
-  dispute: "Disputed by the payer", provider_refund: "Refunded at the provider", provider_reversal: "Reversed at the provider",
+  dispute: "Disputed by the payer", provider_refund: "Refunded at the provider", provider_reversal: "Reversed at the provider", no_answer: "No final answer from the provider",
 };
 
 type Attempt = {
@@ -103,9 +103,15 @@ async function inAttemptSchool<T>(intentId: string, fn: (schoolId: number) => Pr
   return a ? withSchool(a.school_id, () => fn(a.school_id)) : null;
 }
 
+const OPEN = ["created", "processing", "missing"];
+
 /** Applies what a provider said (already authenticated) to an attempt. */
 export async function applyReport(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
-  return (await inAttemptSchool(intentId, () => applyInSchool(intentId, r, via))) ?? { status: "missing", reason: "missing" };
+  return (await inAttemptSchool(intentId, async () => {
+    const applied = await applyInSchool(intentId, r, via);
+    if (!OPEN.includes(applied.status)) await sql`update payment_exceptions set status = 'resolved', resolution = 'answered', reason = 'The provider gave a final answer later.', resolved_at = now() where intent_id = ${intentId} and kind = 'no_answer' and status = 'open'`;
+    return applied;
+  })) ?? { status: "missing", reason: "missing" };
 }
 
 async function applyInSchool(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
@@ -205,13 +211,25 @@ async function askProvider(intentId: string, schoolId: number, force: boolean): 
   } catch (e) {
     const message = e instanceof GatewayError ? e.message : "The provider’s answer could not be read.";
     await sql`update payment_intents set provider_message = ${message} where id = ${a.id}`;
+    await lastCheck(a);
     if (e instanceof GatewayError && (e.code === "unreachable" || e.code === "credentials")) await noteProviderAnswer(accountId, e.code, message);
     return { status: a.status, checked: false, problem: message };
   }
   await noteProviderAnswer(accountId, "ok");
   // Past its time and not paid: the family may start again. A late confirmation is still accepted.
   if ((report.state === "not_found" && a.overdue) || (report.state === "pending" && a.stale)) report = { ...report, state: "expired" };
-  return { ...(await applyReport(a.id, report, "status_check")), checked: true };
+  const applied = await applyReport(a.id, report, "status_check");
+  await lastCheck({ ...a, status: applied.status });
+  return { ...applied, checked: true };
+}
+
+/** The automatic checks are used up without a final answer. Money may be behind this attempt, so a person has to look in the provider's portal. */
+async function lastCheck(a: Attempt & { check_count: number }) {
+  if (a.check_count <= CHECKS.length || !["created", "processing"].includes(a.status)) return;
+  await sql.begin(async (tx) => {
+    const [seen] = await tx`select 1 from payment_exceptions where intent_id = ${a.id} and kind = 'no_answer'`;
+    if (!seen) await raise(tx, a, "no_answer", a.amount, `${a.gateway} gave no final answer in ${a.check_count} checks. Look this payment up in the provider’s portal, then ask the provider again under Payment attempts, or close it.`);
+  });
 }
 
 /** Background look at attempts whose next check is due. Runs from the cron routes and after ordinary requests. */
@@ -374,7 +392,7 @@ export type Resolution = "apply" | "refund" | "post" | "reverse" | "close";
 export const RESOLUTIONS: Record<ExceptionKind, Resolution[]> = {
   excess: ["apply", "refund", "close"], amount_mismatch: ["post", "close"], amount_unconfirmed: ["post", "close"],
   merchant_mismatch: ["close"], currency_mismatch: ["close"], reference_mismatch: ["close"], duplicate_reference: ["post", "close"], unmatched: ["close"],
-  dispute: ["reverse", "close"], provider_refund: ["reverse", "close"], provider_reversal: ["reverse", "close"],
+  dispute: ["reverse", "close"], provider_refund: ["reverse", "close"], provider_reversal: ["reverse", "close"], no_answer: ["close"],
 };
 
 export async function resolveException(id: number, schoolId: number, userId: number, action: Resolution, reason: string): Promise<{ ok: true; note: string } | { ok: false; error: string }> {

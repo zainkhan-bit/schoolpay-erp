@@ -31,8 +31,13 @@ fi
 psql "$server" -qv ON_ERROR_STOP=1 -c "alter role schoolpay_app login nobypassrls password '$app_password'"
 app_url="$(echo "$base/$name" | sed -E "s#//[^@]+@#//schoolpay_app:$app_password@#")"
 
-rm -rf .next/standalone/.next/static && cp -r .next/static .next/standalone/.next/static
-[ -d public ] && cp -r public .next/standalone/
+# Several runs may share one build: the first one puts the static files next to the server.
+( flock 9
+  if ! cmp -s .next/BUILD_ID .next/standalone/.static-for; then
+    rm -rf .next/standalone/.next/static && cp -r .next/static .next/standalone/.next/static
+    if [ -d public ]; then cp -r public .next/standalone/; fi
+    cp .next/BUILD_ID .next/standalone/.static-for
+  fi ) 9> .next/static.lock
 pids=()
 trap 'for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done' EXIT
 DATABASE_URL="$app_url" PORT="$port" HOSTNAME=127.0.0.1 NODE_ENV=production node .next/standalone/server.js > "/tmp/schoolpay-e2e-$port.log" 2>&1 & pids+=($!)

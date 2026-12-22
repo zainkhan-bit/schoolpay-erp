@@ -14,7 +14,7 @@ const MEASURES: Record<string, string> = {
   "Balances, invoice by invoice": "select coalesce(md5(string_agg(invoice_no || ':' || status || ':' || (amount - discount + fine - paid)::numeric(14,2), ',' order by invoice_no)), 'none') from invoices where school_id = $1",
   "Payments completed": "select coalesce(sum(amount), 0)::numeric(14,2)::text from payments where school_id = $1 and status = 'completed'",
   "Receipts, one by one": "select coalesce(md5(string_agg(receipt_no || ':' || status || ':' || amount::numeric(14,2), ',' order by receipt_no)), 'none') from payments where school_id = $1",
-  "Refunds approved": "select coalesce(sum(amount), 0)::numeric(14,2)::text from refunds where school_id = $1 and status = 'approved'",
+  "Refunds paid": "select coalesce(sum(amount), 0)::numeric(14,2)::text from refunds where school_id = $1 and status = 'paid'",
   "Cash book balance": "select coalesce(sum(case direction when 'in' then amount else -amount end), 0)::numeric(14,2)::text from cash_book where school_id = $1",
   "Payment attempts still open": "select count(*) from payment_intents where school_id = $1 and status in ('created','processing','review')",
   "Payment exceptions open": "select count(*) from payment_exceptions where school_id = $1 and status = 'open'",

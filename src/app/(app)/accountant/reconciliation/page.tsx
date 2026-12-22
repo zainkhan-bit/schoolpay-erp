@@ -70,8 +70,9 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
   );
   return (
     <>
-      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<><ButtonLink href="/accountant/reconciliation/import" size="sm" variant="secondary">Import bank statement</ButtonLink>{(f.view === "payments" || f.view === "attempts") && <ButtonLink href={filterHref(`${PATH}/export`, params)} prefetch={false} size="sm" variant="secondary">Export statement</ButtonLink>}</>} />
+      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<><ButtonLink href="/accountant/reconciliation/trace" size="sm" variant="secondary">Trace a payment</ButtonLink><ButtonLink href="/accountant/reconciliation/import" size="sm" variant="secondary">Import bank statement</ButtonLink>{(f.view === "payments" || f.view === "attempts") && <ButtonLink href={filterHref(`${PATH}/export`, params)} prefetch={false} size="sm" variant="secondary">Export statement</ButtonLink>}</>} />
       <div className="mb-4 space-y-3 empty:hidden">
+        {counts.late > 0 && <Notice tone="amber">{counts.late} online payment{counts.late === 1 ? " is" : "s are"} still waiting for a check that should have run by now. Open <Link href={`${PATH}?view=attempts&state=open&range=all`} className="font-bold underline">Payment attempts</Link> and choose Check with provider. If this keeps showing, tell SchoolPay support that the payment check job has stopped.</Notice>}
         {sp.reconciled && <Notice>{sp.reconciled} payment(s) marked as matched with the provider statement.</Notice>}
         {typeof sp.error === "string" && <Notice tone="coral">{ERR[sp.error] ?? "Something went wrong. Try again."}</Notice>}
         {typeof sp.refund === "string" && REFUND[sp.refund] && <Notice tone={["failed", "unknown", "manual"].includes(sp.refund) ? "amber" : "mint"}>{REFUND[sp.refund]}</Notice>}

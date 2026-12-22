@@ -10,7 +10,8 @@ import { Pager } from "@/components/ui/pager";
 import { StatCard } from "@/components/ui/stat";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dateTime, num } from "@/lib/format";
+import { ago, dateTime, num } from "@/lib/format";
+import { jobHealth } from "@/lib/jobs";
 import { platformHealth } from "@/lib/queries/platform";
 import { auditFilter } from "./filter";
 import { FilterForm } from "@/components/ui/filter-form";
@@ -38,11 +39,13 @@ export default async function PlatformAudit({ searchParams }: PageProps<"/platfo
         (select count(*) from users where status = 'locked')::int as locked,
         (select count(*) from audit_log a join users u on u.id = a.user_id where u.role = 'super_admin' and a.action like 'auth.login%' and a.created_at > now() - interval '7 days')::int as privileged`,
   ]);
+  const jobs = await jobHealth();
   const services: [string, boolean, string][] = [
     ["Database", health.dbMs < 500, `${health.dbMs} ms · ${health.db_size}`],
     ["Web app", true, "Serving requests"],
     ["Notification queue", health.queued_jobs === 0, health.queued_jobs ? `${health.queued_jobs} jobs waiting` : "No backlog"],
     ["Message delivery", health.failed_jobs === 0, health.failed_jobs ? `${health.failed_jobs} sends with failures` : "All delivered"],
+    ...jobs.map((j): [string, boolean, string] => [j.label, j.state === "ok", j.lastOk ? `Last run ${ago(j.lastOk)}${j.failedSince ? `, ${j.failedSince} failed since` : ""}` : "Has not run yet"]),
     ["Sessions", true, `${num(health.sessions)} active`],
     ["Security", health.alerts === 0, health.alerts ? `${health.alerts} critical events (7 days)` : "No critical events"],
   ];

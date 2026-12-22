@@ -148,7 +148,7 @@ test("fees: combined filters, totals, pages and the CSV describe the same record
 test("filter bar: pick, combine, remove and clear filters; custom ranges are checked", async ({ page }) => {
   const errors = trackErrors(page);
   await signIn(page, "accounts@cedar.edu.pk");
-  await page.goto("/accountant/fees");
+  await page.goto("/accountant/fees", { waitUntil: "networkidle" }); // the filters react once the page's script has loaded
   await page.getByLabel("Date range").selectOption("last_month");
   await expect(page).toHaveURL(/range=last_month/);
   await page.getByLabel("Class", { exact: true }).selectOption(String(section.class_id));

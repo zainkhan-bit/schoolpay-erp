@@ -27,8 +27,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
     from subscriptions s join subscription_plans p on p.id = s.plan_id where s.school_id = ${user.schoolId}`;
   const plans = await sql<{ id: number; name: string; price: number; max_students: number; max_campuses: number; features: string[] }[]>`
     select id, name, price_monthly::float as price, max_students, max_campuses, features from subscription_plans where is_active order by price_monthly`;
-  const invoices = await sql<{ invoice_no: string; period: string; amount: number; status: string; due_on: string; paid_on: string | null }[]>`
-    select invoice_no, period, amount::float, status, due_on::text, paid_on::text from platform_invoices where school_id = ${user.schoolId} order by issued_on desc, id desc limit 12`;
+  const invoices = await sql<{ invoice_no: string; period: string; amount: number; status: string; due_on: string; paid_on: string | null; plan_name: string; billing_cycle: string | null; period_start: string | null; period_end: string | null; void_reason: string }[]>`
+    select invoice_no, period, amount::float, status, due_on::text, paid_on::text, plan_name, billing_cycle, period_start::text, period_end::text, void_reason from platform_invoices where school_id = ${user.schoolId} order by issued_on desc, id desc limit 12`;
   const [billing] = await sql<{ value: { contact?: string; method?: string } }[]>`select value from school_settings where school_id = ${user.schoolId} and key = 'billing'`;
   const pick = Number(sp.plan) || sub?.plan_id;
   return (
@@ -84,7 +84,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/admin/bi
         <CardHeader title="Billing history" subtitle="Invoices from School Pay" />
         <div className="mt-4"><DataTable rows={invoices} rowKey={(r) => r.invoice_no} empty="No invoices yet." columns={[
           { key: "n", header: "Invoice", cell: (r) => <span className="font-bold">{r.invoice_no}</span> },
-          { key: "p", header: "Period", cell: (r) => r.period },
+          { key: "l", header: "Plan", cell: (r) => r.plan_name ? `${r.plan_name}, ${r.billing_cycle === "yearly" ? "annual" : "monthly"}` : "—" },
+          { key: "p", header: "Service period", cell: (r) => r.period_start && r.period_end ? `${date(r.period_start)} to ${date(r.period_end)}` : r.status === "void" ? r.void_reason || "—" : ["open", "overdue"].includes(r.status) ? "Starts when paid" : r.period },
           { key: "a", header: "Amount", align: "right", cell: (r) => pkr(r.amount) },
           { key: "d", header: "Due", cell: (r) => date(r.due_on) },
           { key: "s", header: "Status", cell: (r) => <StatusBadge status={r.status === "open" ? "unpaid" : r.status} label={r.status === "paid" && r.paid_on ? `Paid ${date(r.paid_on)}` : undefined} /> },

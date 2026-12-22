@@ -10,7 +10,7 @@ import { requestTenantBackup } from "../tenant-backups";
 import { sql } from "../db";
 import { emailInvite } from "../mailer";
 import { defaultRolePermissionRows } from "../role-defaults";
-import { applyPlatformPayment, planChangeBlocker, runSubscriptionLifecycle } from "../subscription";
+import { applyPlatformPayment, voidOpenRenewals, voidPlatformInvoice, planChangeBlocker, runSubscriptionLifecycle } from "../subscription";
 import { periodPrice } from "../subscription-core";
 
 const superAdmin = () => requireUser(["super_admin"]);
@@ -148,6 +148,7 @@ export async function extendLicense(schoolId: number, form: FormData) {
   const days = Number(form.get("days"));
   if (![7, 14, 30, 90, 365].includes(days)) redirect(`/platform/schools/${schoolId}?error=days#license`);
   await sql`update subscriptions set renews_on = greatest(renews_on, current_date) + ${days}::int where school_id = ${schoolId}`;
+  await voidOpenRenewals(schoolId, "The licence was extended");
   await audit({ id: user.id, schoolId }, "license.extended", "school", schoolId, { days }, "warning");
   redirect(`/platform/schools/${schoolId}?extended=${days}#license`);
 }
@@ -216,6 +217,7 @@ export async function updateSubscription(schoolId: number, form: FormData) {
   const [prev] = await sql<{ plan_id: number }[]>`select plan_id from subscriptions where school_id = ${schoolId}`;
   await sql`update subscriptions set plan_id = ${d.data.plan_id}, billing_cycle = ${d.data.billing_cycle}, renews_on = ${d.data.renews_on}, amount = ${amount} where school_id = ${schoolId}`;
   await sql`update schools set plan_id = ${d.data.plan_id} where id = ${schoolId}`;
+  await voidOpenRenewals(schoolId, "The subscription was changed");
   await audit({ id: user.id, schoolId }, "subscription.updated", "school", schoolId, { from: prev?.plan_id, ...d.data, amount }, "warning");
   redirect(`${back}&saved=1`);
 }
@@ -228,11 +230,9 @@ export async function setPlatformInvoice(id: number, status: "paid" | "void", fo
   if (!inv || !["open", "overdue"].includes(inv.status)) redirect("/platform/billing?error=invoice");
   if (status === "paid") {
     // Applies the plan and months the invoice pays for, once.
-    if (!await applyPlatformPayment(id, settlement)) redirect("/platform/billing?error=invoice");
-  } else {
-    await sql`update platform_invoices set status = 'void' where id = ${id}`;
-    await sql`update subscriptions set pending_plan_id = null where school_id = ${inv.school_id}`;
-  }
+    const r = await applyPlatformPayment(id, settlement);
+    if (!r.ok) redirect(`/platform/billing?school=${inv.school_id}&error=${r.error}`);
+  } else if (!(await voidPlatformInvoice(id))) redirect("/platform/billing?error=invoice");
   await audit({ id: user.id, schoolId: inv.school_id }, `platform_invoice.${status}`, "platform_invoice", id, {}, "warning");
   redirect(`/platform/billing?school=${inv.school_id}&invoice=${status}`);
 }
