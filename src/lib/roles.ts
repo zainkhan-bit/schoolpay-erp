@@ -113,6 +113,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Fee records", href: "/accountant/fees" },
           { label: "Reconciliation", href: "/accountant/reconciliation" },
           { label: "Payment gateways", href: "/accountant/gateways" },
+          { label: "Move from Excel", href: "/move-from-excel" },
           { label: "Staff & payroll", href: "/admin/payroll" },
         ],
       },
@@ -199,6 +200,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Reconciliation", href: "/accountant/reconciliation" },
           { label: "Refunds", href: "/accountant/refunds" },
           { label: "Payment gateways", href: "/accountant/gateways" },
+          { label: "Move from Excel", href: "/move-from-excel" },
         ],
       },
       {

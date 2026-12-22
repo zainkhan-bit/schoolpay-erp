@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,18 +11,19 @@ import { feesPath, schoolPaymentText } from "@/lib/checkout";
 import { sql } from "@/lib/db";
 import { payableInvoice } from "@/lib/fees-core";
 import { date, pkrExact as pkr } from "@/lib/format";
+import { getSetting } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Fee challan · School Pay" };
 
 export default async function InvoicePage({ params }: PageProps<"/invoices/[no]">) {
   const user = await requireUser();
   const no = (await params).no;
-  const [inv] = await sql<{ id: number; school_id: number; invoice_no: string; period: string; issued_on: Date; due_on: Date; amount: number; discount: number; fine: number; paid: number; status: string; student_id: number; student_name: string; admission_no: string; class_label: string; guardian_name: string | null; school_name: string; school_address: string }[]>`
+  const [inv] = await sql<{ id: number; school_id: number; invoice_no: string; period: string; issued_on: Date; due_on: Date; amount: number; discount: number; fine: number; paid: number; status: string; kind: string; student_id: number; student_name: string; admission_no: string; class_label: string; guardian_name: string | null; school_name: string; school_address: string }[]>`
     select i.*, s.full_name as student_name, s.admission_no, coalesce(c.name || se.name, '—') as class_label, g.name as guardian_name, sc.name as school_name, sc.address as school_address
     from invoices i join students s on s.id = i.student_id left join sections se on se.id = s.section_id left join classes c on c.id = se.class_id
     left join guardians g on g.id = s.guardian_id join schools sc on sc.id = i.school_id where i.invoice_no = ${no}`;
   if (!inv || !(await canViewStudentFees(user, inv.student_id))) notFound();
-  const [lines, pay] = await Promise.all([sql<{ description: string; amount: number }[]>`select description, amount from invoice_lines where invoice_id = ${inv.id} order by id`, schoolPaymentText(inv.school_id)]);
+  const [fees, [opening], lines, pay] = await Promise.all([getSetting(inv.school_id, "fees"), user.role === "parent" || user.role === "student" ? [] : sql<{ file_name: string; source_ref: string; cutover_on: string; batch_id: number; approver: string | null }[]>`select b.file_name, o.source_ref, o.cutover_on::text, o.batch_id, u.name as approver from opening_balances o join import_batches b on b.id = o.batch_id left join users u on u.id = o.approved_by where o.invoice_id = ${inv.id}`, sql<{ description: string; amount: number }[]>`select description, amount from invoice_lines where invoice_id = ${inv.id} order by id`, schoolPaymentText(inv.school_id)]);
   const total = inv.amount - inv.discount + inv.fine;
   const balance = total - inv.paid;
   return (
@@ -41,8 +43,10 @@ export default async function InvoicePage({ params }: PageProps<"/invoices/[no]"
         <dl className="mt-5 grid gap-3 text-[12px] sm:grid-cols-3">
           <div><dt className="text-muted">Student</dt><dd className="font-bold">{inv.student_name}</dd><dd className="text-muted">{inv.class_label} · {inv.admission_no}</dd></div>
           <div><dt className="text-muted">Period</dt><dd className="font-bold">{inv.period}</dd><dd className="text-muted">Issued {date(inv.issued_on)}</dd></div>
-          <div><dt className="text-muted">Due date</dt><dd className="font-bold">{date(inv.due_on)}</dd><dd className="text-muted">PKR 500 late fine after due date</dd></div>
+          <div><dt className="text-muted">Due date</dt><dd className="font-bold">{date(inv.due_on)}</dd>{inv.kind === "fees" && fees.lateFee > 0 && <dd className="text-muted">{pkr(fees.lateFee)} late fee if unpaid {fees.lateFeeGraceDays ? `${fees.lateFeeGraceDays} days ` : ""}after the due date</dd>}</div>
         </dl>
+        {inv.kind === "opening" && <p className="mt-4 rounded-12 bg-canvas px-4 py-3 text-[12px] text-ink">Balance owed before the school moved to SchoolPay on {date(inv.issued_on)}. It was not billed in SchoolPay.
+          {opening && <span className="no-print block text-muted">From {opening.file_name}, {opening.source_ref}. Approved by {opening.approver ?? "a former user"}. {(user.role === "school_admin" || user.role === "accountant") && <Link href={`/move-from-excel/${opening.batch_id}`} className="font-bold text-brand">Open the import</Link>}</span>}</p>}
         <table className="mt-6 w-full text-[12px]">
           <tbody>
             {lines.map((l, i) => <tr key={i} className="border-b border-line"><td className="py-2">{l.description}</td><td className="text-right">{pkr(l.amount)}</td></tr>)}

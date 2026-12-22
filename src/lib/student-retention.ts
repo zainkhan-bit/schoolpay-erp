@@ -19,7 +19,11 @@ export async function applyStudentRetention(db: postgres.Sql, limit = 250, schoo
           blood_group = '', biometric_id = null, archive_reason = '', user_id = null, guardian_id = null,
           roll_no = null, retention_applied_at = now()
         from candidates c where s.id = c.id
-        returning s.school_id
+        returning s.id, s.school_id
+      ), files as (
+        -- the line of the Excel file this student came from; the row stays, so the import's totals still add up
+        update import_rows r set raw = '{}', data = jsonb_strip_nulls(jsonb_build_object('opening_balance', r.data->'opening_balance')), notes = '[]', source_key = 'removed:' || r.id
+        from changed c where r.student_id = c.id returning r.id
       ), log as (
         insert into audit_log (school_id, action, entity, details, severity)
         select school_id, 'students.retention_applied', 'student', jsonb_build_object('count', count(*)), 'warning'

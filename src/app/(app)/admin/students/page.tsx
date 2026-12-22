@@ -59,7 +59,7 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
           </div>
         ))}
         <div className="ml-auto flex gap-2">
-          <ButtonLink href="/admin/students/import" variant="secondary">Bulk import</ButtonLink>
+          <ButtonLink href="/move-from-excel" variant="secondary">Move from Excel</ButtonLink>
           <ButtonLink href="/admin/students/new">Add student</ButtonLink>
         </div>
       </Card>

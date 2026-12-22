@@ -65,28 +65,29 @@ export async function generateInvoices(form: FormData) {
   const [y, m] = d.data.month.split("-").map(Number);
   const period = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const due = `${d.data.month}-${String(d.data.due_day).padStart(2, "0")}`;
-  const [exists] = await sql`select 1 from invoices where school_id = ${user.schoolId} and period = ${period} limit 1`;
-  if (exists) redirect(`/accountant/invoices?error=exists&period=${encodeURIComponent(period)}`);
+  const made: number[] = [];
   const n = await sql.begin(async (tx) => {
-    // Invoice numbers are unique across every school, so number them under one lock and re-check the period inside it
-    // (two clicks or two accountants at once can no longer bill a month twice or collide on a number).
-    await tx`select pg_advisory_xact_lock(hashtext('schoolpay.invoice_no'))`;
-    const [dup] = await tx`select 1 from invoices where school_id = ${user.schoolId} and period = ${period} limit 1`;
-    if (dup) return -1;
-    const [{ seq }] = await tx<{ seq: number }[]>`select coalesce(max((regexp_match(invoice_no, '(\\d+)$'))[1]::bigint), 0)::int as seq from invoices`;
+    // One run at a time per school, so two clicks or two accountants can't bill a month twice. Students who already have an invoice
+    // for the month, for example from their admission, are left out, and a later run only adds those who joined since.
+    await tx`select pg_advisory_xact_lock(hashtext('schoolpay.invoice_run'), ${user.schoolId})`;
     const rows = await tx<{ student_id: number; amount: number; discount: number; lines: { d: string; a: number }[] }[]>`
       select s.id as student_id, sum(f.amount)::float as amount,
         round(sum(f.amount) * coalesce((select max(c.percent) from concessions c where c.student_id = s.id and c.status = 'approved'), 0) / 100)::float as discount,
         json_agg(json_build_object('d', f.name, 'a', f.amount)) as lines
       from students s join sections se on se.id = s.section_id join fee_structures f on f.class_id = se.class_id and f.frequency = 'monthly'
-      where s.school_id = ${user.schoolId} and s.status = 'active' group by s.id order by s.id`;
+      where s.school_id = ${user.schoolId} and s.status = 'active'
+        and not exists (select 1 from invoices i where i.student_id = s.id and i.school_id = s.school_id and i.period = ${period} and i.status <> 'void')
+      group by s.id order by s.id`;
+    if (!rows.length) return -1;
+    const numbers = await tx<{ no: string }[]>`select next_invoice_no(${y}) as no from generate_series(1, ${rows.length})`;
     // Insert in batches (one round trip per 1,000 students) instead of one query per invoice and line.
-    const nos = new Map(rows.map((r, i) => [r.student_id, `INV-${y}-${String(seq + i + 1).padStart(5, "0")}`]));
+    const nos = new Map(rows.map((r, i) => [r.student_id, numbers[i].no]));
     for (let i = 0; i < rows.length; i += 1000) {
       const chunk = rows.slice(i, i + 1000);
       const ids = await tx<{ id: number; student_id: number }[]>`insert into invoices ${tx(chunk.map((r) => ({
         school_id: user.schoolId, student_id: r.student_id, invoice_no: nos.get(r.student_id)!, period, issued_on: todayISO(), due_on: due, amount: r.amount, discount: r.discount, status: "unpaid",
       })))} returning id, student_id`;
+      made.push(...ids.map((x) => x.id));
       const byStudent = new Map(ids.map((x) => [x.student_id, x.id]));
       const lines = chunk.flatMap((r) => r.lines.map((l) => ({ invoice_id: byStudent.get(r.student_id)!, description: l.d, amount: l.a })));
       for (let j = 0; j < lines.length; j += 5000) await tx`insert into invoice_lines ${tx(lines.slice(j, j + 5000))}`;
@@ -101,7 +102,7 @@ export async function generateInvoices(form: FormData) {
       ${period} || ' fee voucher for ' || s.full_name || ': PKR ' || to_char(i.amount - i.discount, 'FM999,999,990') || ', due ' || to_char(i.due_on, 'DD Mon') || '.',
       '/parent/fees', 'fees'
     from invoices i join students s on s.id = i.student_id join guardians g on g.id = s.guardian_id
-    where i.school_id = ${user.schoolId} and i.period = ${period} and g.user_id is not null`;
+    where i.school_id = ${user.schoolId} and i.id = any(${made}::int[]) and g.user_id is not null`;
   await audit(user, "invoices.generated", "invoice", period, { count: n, due });
   revalidatePath("/accountant/invoices");
   redirect(`/accountant/invoices?generated=${n}&period=${encodeURIComponent(period)}`);
