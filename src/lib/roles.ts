@@ -91,6 +91,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "Academics",
         items: [
           { label: "Academics", href: "/admin/academics" },
+          { label: "Promotions", href: "/admin/promotions" },
           { label: "Library", href: "/admin/library" },
         ],
       },

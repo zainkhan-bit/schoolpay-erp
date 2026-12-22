@@ -7,19 +7,25 @@ import { requirePermission, permissionScope } from "@/lib/permissions";
 import { audit, requireSchoolUser, type SessionUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { parseScale } from "@/lib/grading";
+import { evaluateYear, reevaluateExam } from "@/lib/promotion";
 
 export async function createExam(form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const d = z.object({ name: z.string().trim().min(3), term: z.string().trim().min(2), starts_on: z.iso.date(), ends_on: z.iso.date(), max_marks: z.coerce.number().int().min(5).max(200) })
     .refine((v) => v.ends_on >= v.starts_on).safeParse(Object.fromEntries(form));
   if (!d.success) redirect("/admin/exams?error=exam");
-  const [e] = await sql<{ id: number }[]>`insert into exams (school_id, name, term, starts_on, ends_on) values (${user.schoolId}, ${d.data.name}, ${d.data.term}, ${d.data.starts_on}, ${d.data.ends_on}) returning id`;
+  const final = form.get("is_final") === "on";
+  const e = await sql.begin(async (tx) => {
+    const [row] = await tx<{ id: number }[]>`insert into exams (school_id, name, term, starts_on, ends_on, is_final) values (${user.schoolId}, ${d.data.name}, ${d.data.term}, ${d.data.starts_on}, ${d.data.ends_on}, ${final}) returning id`;
+    return row;
+  }).catch((err: { code?: string }) => { if (err.code === "23505" && final) return null; throw err; });
+  if (!e) redirect("/admin/exams?error=final");
   // a blank sheet for every student and subject they take
   await sql`
     insert into exam_marks (exam_id, student_id, subject_id, max_marks)
     select ${e.id}, s.id, ss.subject_id, ${d.data.max_marks} from students s join section_subjects ss on ss.section_id = s.section_id
     where s.school_id = ${user.schoolId} and s.status = 'active'`;
-  await audit(user, "exam.created", "exam", e.id, { name: d.data.name });
+  await audit(user, "exam.created", "exam", e.id, { name: d.data.name, final });
   revalidatePath("/admin/exams");
   redirect(`/admin/exams?exam=${e.id}&created=1`);
 }
@@ -32,7 +38,13 @@ export async function setExamStatus(examId: number, status: "scheduled" | "in_pr
   redirect(`/admin/exams?exam=${examId}`);
 }
 
-/** Publish: refuses while marks are missing or invalid unless forced; then notifies families and students. */
+/** What promotion did with a final exam, as page parameters. A section that failed can be run again from Promotions. */
+function promotionNote(r: Awaited<ReturnType<typeof reevaluateExam>>) {
+  revalidatePath("/admin/promotions", "layout");
+  return r ? (r.failed.length ? `&promofail=${encodeURIComponent(r.failed.join(", "))}` : "&promo=1") : "";
+}
+
+/** Publish: refuses while marks are missing or invalid unless forced; then notifies families and students. The final exam also decides promotion. */
 export async function publishExam(examId: number, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const [c] = await sql<{ missing: number; invalid: number; name: string }[]>`
@@ -41,23 +53,79 @@ export async function publishExam(examId: number, form: FormData) {
   if (!c) redirect("/admin/exams");
   if (c.invalid > 0) redirect(`/admin/exams?exam=${examId}&error=invalid`);
   if (c.missing > 0 && form.get("force") !== "on") redirect(`/admin/exams?exam=${examId}&error=missing&n=${c.missing}`);
-  await sql`update exams set status = 'published', published_at = now() where id = ${examId}`;
-  await sql`
+  // only the request that actually publishes notifies people; a repeat or a double click just checks promotion again
+  const first = await sql.begin(async (tx) => {
+    const done = await tx`update exams set status = 'published', published_at = now() where id = ${examId} and status <> 'published'`;
+    if (!done.count) return false;
+    await tx`
     insert into notifications (user_id, title, body, link)
     select distinct u, 'Results published', ${`${c.name} results are now available.`}, case when u = s.user_id then '/student/results' else '/parent/results' end
     from students s left join guardians g on g.id = s.guardian_id cross join lateral unnest(array[s.user_id, g.user_id]) u
     where s.school_id = ${user.schoolId} and s.status = 'active' and u is not null`;
-  await audit(user, "exam.published", "exam", examId, { missing: c.missing }, "warning");
+    return true;
+  });
+  if (first) await audit(user, "exam.published", "exam", examId, { missing: c.missing }, "warning");
+  const note = promotionNote(await reevaluateExam(user.schoolId, examId, user.id));
   revalidatePath("/admin/exams");
-  redirect(`/admin/exams?exam=${examId}&published=1`);
+  redirect(`/admin/exams?exam=${examId}&published=1${note}`);
 }
 
 export async function unpublishExam(examId: number) {
   const user = await requireSchoolUser(["school_admin"]);
   await sql`update exams set status = 'marking', published_at = null where id = ${examId} and school_id = ${user.schoolId}`;
   await audit(user, "exam.unpublished", "exam", examId, {}, "warning");
+  // nobody is moved back; students already promoted on this result are flagged for review
+  promotionNote(await reevaluateExam(user.schoolId, examId, user.id));
   revalidatePath("/admin/exams");
   redirect(`/admin/exams?exam=${examId}`);
+}
+
+/** Choose which exam decides promotion for its academic year. It can't change once students were placed on its result. */
+export async function setFinalExam(examId: number, final: boolean) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const back = `/admin/exams?exam=${examId}`;
+  const [exam] = await sql<{ year_id: number | null }[]>`select academic_year_id as year_id from exams where id = ${examId} and school_id = ${user.schoolId}`;
+  if (!exam) redirect("/admin/exams");
+  if (!exam.year_id) redirect(`${back}&error=noyear`);
+  const ok = await sql.begin(async (tx) => {
+    const [used] = await tx`select 1 from promotion_cases p join exams e on e.id = p.exam_id where e.school_id = ${user.schoolId} and e.academic_year_id = ${exam.year_id} and e.is_final and e.id ${final ? tx`<>` : tx`=`} ${examId}
+      and p.state in ('promoted','repeating','graduated') limit 1`;
+    if (used) return false;
+    if (final) await tx`update exams set is_final = false where school_id = ${user.schoolId} and academic_year_id = ${exam.year_id} and is_final and id <> ${examId}`;
+    await tx`update exams set is_final = ${final} where id = ${examId}`;
+    return true;
+  });
+  if (!ok) redirect(`${back}&error=finalused`);
+  await audit(user, "exam.final_changed", "exam", examId, { final }, "warning");
+  const [open] = await sql`select 1 from promotion_cases where school_id = ${user.schoolId} and from_year_id = ${exam.year_id} limit 1`;
+  const note = promotionNote(final ? await reevaluateExam(user.schoolId, examId, user.id) : open ? await evaluateYear(user.schoolId, exam.year_id, user.id) : null);
+  revalidatePath("/admin/exams");
+  redirect(`${back}&final=${final ? "on" : "off"}${note}`);
+}
+
+/** Keep one student's result back, or record that they still have a supplementary exam to sit. Families don't see held marks. */
+export async function addHold(examId: number, form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const back = `/admin/exams/holds?exam=${examId}`;
+  const d = z.object({ admission_no: z.string().trim().min(1).max(40), kind: z.enum(["withheld", "supplementary"]), reason: z.string().trim().min(3).max(300) }).safeParse(Object.fromEntries(form));
+  if (!d.success) redirect(`${back}&error=form`);
+  const [s] = await sql<{ id: number }[]>`select s.id from students s join exam_roster r on r.student_id = s.id and r.exam_id = ${examId}
+    where s.school_id = ${user.schoolId} and lower(s.admission_no) = lower(${d.data.admission_no}) and exists (select 1 from exams e where e.id = ${examId} and e.school_id = ${user.schoolId})`;
+  if (!s) redirect(`${back}&error=student`);
+  const r = await sql`insert into result_holds (school_id, exam_id, student_id, kind, reason, created_by) values (${user.schoolId}, ${examId}, ${s.id}, ${d.data.kind}, ${d.data.reason}, ${user.id}) on conflict do nothing`;
+  if (!r.count) redirect(`${back}&error=exists`);
+  await audit(user, "exam.result_held", "student", s.id, { examId, kind: d.data.kind, reason: d.data.reason }, "warning");
+  promotionNote(await reevaluateExam(user.schoolId, examId, user.id, [s.id]));
+  redirect(`${back}&saved=1`);
+}
+
+export async function releaseHold(holdId: number) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const [h] = await sql<{ exam_id: number; student_id: number }[]>`update result_holds set released_at = now(), released_by = ${user.id} where id = ${holdId} and school_id = ${user.schoolId} and released_at is null returning exam_id, student_id`;
+  if (!h) redirect("/admin/exams/holds");
+  await audit(user, "exam.result_released", "student", h.student_id, { examId: h.exam_id }, "warning");
+  promotionNote(await reevaluateExam(user.schoolId, h.exam_id, user.id, [h.student_id]));
+  redirect(`/admin/exams/holds?exam=${h.exam_id}&released=1`);
 }
 
 /** Ping the subject teachers of sheets that still have gaps. */
@@ -68,7 +136,7 @@ export async function remindTeachers(examId: number, classId: number, subjectId:
     select distinct e.user_id, 'Marks missing', ${"Please complete the marks for the current exam."}, '/teacher/gradebook?exam=' || ${examId} || '&section=' || se.id || '&subject=' || ${subjectId}
     from section_subjects ss join sections se on se.id = ss.section_id join employees e on e.id = ss.teacher_id
     where se.class_id = ${classId} and ss.subject_id = ${subjectId} and e.user_id is not null
-      and exists (select 1 from exam_marks m join students s on s.id = m.student_id where m.exam_id = ${examId} and m.subject_id = ${subjectId} and s.section_id = se.id and m.marks is null)`;
+      and exists (select 1 from exam_marks m join exam_roster r on r.exam_id = m.exam_id and r.student_id = m.student_id where m.exam_id = ${examId} and m.subject_id = ${subjectId} and r.section_id = se.id and m.marks is null)`;
   await audit(user, "exam.reminder_sent", "exam", examId, { classId, subjectId, teachers: r.count });
   redirect(`/admin/exams?exam=${examId}&reminded=${r.count}`);
 }
@@ -108,17 +176,19 @@ export async function saveMarks(examId: number, sectionId: number, subjectId: nu
     if (marks !== null && (!Number.isFinite(marks) || marks < 0 || marks > max)) { bad++; continue; }
     rows.push({ student_id: studentId, marks, remarks: (raw === "AB" ? "Absent" : String(form.get(`r_${studentId}`) ?? "")).slice(0, 200) });
   }
-  // The whole sheet in one statement; only students of this section are written.
+  // The whole sheet in one statement; only students who sat the exam in this section are written.
   if (rows.length) {
     await sql`
       insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, remarks, entered_by)
-      select ${examId}, s.id, ${subjectId}, r.marks, ${max}, r.remarks, ${user.id}
+      select ${examId}, s.student_id, ${subjectId}, r.marks, ${max}, r.remarks, ${user.id}
       from jsonb_to_recordset(${sql.json(rows)}) as r(student_id int, marks numeric, remarks text)
-      join students s on s.id = r.student_id and s.section_id = ${sectionId}
+      join exam_roster s on s.exam_id = ${examId} and s.student_id = r.student_id and s.section_id = ${sectionId}
       on conflict (exam_id, student_id, subject_id) do update set marks = excluded.marks, max_marks = excluded.max_marks, remarks = excluded.remarks, entered_by = excluded.entered_by
       ${scope === "own" ? sql`where exam_marks.entered_by = ${user.id}` : sql``}`;
   }
   await audit(user, "exam.marks_saved", "exam", examId, { sectionId, subjectId, rejected: bad });
+  // correcting a published final result can change who should have been promoted
+  if (ok.status === "published" && rows.length) promotionNote(await reevaluateExam(user.schoolId!, examId, user.id, rows.map((r) => r.student_id)));
   revalidatePath("/admin/exams");
   redirect(`${back}${sep}${bad ? `error=range&n=${bad}` : "saved=1"}`);
 }

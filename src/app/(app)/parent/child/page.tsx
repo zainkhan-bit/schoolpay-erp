@@ -28,7 +28,7 @@ export default async function ChildOverview({ searchParams }: PageProps<"/parent
       left join transport_assignments ta on ta.student_id = s.id left join routes r on r.id = ta.route_id left join route_stops rs on rs.id = ta.stop_id
       where s.id = ${child.id} limit 1`,
     attendanceSummary(child.id),
-    childResults(child.id, child.section_id, user.schoolId),
+    childResults(child.id, user.schoolId),
     childrenSnapshot([child.id]),
     child.section_id ? getSectionWeek(user.schoolId, child.section_id) : Promise.resolve([]),
     sql<{ id: number; title: string; subject: string; due_on: string; status: string | null; points: number | null; max_points: number }[]>`

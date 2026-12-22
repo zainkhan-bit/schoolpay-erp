@@ -59,27 +59,3 @@ export async function updateSection(sectionId: number, form: FormData) {
   revalidatePath(`/admin/academics/sections/${sectionId}`);
   redirect(`/admin/academics/sections/${sectionId}?saved=1`);
 }
-
-/** Promote every active student in a section to the same-named section of the next grade. */
-export async function promoteSection(sectionId: number) {
-  const user = await requireSchoolUser(["school_admin"]);
-  const [cur] = await sql<{ grade_level: number; name: string; max_grade: number }[]>`
-    select c.grade_level, se.name, (select max(grade_level) from classes where school_id = ${user.schoolId}) as max_grade
-    from sections se join classes c on c.id = se.class_id where se.id = ${sectionId} and c.school_id = ${user.schoolId}`;
-  if (!cur) return;
-  let moved = 0;
-  if (cur.grade_level >= cur.max_grade) {
-    const r = await sql`update students set status = 'graduated' where section_id = ${sectionId} and status = 'active'`;
-    moved = r.count;
-  } else {
-    const [target] = await sql<{ id: number }[]>`
-      select se.id from sections se join classes c on c.id = se.class_id
-      where c.school_id = ${user.schoolId} and c.grade_level = ${cur.grade_level + 1} order by (se.name = ${cur.name}) desc, se.name limit 1`;
-    if (!target) redirect(`/admin/academics/sections/${sectionId}?error=target`);
-    const r = await sql`update students set section_id = ${target.id} where section_id = ${sectionId} and status = 'active'`;
-    moved = r.count;
-  }
-  await audit(user, "academics.section_promoted", "section", sectionId, { moved }, "warning");
-  revalidatePath("/admin/academics");
-  redirect(`/admin/academics/sections/${sectionId}?promoted=${moved}`);
-}

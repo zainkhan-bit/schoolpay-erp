@@ -120,7 +120,7 @@ export default async function AcademicsPage({ searchParams }: PageProps<"/admin/
                 { label: "Create class or section", href: "#new-section" },
                 { label: "Assign class teacher", href: sections.find((s) => !s.class_teacher) ? `/admin/academics/sections/${sections.find((s) => !s.class_teacher)!.id}` : `/admin/academics/sections/${sections[0]?.id}` },
                 { label: "Manage subjects", href: "#subjects" },
-                { label: "Promote students", href: `/admin/academics/sections/${sections[0]?.id}#promote` },
+                { label: "Promote students", href: "/admin/promotions" },
                 { label: "Open timetable builder", href: "/admin/timetable" },
               ]}
             />

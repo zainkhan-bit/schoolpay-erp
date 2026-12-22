@@ -21,7 +21,7 @@ do $$ begin
     section_id int references sections(id) on delete set null,
     roll_no int,
     status text not null default 'active' check (status in ('upcoming','active','completed','inactive','transferred','graduated','cancelled')),
-    source text not null default 'placement' check (source in ('tracking','admission','placement','promotion','repeat','correction')),
+    source text not null default 'placement' check (source in ('tracking','admission','placement','promotion','repeat','correction','carried_over')),
     previous_enrollment_id int references student_enrollments(id) on delete set null,
     started_on date,
     ended_on date,

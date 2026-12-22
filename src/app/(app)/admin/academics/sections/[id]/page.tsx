@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { listTeachers } from "@/lib/queries/academics";
-import { promoteSection, updateSection } from "../../actions";
+import { updateSection } from "../../actions";
 
 export const metadata: Metadata = { title: "Manage section · School Pay" };
 
@@ -31,7 +31,6 @@ export default async function SectionPage({ params, searchParams }: PageProps<"/
   ]);
   const missing = allSubjects.filter((s) => !subjects.some((x) => x.subject_id === s.id));
   const save = updateSection.bind(null, id);
-  const promote = promoteSection.bind(null, id);
   const teacherOptions = teachers.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.department}</option>);
 
   return (
@@ -49,8 +48,6 @@ export default async function SectionPage({ params, searchParams }: PageProps<"/
       />
       {sp.saved && <div className="mb-4"><Notice>Section saved.</Notice></div>}
       {sp.created && <div className="mb-4"><Notice>Section created. Assign a class teacher and subjects below.</Notice></div>}
-      {sp.promoted && <div className="mb-4"><Notice>{sp.promoted} students promoted.</Notice></div>}
-      {sp.error && <div className="mb-4"><Notice tone="coral">No section in the next grade to promote into. Create it first.</Notice></div>}
 
       <form action={save} className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="p-5">
@@ -90,9 +87,8 @@ export default async function SectionPage({ params, searchParams }: PageProps<"/
             </div>
           </Card>
           <Card className="p-5" id="promote">
-            <CardHeader title="Promote students" subtitle={sec.grade_level >= 12 ? "Final grade: students will be marked graduated" : "Move all active students to the next grade"} />
-            <p className="mt-3 text-[12px] text-muted">{sec.students} active students will move. This is recorded in the audit log.</p>
-            <Button formAction={promote} variant="secondary" className="mt-3 w-full">{sec.grade_level >= 12 ? "Graduate section" : "Promote section"}</Button>
+            <CardHeader title="Promotion" subtitle="Decided when the final exam is published" />
+            <ButtonLink href={`/admin/promotions?section=${id}`} variant="secondary" className="mt-3 w-full">Open promotions</ButtonLink>
           </Card>
         </div>
       </form>

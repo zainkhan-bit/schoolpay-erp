@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -5,6 +6,7 @@ import { Input, Notice } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
 import { sql } from "@/lib/db";
 import { date } from "@/lib/format";
+import { studentEnrollments } from "@/lib/queries/promotions";
 import { issueParentAccount, issueStudentAccount, setAccountStatus } from "@/lib/actions/identity";
 import { readmitStudent } from "@/app/(app)/admin/students/actions";
 import { Select } from "@/components/ui/form";
@@ -12,7 +14,7 @@ import { Select } from "@/components/ui/form";
 type Account = { id: number; status: string; email: string; address: string | null; activated_at: string | null; last_login_at: string | null; status_reason: string };
 
 const EVENT: Record<string, string> = {
-  admitted: "Admitted", readmitted: "Re-admitted", transferred_in: "Transferred in", section_changed: "Class or section changed", status_changed: "Status changed",
+  admitted: "Admitted", readmitted: "Re-admitted", transferred_in: "Transferred in", section_changed: "Class or section changed", status_changed: "Status changed", promoted: "Moved to new class for the year",
 };
 const ERR: Record<string, string> = {
   inactive: "Only active students can get a portal account.", already_active: "That account is already active. Use “Suspend” or ask them to reset their password.",
@@ -77,9 +79,10 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
     from students s join learners l on l.id = s.learner_id left join guardians g on g.id = s.guardian_id
     where s.id = ${studentId} and s.school_id = ${schoolId}`;
   if (!s) return null;
-  const [studentAcc, parentAcc, history] = await Promise.all([
+  const [studentAcc, parentAcc, years, history] = await Promise.all([
     account(s.user_id),
     account(s.guardian_user_id),
+    studentEnrollments(schoolId, studentId),
     sql<{ event: string; created_at: string; school: string; from_label: string | null; to_label: string | null; from_status: string | null; to_status: string | null }[]>`
       select e.event, e.created_at::text, sc.name as school, fc.name || fs.name as from_label, tc.name || ts.name as to_label, e.from_status, e.to_status
       from enrollment_events e join students st on st.id = e.student_id join schools sc on sc.id = e.school_id
@@ -125,6 +128,19 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
         <AccountRow label="Student account" acc={studentAcc} studentId={studentId} issue={issueStudentAccount} />
         <AccountRow label={`Parent account${s.children > 1 ? ` · ${s.children} children` : ""}`} acc={parentAcc} studentId={studentId} issue={issueParentAccount} />
       </div>
+      {years.length > 0 && (
+        <div className="mt-5">
+          <p className="text-[12px] font-bold text-ink">Classes by year</p>
+          <ul className="mt-2 flex flex-col gap-1 text-[12px]">
+            {years.map((y) => (
+              <li key={y.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-1.5 last:border-0">
+                <span className="text-ink"><b>{y.year}</b> · {y.label ?? "No class"}{y.roll_no ? `, roll ${y.roll_no}` : ""}</span>
+                <span className="flex items-center gap-2">{y.case_id && <Link href={`/admin/promotions/${y.case_id}`} className="text-[11px] font-bold text-brand hover:underline">Promotion record</Link>}<StatusBadge status={y.status} /></span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-5">
         <p className="text-[12px] font-bold text-ink">Enrollment history</p>
         <ol className="mt-2 flex flex-col gap-1 text-[12px]">
@@ -132,7 +148,7 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
             <li key={i} className="flex flex-wrap justify-between gap-2 border-b border-line py-1.5 last:border-0">
               <span className="text-ink">
                 <span className="font-semibold">{EVENT[h.event] ?? h.event}</span>
-                {h.event === "section_changed" && h.from_label && h.to_label ? ` · ${h.from_label} → ${h.to_label}` : h.to_label ? ` · ${h.to_label}` : ""}
+                {(h.event === "section_changed" || h.event === "promoted") && h.from_label && h.to_label ? ` · ${h.from_label} → ${h.to_label}` : h.to_label ? ` · ${h.to_label}` : ""}
                 {h.event === "status_changed" ? ` · ${h.from_status} → ${h.to_status}` : ""}
                 {h.event === "transferred_in" || h.event === "admitted" ? ` · ${h.school}` : ""}
               </span>

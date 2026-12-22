@@ -14,7 +14,7 @@ import { childResults, type Child } from "@/lib/queries/family";
 /** Figma 42 / 46: subject performance for the latest published exam, with messages and assignment progress. */
 export async function FamilyResults({ user, child, quick }: { user: SessionUser & { schoolId: number }; child: Child; quick: { label: string; note: string; href: string }[] }) {
   const [res, scale, msgs, [hw]] = await Promise.all([
-    childResults(child.id, child.section_id, user.schoolId),
+    childResults(child.id, user.schoolId),
     getScale(user.schoolId),
     sql<{ name: string; subject: string; body: string; created_at: string; unread: boolean; sender_id: number }[]>`
       select u.name, m.subject, m.body, m.created_at::text, m.read_at is null as unread, m.sender_id from messages m join users u on u.id = m.sender_id

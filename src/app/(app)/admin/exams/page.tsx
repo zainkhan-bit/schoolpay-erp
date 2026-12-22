@@ -13,7 +13,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { requireSchoolUser } from "@/lib/auth";
 import { date, num } from "@/lib/format";
 import { getResultPreparation, listExams } from "@/lib/queries/exams";
-import { createExam, publishExam, remindTeachers, setExamStatus, unpublishExam } from "./actions";
+import { createExam, publishExam, remindTeachers, setExamStatus, setFinalExam, unpublishExam } from "./actions";
 
 export const metadata: Metadata = { title: "Exams & results · School Pay" };
 const link = "text-[11px] font-bold text-brand hover:underline";
@@ -38,6 +38,9 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
     invalid: "Some marks are above the maximum. Fix them before publishing.",
     missing: `${sp.n} marks are still missing. Tick “Publish with missing marks” to go ahead anyway.`,
     exam: "Check the exam name, term and dates.",
+    final: "This academic year already has a final exam. Create the exam without that box, or change the final exam from its own page.",
+    noyear: "This exam’s dates are outside every academic year, so it can’t decide promotion. Check the dates or add the year first.",
+    finalused: "Students have already been promoted, kept back or graduated on the current final exam’s result, so the final exam can’t be changed.",
   };
 
   return (
@@ -45,6 +48,9 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
       <PageHeader title="Exams & results" subtitle={exam ? `${exam.name} · ${exam.term} · ${date(exam.starts_on)} – ${date(exam.ends_on)}` : "No exams yet"} actions={<ButtonLink href={`/admin/exams/date-sheet?exam=${exam?.id ?? ""}`} variant="secondary" size="sm">Date sheet</ButtonLink>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{errors[sp.error] ?? "Something went wrong."}</Notice></div>}
       {sp.published && <div className="mb-4"><Notice>Results published. Parents and students have been notified.</Notice></div>}
+      {sp.promo && <div className="mb-4"><Notice>Promotion has been worked out from this result. <Link href={`/admin/promotions?year=${exam?.year_id}`} className="font-bold underline">See who was promoted and who needs attention</Link></Notice></div>}
+      {typeof sp.promofail === "string" && <div className="mb-4"><Notice tone="coral">Promotion could not be worked out for {sp.promofail}. Nothing was changed there. <Link href={`/admin/promotions?year=${exam?.year_id}`} className="font-bold underline">Open Promotions to try again</Link></Notice></div>}
+      {sp.final && <div className="mb-4"><Notice>{sp.final === "on" ? "This is now the final exam. Publishing it decides promotion." : "This exam no longer decides promotion."}</Notice></div>}
       {sp.created && <div className="mb-4"><Notice>Exam created with blank mark sheets for every class.</Notice></div>}
       {sp.reminded && <div className="mb-4"><Notice tone={sp.reminded === "0" ? "amber" : "mint"}>{sp.reminded === "0" ? "These teachers have no School Pay login yet, so no reminder could be sent. Create logins from Employees." : `Reminder sent to ${String(sp.reminded)} teacher(s).`}</Notice></div>}
 
@@ -88,6 +94,7 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
                 <Ring value={pctEntered} size={100}><span className="text-[18px] font-bold">{Math.round(pctEntered)}%</span></Ring>
                 <div className="text-[12px] text-muted">
                   <Badge tone={exam.status === "published" ? "mint" : exam.status === "marking" ? "amber" : "gray"}>{exam.status.replace("_", " ")}</Badge>
+                  {exam.is_final && <Badge tone="blue" className="ml-1">Final exam</Badge>}
                   <p className="mt-2">{invalid} score validation issues</p>
                   <p>{exam.status === "published" ? `Published ${date(exam.published_at!)}` : "Principal finalization required"}</p>
                 </div>
@@ -100,6 +107,8 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
                   <SubmitButton className="w-full" pendingText="Publishing…">Finalize & publish results</SubmitButton>
                 </form>
               )}
+              <form action={setFinalExam.bind(null, exam.id, !exam.is_final)} className="mt-2"><Button variant="ghost" className="w-full">{exam.is_final ? "Stop using as final exam" : "Use as final exam"}</Button></form>
+              <p className="mt-1 text-[11px] text-muted">{exam.is_final ? `Publishing this exam decides promotion${exam.year ? ` for ${exam.year}` : ""}.` : "Only the final exam of a year decides promotion."}</p>
               {exam.status === "scheduled" && <form action={setExamStatus.bind(null, exam.id, "in_progress")} className="mt-2"><Button variant="ghost" className="w-full">Mark exam as started</Button></form>}
               {exam.status === "in_progress" && <form action={setExamStatus.bind(null, exam.id, "marking")} className="mt-2"><Button variant="ghost" className="w-full">Open marking</Button></form>}
             </Card>
@@ -110,6 +119,8 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
               { label: "Create exam group", href: "#new-exam" },
               { label: "Configure grading", href: "/admin/exams/grading" },
               { label: "Review missing marks", href: `${base}&show=pending` },
+              { label: "Withheld and supplementary results", href: `/admin/exams/holds?exam=${exam?.id ?? ""}` },
+              { label: "Promotions", href: `/admin/promotions${exam?.year_id ? `?year=${exam.year_id}` : ""}` },
               { label: "Generate report cards", href: `/admin/exams/report-cards?exam=${exam?.id}` },
             ]} />
           </Card>
@@ -123,6 +134,7 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
                 <FormField label="Ends" name="ends_on"><Input id="ends_on" name="ends_on" type="date" required /></FormField>
               </div>
               <FormField label="Max marks per subject" name="max_marks"><Input id="max_marks" name="max_marks" type="number" defaultValue={100} min={5} max={200} /></FormField>
+              <label className="flex items-start gap-2 text-[12px] text-ink"><input type="checkbox" name="is_final" className="mt-[2px]" /> This is the final exam of the year. Publishing it decides promotion.</label>
               <SubmitButton className="w-full" pendingText="Creating…">Create exam</SubmitButton>
             </form>
           </Card>

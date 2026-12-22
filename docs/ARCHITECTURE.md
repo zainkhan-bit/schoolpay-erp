@@ -43,7 +43,7 @@ Browser ──► Next.js page (server component) ──► requireSchoolUser(ro
 | Area | Roles | Highlights |
 | --- | --- | --- |
 | `platform/*` | super_admin | tenants, signup approvals, plans, platform billing, audit |
-| `admin/*` | school_admin | students, admissions, academics, timetable, exams, documents, users, roles, settings, billing |
+| `admin/*` | school_admin | students, admissions, transfers, promotions, academics, timetable, exams, documents, users, roles, settings, billing |
 | `accountant/*` | accountant | collection desk, invoices, concessions, refunds, reconciliation, cash book, gateways |
 | `hr/*` | hr_officer | employees, staff attendance (QR / geofence), leave, letters, payroll |
 | `teacher/*`, `coordinator/*` | teacher, coordinator | registers, marks, homework, content, QR attendance |

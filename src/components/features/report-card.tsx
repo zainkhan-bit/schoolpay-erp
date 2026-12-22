@@ -7,9 +7,9 @@ import { getReportCard, type Exam } from "@/lib/queries/exams";
 export async function ReportCard({ exam, studentId, scale, position, classSize }: { exam: Exam; studentId: number; scale: GradeBand[]; position?: number; classSize?: number }) {
   const [[s], { subjects, att }] = await Promise.all([
     sql<{ full_name: string; admission_no: string; roll_no: number | null; label: string; guardian: string | null; school: string; teacher: string | null }[]>`
-      select s.full_name, s.admission_no, s.roll_no, c.name || ' ' || se.name as label, g.name as guardian, sc.name as school, e.name as teacher
-      from students s join sections se on se.id = s.section_id join classes c on c.id = se.class_id join schools sc on sc.id = s.school_id
-      left join guardians g on g.id = s.guardian_id left join employees e on e.id = se.class_teacher_id where s.id = ${studentId}`,
+      select s.full_name, s.admission_no, r.roll_no, c.name || ' ' || se.name as label, g.name as guardian, sc.name as school, e.name as teacher
+      from exam_roster r join students s on s.id = r.student_id join sections se on se.id = r.section_id join classes c on c.id = se.class_id join schools sc on sc.id = s.school_id
+      left join guardians g on g.id = s.guardian_id left join employees e on e.id = se.class_teacher_id where r.exam_id = ${exam.id} and s.id = ${studentId}`,
     getReportCard(exam.id, studentId),
   ]);
   const done = subjects.filter((x) => x.marks != null);

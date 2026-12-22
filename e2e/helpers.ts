@@ -31,7 +31,7 @@ export const EXTRA: Record<string, string[]> = {
     "/admin/setup", "/admin/setup?step=campus", "/admin/setup?step=year", "/admin/setup?step=invite", "/admin/campuses", "/admin/users", "/admin/users/new", "/admin/users/invite",
     "/admin/coordinators", "/admin/settings/branding", "/admin/settings/backup", "/admin/billing", "/admin/billing/expired", "/admin/announcements", "/admin/complaints",
     "/admin/timetable/wizard", "/admin/timetable/wizard?step=2", "/admin/timetable/wizard?step=3", "/admin/timetable/wizard?step=4", "/admin/timetable/allocation",
-    "/admin/timetable/conflicts", "/admin/timetable/conflicts?show=unallocated", "/admin/exams/date-sheet", "/hr/attendance/qr", "/hr/attendance/geofence", "/hr/attendance/corrections",
+    "/admin/timetable/conflicts", "/admin/timetable/conflicts?show=unallocated", "/admin/exams/date-sheet", "/admin/exams/holds", "/admin/exams/grading", "/hr/attendance/qr", "/hr/attendance/geofence", "/hr/attendance/corrections",
     "/support", "/support/new", "/complaints", "/my-attendance", "/account/language", "/account/campus", "/account/authenticator", "/welcome", "/calendar?new=1",
   ],
   "accounts@cedar.edu.pk": ["/accountant/refunds", "/support", "/complaints", "/my-attendance"],
