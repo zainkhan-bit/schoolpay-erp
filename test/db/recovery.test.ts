@@ -1,7 +1,7 @@
 /** The restore drill on disposable databases: back up one school, restore it somewhere else, compare the money, and leave the source alone. */
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -15,7 +15,7 @@ import { dropDatabases, freshDatabase } from "./database";
 const SCHOOL = 1, run = promisify(execFile);
 const dir = mkdtempSync(join(tmpdir(), "schoolpay-drill-")), key = randomBytes(32).toString("hex");
 let source: Awaited<ReturnType<typeof freshDatabase>>, staging: typeof source, before: Totals;
-const worker = (over: Record<string, string> = {}) => run("npx", ["tsx", "scripts/backup-worker.ts"], { env: { ...process.env, DATABASE_URL: source.url, BACKUP_STAGING_URL: staging.url, BACKUP_PRIVATE_DIR: dir, BACKUP_KEY_HEX: key, DB_SCHEMA: "", ...over } })
+const worker = (over: Record<string, string> = {}, ...args: string[]) => run("npx", ["tsx", "scripts/backup-worker.ts", ...args], { env: { ...process.env, DATABASE_URL: source.url, BACKUP_STAGING_URL: staging.url, BACKUP_PRIVATE_DIR: dir, BACKUP_KEY_HEX: key, DB_SCHEMA: "", ...over } })
   .then((r) => ({ code: 0, ...r }), (e: { code: number; stdout: string; stderr: string }) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }));
 /** Every row of every table, except the backup queue itself. */
 const everything = async (db: postgres.Sql) => {
@@ -67,7 +67,7 @@ describe("restore drill", () => {
     // One receipt and one attachment, byte for byte.
     const one = (d: postgres.Sql) => d`select p.receipt_no, p.amount, i.invoice_no, i.paid from payments p join invoices i on i.id = p.invoice_id where p.school_id = ${SCHOOL} order by p.id limit 3`;
     expect([...(await one(copy))].map((r) => ({ ...r, amount: Number(r.amount), paid: Number(r.paid) }))).toEqual([...(await one(db))].map((r) => ({ ...r })));
-    const file = async (d: postgres.Sql) => ((await d`select data from payment_proofs where intent_id = 'pi_drill'`)[0].data as Buffer).toString("hex");
+    const file = async (d: postgres.Sql) => ((await d`select data from upload_files where upload_id = (select upload_id from payment_proofs where intent_id = 'pi_drill')`)[0].data as Buffer).toString("hex");
     expect(await file(copy)).toBe(await file(db));
     expect((await copy`select outcome from payment_webhook_events where event_id = 'evt-drill'`).length).toBe(1);
     // Fee collection can go on: the next numbers don't repeat old ones.
@@ -89,6 +89,48 @@ describe("restore drill", () => {
     expect((await db`select status from restore_requests order by id desc limit 1`)[0].status).toBe("failed");
     expect(await schemas()).toBe(was);
     writeFileSync(path, good);
+  });
+
+  it("backs every school up daily, keeps a second copy, and restores from it when the first file is lost", async () => {
+    const db = source.db, second = mkdtempSync(join(tmpdir(), "schoolpay-copy-")), env = { BACKUP_COPY_DIR: second };
+    try {
+      expect(await worker(env, "--daily")).toMatchObject({ code: 0 });
+      const schools = await db<{ school_id: number; id: number; copy_state: string; key_id: string; file: string; fresh: boolean }[]>`select distinct on (school_id) school_id, id, copy_state, key_id, storage_ref as file, verified_at > now() - interval '5 minutes' as fresh from tenant_backups where status = 'verified' order by school_id, captured_at desc`;
+      expect(schools.length).toBe((await db`select 1 from schools where status in ('active','trial')`).length);
+      for (const s of schools) expect([s.copy_state, s.fresh, readFileSync(join(second, s.file)).equals(readFileSync(join(dir, s.file)))]).toEqual(["ok", true, true]);
+      expect((await db`select backup_signals() as b`)[0].b).toMatchObject({ missing: 0, copies_failed: 0 });
+      // A second run on the same day asks for nothing new.
+      const count = async () => (await db`select count(*)::int as n from tenant_backups`)[0].n, was = await count();
+      expect(await worker(env, "--daily")).toMatchObject({ code: 0 });
+      expect(await count()).toBe(was);
+      expect(await worker(env, "--check")).toMatchObject({ code: 0 });
+      const wrong = await worker({ ...env, BACKUP_KEY_HEX: "ab".repeat(32) }, "--check");
+      expect([wrong.code, wrong.stdout]).toEqual([1, expect.stringContaining(`needs key ${schools[0].key_id}`)]);
+
+      const mine = schools.find((s) => s.school_id === SCHOOL)!, first = join(dir, mine.file), good = readFileSync(first);
+      rmSync(first);
+      const ask = () => db`insert into restore_requests (school_id, backup_at, backup_id, reason, status, requested_by, approved_by) select school_id, now(), ${mine.id}, 'Lost disk', 'approved', requested_by, approved_by from restore_requests limit 1`;
+      const last = async () => (await db<{ status: string; worker_note: string }[]>`select status, worker_note from restore_requests order by id desc limit 1`)[0];
+      await ask();
+      expect((await worker()).code).toBe(1);
+      expect(await last()).toEqual({ status: "failed", worker_note: "The backup file is missing" });
+      await ask();
+      expect((await worker({ ...env, BACKUP_KEY_HEX: "ab".repeat(32) })).code).toBe(1);
+      expect((await last()).worker_note).toBe("This backup was made with another key");
+      await ask();
+      expect(await worker(env)).toMatchObject({ code: 0 });
+      expect((await last()).status).toBe("completed");
+      writeFileSync(first, good, { mode: 0o600 });
+
+      // Of two backups from the same old day only the later one stays, in both places.
+      const old = (id: number) => mine.file.replace(/backup-\d+/, `backup-${id}`);
+      for (const d of [dir, second]) for (const id of [999001, 999002]) writeFileSync(join(d, old(id)), "old");
+      for (const id of [999001, 999002]) await db`insert into tenant_backups (id, school_id, status, storage_ref, checksum, schema_version, captured_at, verified_at, copy_state) values (${id}, ${SCHOOL}, 'verified', ${old(id)}, 'x', 'x', date_trunc('day', now()) - interval '800 days' + make_interval(hours => ${id - 999000}), now(), 'ok')`;
+      expect(await worker(env)).toMatchObject({ code: 0 });
+      expect((await db`select id, status from tenant_backups where id >= 999001 order by id`).map((r) => r.status)).toEqual(["expired", "verified"]);
+      for (const d of [dir, second]) expect([existsSync(join(d, old(999001))), existsSync(join(d, old(999002))), existsSync(join(d, mine.file))]).toEqual([false, true, true]);
+      await db`delete from tenant_backups where id >= 999001`;
+    } finally { rmSync(second, { recursive: true, force: true }); }
   });
 
   it("stops when a table has no backup decision", async () => {

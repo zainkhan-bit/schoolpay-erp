@@ -22,7 +22,9 @@
     "load-test": "node scripts/load-test.mjs",
     "monitor": "node --env-file-if-exists=.env.local scripts/monitor.mjs",
     "monitor:setup": "tsx --env-file-if-exists=.env.local scripts/monitor-setup.ts",
-    "backup:work": "tsx --env-file-if-exists=.env.local scripts/backup-worker.ts"
+    "backup:work": "tsx --env-file-if-exists=.env.local scripts/backup-worker.ts",
+    "backup:check": "tsx --env-file-if-exists=.env.local scripts/backup-worker.ts --check",
+    "scan:work": "tsx --env-file-if-exists=.env.local scripts/scan-worker.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -6,6 +6,8 @@ import { FormField, Input, Notice, Select, Textarea } from "@/components/ui/form
 import { SubmitButton } from "@/components/ui/submit";
 import { asPublic, sql } from "@/lib/db";
 import { submitApplication } from "./actions";
+import { FileInput } from "@/components/ui/file-input";
+import { MAX_DOCUMENT, MAX_TOGETHER } from "@/lib/upload-rules";
 
 export const metadata: Metadata = { title: "Online admission · School Pay" };
 
@@ -14,7 +16,7 @@ const ERR: Record<string, string> = {
   date_of_birth: "Enter a valid date of birth (age 3 to 20).", class_id: "Choose the grade you are applying for.",
   guardian_name: "Enter the guardian’s name.", guardian_relationship: "Enter the guardian’s relationship to the student.",
   guardian_contact: "Enter a phone number like +92 300 1234567 or a valid email.", consent: "Please confirm consent to process the application.",
-  files: "Upload up to 3 PDF, JPG or PNG files, each under 2 MB.", rate: "Several applications were already sent from this contact today. Please contact the school.",
+  files: "Upload up to 3 PDF, JPG or PNG files, each under 2 MB and 4 MB together.", rate: "Several applications were already sent from this contact today. Please contact the school.",
 };
 
 export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
@@ -58,8 +60,8 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
                 <FormField label="Relationship" name="guardian_relationship"><Input id="guardian_relationship" name="guardian_relationship" required placeholder="Father, mother, guardian" /></FormField>
                 <FormField label="Guardian contact" name="guardian_contact" className="sm:col-span-2"><Input id="guardian_contact" name="guardian_contact" required placeholder="Enter phone or email" /></FormField>
                 <FormField label="Address" name="address" className="sm:col-span-2"><Textarea id="address" name="address" rows={2} /></FormField>
-                <FormField label="Supporting documents" name="documents" hint="(birth certificate, last result · PDF/JPG/PNG, up to 3 files, 2 MB each)" className="sm:col-span-2">
-                  <Input id="documents" name="documents" type="file" multiple accept="application/pdf,image/jpeg,image/png" className="py-2" />
+                <FormField label="Supporting documents" name="documents" hint="(birth certificate, last result · PDF/JPG/PNG, up to 3 files, 2 MB each, 4 MB together)" className="sm:col-span-2">
+                  <FileInput id="documents" name="documents" maxFiles={3} maxEach={MAX_DOCUMENT} maxTogether={MAX_TOGETHER} accept="application/pdf,image/jpeg,image/png" className="py-2" />
                 </FormField>
                 <label className="flex items-center gap-2 text-[12px] text-ink sm:col-span-2"><input type="checkbox" name="needs_transport" /> The student will need school transport</label>
                 <label className="flex items-start gap-2 text-[12px] text-ink sm:col-span-2"><input type="checkbox" name="consent" required className="mt-[2px]" /> I confirm permission for the school to process this application and the documents I upload, as described in the <Link href="/privacy" className="font-bold text-brand">privacy policy</Link>.</label>

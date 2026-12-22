@@ -14,7 +14,7 @@ For a school that joins at the start of a term or in the middle of a year. Open 
 
 ## The file
 
-`.xlsx` or `.csv`, up to 5 MB, 5,000 lines and 60 columns a sheet. Our template has the sheets Students, Fees, Balances and Instructions, but a school's own list works too: columns are recognised by their heading and can be changed. Old `.xls` files and files with a password have to be saved as `.xlsx` first. Formulas are not run: the result Excel saved is used. A formula without a saved result needs correction.
+`.xlsx` or `.csv`, up to 4 MB, 5,000 lines and 60 columns a sheet. Our template has the sheets Students, Fees, Balances and Instructions, but a school's own list works too: columns are recognised by their heading and can be changed. Old `.xls` files and files with a password have to be saved as `.xlsx` first. Formulas are not run: the result Excel saved is used. A formula without a saved result needs correction.
 
 - Dates are read day first: 03/04/2015 is 3 April 2015. A day that doesn't exist needs correction.
 - Children with the same guardian phone (last ten digits) get the same guardian, also when the guardian is already in SchoolPay.

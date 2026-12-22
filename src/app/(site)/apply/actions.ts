@@ -5,10 +5,10 @@ import { z } from "zod";
 import { audit } from "@/lib/auth";
 import { asPublic, sql, withSchool } from "@/lib/db";
 import { typeMatches } from "@/lib/file-type";
+import { DOCUMENT_TYPES, MAX_DOCUMENT, MAX_TOGETHER } from "@/lib/upload-rules";
+import { scanSoon } from "@/lib/uploads";
 import { limitByIp } from "@/lib/rate-limit";
 
-const ALLOWED = ["application/pdf", "image/jpeg", "image/png"];
-const MAX_FILE = 2 * 1024 * 1024;
 
 const schema = z.object({
   school: z.string().trim().min(1),
@@ -47,7 +47,8 @@ async function saveApplication(form: FormData, data: z.infer<typeof schema>, sch
 
   const files = form.getAll("documents").filter((f): f is File => f instanceof File && f.size > 0);
   if (files.length > 3) redirect(`${back}&error=files#form`);
-  for (const f of files) if (!ALLOWED.includes(f.type) || f.size > MAX_FILE) redirect(`${back}&error=files#form`);
+  if (files.reduce((n, f) => n + f.size, 0) > MAX_TOGETHER) redirect(`${back}&error=files#form`);
+  for (const f of files) if (!DOCUMENT_TYPES.includes(f.type) || f.size > MAX_DOCUMENT) redirect(`${back}&error=files#form`);
 
   const contact = data.guardian_contact;
   const email = contact.includes("@") ? contact.toLowerCase() : "";
@@ -81,6 +82,7 @@ async function saveApplication(form: FormData, data: z.infer<typeof schema>, sch
   await sql`insert into notifications (user_id, title, body, link, category)
     select id, 'New admission application', ${`${data.student_name} applied online (${ref}).`}, ${`/admin/admissions/${ref}`}, 'admissions'
     from users where school_id = ${school.id} and role = 'school_admin' and status = 'active'`;
+  if (buffers.length) scanSoon();
   await audit({ id: null, schoolId: school.id }, "admission.online_submitted", "application", ref, { files: files.length });
   redirect(`/apply?school=${encodeURIComponent(slug)}&sent=${ref}`);
 }

@@ -19,9 +19,7 @@ const MEASURES: Record<string, string> = {
   "Payment attempts still open": "select count(*) from payment_intents where school_id = $1 and status in ('created','processing','review')",
   "Payment exceptions open": "select count(*) from payment_exceptions where school_id = $1 and status = 'open'",
   "Attachments": `select count(*) || ' files, ' || coalesce(md5(string_agg(h, ',' order by h)), 'none') from (
-    select encode(sha256(data), 'hex') as h from payment_proofs where school_id = $1
-    union all select encode(sha256(f.data), 'hex') from application_files f join applications a on a.id = f.application_id where a.school_id = $1
-    union all select encode(sha256(f.data), 'hex') from support_attachments f join support_tickets t on t.id = f.ticket_id where t.school_id = $1) x`,
+    select u.kind || encode(sha256(f.data), 'hex') as h from upload_files f join uploads u on u.id = f.upload_id where u.school_id = $1 and u.status <> 'blocked') x`,
 };
 
 export async function recoveryTotals(db: Db, schoolId: number): Promise<Totals> {

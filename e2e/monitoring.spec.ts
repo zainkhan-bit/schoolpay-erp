@@ -52,7 +52,7 @@ test.beforeAll(async () => {
   db = postgres(url, { max: 1, onnotice: () => {} });
   expect(await db`select count(*)::int as n from students s join schools c on c.id = s.school_id where c.slug = 'schoolpay-monitoring'`).toMatchObject([{ n: 1 }]);
   // A quiet, healthy service: every job ran just now, nothing waits.
-  await db`insert into job_runs (job, finished_at, ok) select j, now(), true from unnest(array['payments','notifications','subscriptions']) j`;
+  await db`insert into job_runs (job, finished_at, ok) select j, now(), true from unnest(array['payments','notifications','subscriptions','uploads']) j`;
   await db`update notification_deliveries set status = 'skipped' where status = 'queued'`;
   await db`update payment_intents set next_check_at = null`;
 

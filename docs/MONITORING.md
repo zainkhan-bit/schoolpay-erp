@@ -27,7 +27,9 @@ Three layers, from the simplest to the most detailed.
 | Response time | 95% of answers take longer than 3 seconds |
 | Database connections, long-running work | 80% of connections in use; one statement running for 30 seconds |
 | Backup or restore failed | The latest one of a school failed |
-| Backup missed, restore drill due | No verified backup in 26 hours, no drill in 100 days. Only with `BACKUPS_EXPECTED=1` |
+| Second copy of backups | A backup has no copy in the second place |
+| Backup missed, restore drill due | A running school has no verified backup from the last 26 hours, no drill in 100 days. Only with `BACKUPS_EXPECTED=1` |
+| Upload scanning | Files wait too long, or scans have failed for good ([UPLOAD_SCANNING.md](UPLOAD_SCANNING.md)) |
 | School isolation | The website's database role can bypass it |
 
 A failed check is tried once more after 10 seconds before it counts. While SchoolPay is down, only that is reported.

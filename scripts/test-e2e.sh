@@ -40,6 +40,9 @@ app_url="$(echo "$base/$name" | sed -E "s#//[^@]+@#//schoolpay_app:$app_password
   fi ) 9> .next/static.lock
 pids=()
 trap 'for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done' EXIT
+# A scanner of its own, so runs side by side don't take each other's away.
+export CLAMD_PORT=$((port + 100))
+node scripts/clamd-simulator.mjs > "/tmp/schoolpay-scanner-$port.log" 2>&1 & pids+=($!)
 DATABASE_URL="$app_url" PORT="$port" HOSTNAME=127.0.0.1 NODE_ENV=production node .next/standalone/server.js > "/tmp/schoolpay-e2e-$port.log" 2>&1 & pids+=($!)
 if ! curl -s -o /dev/null "$PAYMENTS_SIMULATOR_ORIGIN"; then node scripts/jazzcash-simulator.mjs > /tmp/schoolpay-simulator.log 2>&1 & pids+=($!); fi
 for _ in $(seq 60); do curl -sf -o /dev/null "http://localhost:$port/api/health" && break; sleep 0.5; done
@@ -47,5 +50,5 @@ for _ in $(seq 60); do curl -sf -o /dev/null "http://localhost:$port/api/health"
 status=0
 DATABASE_URL="$base/$name" APP_DATABASE_URL="$app_url" E2E_BASE_URL="http://localhost:$port" npx playwright test "${specs[@]}" --trace off --output "test-results/$port" || status=$?
 [ $status -ne 0 ] && { echo "Server errors:"; grep -E "Error:" "/tmp/schoolpay-e2e-$port.log" | sort | uniq -c | sort -rn | head -20 || true; }
-[ "${E2E_KEEP:-}" ] || { kill "${pids[0]}" 2>/dev/null || true; psql "$server" -qc "drop database if exists $name with (force)"; }
+[ "${E2E_KEEP:-}" ] || { kill "${pids[@]}" 2>/dev/null || true; psql "$server" -qc "drop database if exists $name with (force)"; }
 exit $status

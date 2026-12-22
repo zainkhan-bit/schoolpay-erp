@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, bucketOf, percentile, signalChecks, sourceOf, within, word, type Signals } from "./monitor-core";
+import { areaOf, bucketOf, percentile, backupChecks, signalChecks, sourceOf, within, word, type Signals } from "./monitor-core";
 
 const now = new Date("2026-12-23T00:00:00Z");
 const quiet: Signals = { errors: 0, last_error: null, requests: 0, failed: 0, buckets: [], messages_waiting: 0, messages_oldest: null, payments_waiting: 0, payments_oldest: null, backup_failed: null, backup_verified: null, restore_failed: null, restore_completed: null, connections: 5, connections_max: 97, slowest_seconds: 0 };
@@ -8,9 +8,10 @@ const failing = (s: Partial<Signals>, backups = false) => signalChecks({ ...quie
 describe("monitoring rules", () => {
   it("a quiet service is healthy, and backups only count once they are expected", () => {
     expect(failing({})).toEqual([]);
-    expect(failing({}, true)).toEqual(["backup-missed", "restore-drill"]);
+    expect(failing({}, true)).toEqual(["restore-drill"]);
     expect(failing({ backup_verified: "2026-12-22T01:00:00Z", restore_completed: "2026-12-01T00:00:00Z" }, true)).toEqual([]);
-    expect(failing({ backup_verified: "2026-12-21T21:00:00Z", restore_completed: "2026-12-01T00:00:00Z" }, true)).toEqual(["backup-missed"]);
+    const missed = (missing: number, copies_failed = 0) => backupChecks({ schools: 3, missing, oldest: null, copies_failed }).filter((c) => !c.ok).map((c) => c.key);
+    expect([missed(0), missed(1), missed(0, 2)]).toEqual([[], ["backup-missed"], ["backup-copy"]]);
   });
   it("a handful of requests can't trip the error rate, many can", () => {
     expect(failing({ requests: 10, failed: 3 })).toEqual([]);

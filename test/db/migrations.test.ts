@@ -23,6 +23,7 @@ describe("migration ledger", () => {
     const [{ db: old }, { db: fresh }] = await Promise.all([freshDatabase(), freshDatabase()]);
     for (const f of SUPPORTED) await old.unsafe(f.body);
     await old`insert into schools (id, name, slug) values (1, 'Old School', 'old-school')`;
+    await old`insert into academic_years (school_id, name, starts_on, ends_on, is_current) values (1, '2026-27', '2026-04-01', '2027-03-31', true)`;
     await old`insert into classes (id, school_id, name, grade_level) values (1, 1, 'Grade 5', 5)`;
     await old`insert into sections (id, class_id, name) values (1, 1, 'A')`;
     const [s] = await old`insert into students (school_id, admission_no, full_name, gender, section_id, joined_on) values (1, 'A-1', 'Old Student', 'male', 1, '2026-04-01') returning id`;
@@ -32,6 +33,16 @@ describe("migration ledger", () => {
     // Claiming a newer version than the database really has is refused.
     await expect(baseline(old, last, files)).rejects.toThrow(/does not match/);
     expect(await baseline(old, SUPPORTED.at(-1)!.name, files)).toHaveLength(SUPPORTED.length);
+    // A later baseline looks only at its own scratch copy, also when files between them copy data from tables that are already there.
+    const { db: later } = await freshDatabase();
+    const through = files.filter((f) => f.name < "0039");
+    for (const f of through) await later.unsafe(f.body);
+    await later`insert into schools (id, name, slug) values (1, 'Old School', 'old-school')`;
+    await later`insert into academic_years (school_id, name, starts_on, ends_on, is_current) values (1, '2026-27', '2026-04-01', '2027-03-31', true)`;
+    await later`insert into classes (id, school_id, name, grade_level) values (1, 1, 'Grade 5', 5)`;
+    await later`insert into sections (id, class_id, name) values (1, 1, 'A')`;
+    await later`insert into students (school_id, admission_no, full_name, gender, section_id, joined_on) values (1, 'A-1', 'Old Student', 'male', 1, '2026-04-01')`;
+    expect(await baseline(later, through.at(-1)!.name, files)).toHaveLength(through.length);
     expect(await migrate(old, files)).toEqual(files.slice(SUPPORTED.length).map((f) => f.name));
     await migrate(fresh, files);
     const [a, b] = [await fingerprint(old, "public"), await fingerprint(fresh, "public")];

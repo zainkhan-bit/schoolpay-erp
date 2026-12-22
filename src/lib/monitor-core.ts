@@ -57,8 +57,21 @@ export function signalChecks(s: Signals, opts: { backups: boolean; now: Date }):
     { key: "restore-failed", label: "Restore check failed", ok: !s.restore_failed, detail: s.restore_failed ? "The latest restore failed" : "No failed restore", route: "backup worker", since: s.restore_failed },
   ];
   if (opts.backups) checks.push(
-    { key: "backup-missed", label: "Backup missed", ok: hours(s.backup_verified) < LIMITS.backupHours, detail: s.backup_verified ? `Last verified backup ${Math.round(hours(s.backup_verified))} hours ago` : "No verified backup yet", route: "backup worker", since: s.backup_verified },
     { key: "restore-drill", label: "Restore drill due", ok: hours(s.restore_completed) < LIMITS.restoreDays * 24, detail: s.restore_completed ? `Last completed ${Math.round(hours(s.restore_completed) / 24)} days ago` : "No restore drill completed yet", route: "backup worker", since: s.restore_completed },
   );
   return checks;
 }
+
+export type BackupSignals = { schools: number; missing: number; oldest: string | null; copies_failed: number };
+/** Per school: one school without a backup is a problem even when all others have theirs. */
+export const backupChecks = (b: BackupSignals): Check[] => [
+  { key: "backup-missed", label: "Backup missed", ok: b.missing === 0, detail: b.missing ? `${b.missing} of ${b.schools} schools have no verified backup from the last ${LIMITS.backupHours} hours` : `All ${b.schools} schools have a recent verified backup`, route: "backup worker", since: b.oldest },
+  { key: "backup-copy", label: "Second copy of backups", ok: b.copies_failed === 0, detail: b.copies_failed ? `${b.copies_failed} backups have no second copy` : "No failed copy", route: "backup worker" },
+];
+
+export type UploadSignals = { waiting: number; oldest: string | null; failed: number; failed_since: string | null };
+/** A blocked file is the scan doing its work, so it is no alert. The school office is told about it in the app. */
+export const uploadChecks = (u: UploadSignals): Check[] => [
+  { key: "uploads-waiting", label: "Uploads waiting for a scan", ok: u.waiting === 0, detail: `${u.waiting} files waiting for over 30 minutes`, route: "upload scanner", since: u.oldest },
+  { key: "uploads-failed", label: "Uploads that could not be scanned", ok: u.failed === 0, detail: `${u.failed} files need another scan or have to be removed`, route: "upload scanner", since: u.failed_since },
+];

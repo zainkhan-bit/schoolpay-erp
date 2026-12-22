@@ -56,7 +56,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "Reports & Analytics",
         items: [
           { label: "Audit & health", href: "/platform/audit" },
-          { label: "Staged recovery", href: "/platform/backups" },
+          { label: "Backups & recovery", href: "/platform/backups" },
         ],
       },
       {
@@ -133,6 +133,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Users & invitations", href: "/admin/users" },
           { label: "Roles & permissions", href: "/admin/roles" },
           { label: "Biometric devices", href: "/admin/devices" },
+          { label: "Upload safety", href: "/admin/uploads" },
         ],
       },
       {

@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireUser } from "@/lib/auth";
 import { typeMatches } from "../file-type";
+import { DOCUMENT_TYPES, MAX_DOCUMENT } from "../upload-rules";
+import { scanSoon } from "../uploads";
 import { sql } from "@/lib/db";
 import { COMPLAINT_CATEGORIES, TICKET_CATEGORIES } from "@/lib/support-categories";
 
@@ -22,7 +24,7 @@ async function ticketFor(id: number) {
 async function readAttachment(form: FormData) {
   const f = form.get("attachment");
   if (!(f instanceof File) || f.size === 0) return undefined;
-  if (f.size > 2 * 1024 * 1024 || !["application/pdf", "image/jpeg", "image/png"].includes(f.type)) return null;
+  if (f.size > MAX_DOCUMENT || !DOCUMENT_TYPES.includes(f.type)) return null;
   const data = Buffer.from(await f.arrayBuffer());
   return typeMatches(data, f.type) ? { name: f.name.slice(0, 120), data } : null;
 }
@@ -48,6 +50,7 @@ export async function createTicket(form: FormData) {
     if (att) await tx`insert into support_attachments (ticket_id, name, data) values (${ticket.id}, ${att.name}, ${att.data})`;
     return ticket;
   });
+  if (att) scanSoon();
   await sql`select notify_platform('New support ticket', ${`${user.schoolName ?? "A school"}: ${d.data.subject}`}, ${`/support/${t.id}`})`;
   await audit(user, "ticket.created", "support_ticket", t.id, { category: d.data.category, priority: d.data.priority });
   redirect(`/support/${t.id}?created=1`);
@@ -66,6 +69,7 @@ export async function replyTicket(id: number, form: FormData) {
     const next = user.role === "super_admin" ? "pending" : t.status === "resolved" || t.status === "closed" ? t.status : "open";
     await tx`update support_tickets set status = ${next}, updated_at = now() where id = ${id}`;
   });
+  if (att) scanSoon();
   const notify = user.role === "super_admin" ? t.user_id : null;
   if (notify) await sql`insert into notifications (user_id, title, body, link) values (${notify}, 'Support replied', ${t.subject}, ${`/support/${id}`})`;
   await audit(user, "ticket.replied", "support_ticket", id);

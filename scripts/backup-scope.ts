@@ -8,7 +8,7 @@ const direct = [
   "notification_templates", "opening_balances", "passing_policies", "passing_policy_changes", "payment_accounts", "payment_exceptions", "payment_gateways", "payment_intents", "payment_proofs", "payment_requests", "payments", "payroll_runs", "promotion_cases", "promotion_events",
   "platform_invoices", "qr_sessions", "refunds", "result_holds", "role_permissions", "routes", "scheduled_report_runs", "school_settings",
   "staff_attendance", "student_leave", "student_transfers", "student_enrollments", "students", "subjects", "subscriptions",
-  "subscription_events", "support_tickets", "teacher_assignments", "trip_incidents", "trips", "user_identities", "users", "vehicles",
+  "subscription_events", "support_tickets", "teacher_assignments", "trip_incidents", "trips", "uploads", "user_identities", "users", "vehicles",
 ];
 
 export const schoolBackupScope: Readonly<Record<string, string>> = {
@@ -21,6 +21,8 @@ export const schoolBackupScope: Readonly<Record<string, string>> = {
   section_subjects: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",
   timetable_slots: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",
   application_checks: "exists (select 1 from applications a where a.id=r.application_id and a.school_id=$1)",
+  // A blocked file is not carried into a restored school.
+  upload_files: "exists (select 1 from uploads u where u.id=r.upload_id and u.school_id=$1 and u.status <> 'blocked')",
   application_files: "exists (select 1 from applications a where a.id=r.application_id and a.school_id=$1)",
   exam_marks: "exists (select 1 from exams e where e.id=r.exam_id and e.school_id=$1)",
   exam_schedule: "exists (select 1 from exams e where e.id=r.exam_id and e.school_id=$1)",

@@ -123,7 +123,9 @@ async function differences(db: postgres.Sql, files: Migration[]) {
   let missing: string[] = [];
   await db.begin(async (tx) => {
     await tx`create schema ${tx(scratch)}`;
-    await tx`select set_config('search_path', ${`${scratch}, ${path}`}, true)`;
+    // Without the real schema: a file that looks whether a table exists would find the real one and skip its own.
+    const others = path.split(",").map((p) => p.trim().replace(/^"|"$/g, "")).filter((p) => p && p !== "$user" && p !== schema);
+    await tx`select set_config('search_path', ${[scratch, ...others].join(", ")}, true)`;
     for (const f of files) await tx.unsafe(f.body);
     missing = [...(await fingerprint(tx, scratch))].filter((i) => !real.has(i)).sort();
     throw ROLLBACK;

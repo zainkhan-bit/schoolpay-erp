@@ -11,6 +11,7 @@ import { FIELDS, guessColumns, type SheetKind } from "../import-core";
 import { requirePermission } from "../permissions";
 import { rateLimit } from "../rate-limit";
 import { MAX_FILE, SpreadsheetError } from "../spreadsheet";
+import { quarantineSpreadsheet, takeSpreadsheet } from "../uploads";
 
 const HOME = "/move-from-excel", page = (id: number, query = "") => `${HOME}/${id}${query}`;
 /** The administrator prepares an import: it adds classes and students. */
@@ -31,17 +32,29 @@ export type UploadState = { error?: string } | undefined;
 export async function uploadFile(replaceId: number | null, _: UploadState, form: FormData): Promise<UploadState> {
   const user = await preparer(), file = form.get("file");
   if (!(file instanceof File) || !file.size) return { error: "Choose an .xlsx or .csv file." };
-  if (file.size > MAX_FILE) return { error: "The file is larger than 5 MB. Remove pictures and unused sheets, then try again." };
+  if (file.size > MAX_FILE) return { error: "The file is larger than 4 MB. Remove pictures and unused sheets, then try again." };
   if (!(await rateLimit(`import:${user.schoolId}`, 30, 3600))) return { error: "Many files were uploaded in the last hour. Try again later." };
-  const replace = replaceId ? await openBatch(user.schoolId, replaceId) : undefined;
+  if (replaceId) await openBatch(user.schoolId, replaceId);
+  // Nothing opens the file before the malware scan has called it clean.
+  const u = await quarantineSpreadsheet(user, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, replaceId);
+  if (u.status === "blocked") return { error: "The malware scan blocked this file. Check your computer for malware, then upload a clean copy." };
+  if (u.status !== "clean") redirect(`${HOME}?waiting=1`);
+  return openUpload(u.id);
+}
+
+/** Goes on with a spreadsheet that has passed the scan. It is handed over once, so a second click finds nothing to do. */
+export async function openUpload(uploadId: number): Promise<UploadState> {
+  const user = await preparer(), file = await takeSpreadsheet(user.schoolId, uploadId);
+  if (!file) redirect(HOME);
+  const replace = file.replaces ? await openBatch(user.schoolId, file.replaces) : undefined;
   let id: number | null;
-  try { id = await startBatch(user.schoolId, user.id, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, replace); } catch (e) {
+  try { id = await startBatch(user.schoolId, user.id, file, replace); } catch (e) {
     if (e instanceof SpreadsheetError) return { error: e.message };
     throw e;
   }
   if (!id) return { error: "This import has been approved, so its file can’t change." };
   await checkBatch(user.schoolId, (await getBatch(user.schoolId, id))!);
-  await audit(user, replace ? "import.file_replaced" : "import.uploaded", "import_batch", id, { file: file.name.slice(0, 160), bytes: file.size });
+  await audit(user, replace ? "import.file_replaced" : "import.uploaded", "import_batch", id, { file: file.name.slice(0, 160), bytes: file.bytes.length });
   redirect(page(id));
 }
 

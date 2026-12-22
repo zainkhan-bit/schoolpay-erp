@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useCallback, useEffect, useRef, useState } from "react";
-import { runImport, uploadFile, type Progress, type UploadState } from "@/lib/actions/import";
+import { openUpload, runImport, uploadFile, type Progress, type UploadState } from "@/lib/actions/import";
+import { MAX_TOGETHER } from "@/lib/upload-rules";
 import { Button } from "../ui/button";
+import { FileInput } from "../ui/file-input";
 import { Label, Notice } from "../ui/form";
 import { SubmitButton } from "../ui/submit";
 
@@ -12,11 +14,17 @@ export function UploadForm({ replace = null, label = "Upload and check" }: { rep
   return (
     <form action={action} className="space-y-3">
       {state?.error && <Notice tone="coral">{state.error}</Notice>}
-      <div><Label htmlFor="file">Excel (.xlsx) or CSV file, up to 5 MB</Label>
-        <input id="file" name="file" type="file" required accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="block w-full rounded-12 border border-line bg-paper p-2 text-[13px]" /></div>
+      <div><Label htmlFor="file">Excel (.xlsx) or CSV file, up to 4 MB</Label>
+        <FileInput id="file" name="file" maxEach={MAX_TOGETHER} required accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="block w-full rounded-12 border border-line bg-paper p-2 text-[13px]" /></div>
       <SubmitButton pendingText="Reading the file…">{label}</SubmitButton>
     </form>
   );
+}
+
+/** A file that was still being scanned when it was uploaded, and is clean now. */
+export function OpenUpload({ id }: { id: number }) {
+  const [state, action] = useActionState<UploadState>(openUpload.bind(null, id), undefined);
+  return <form action={action}>{state?.error && <Notice tone="coral">{state.error}</Notice>}<SubmitButton size="sm" pendingText="Reading the file…">Continue</SubmitButton></form>;
 }
 
 /** Runs the import piece by piece. Closing the page only pauses it: opening it again goes on with the next line. */

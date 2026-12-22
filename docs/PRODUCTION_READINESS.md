@@ -47,7 +47,7 @@ Never commit `.env*` files (ignored by `.gitignore`).
 | Tenant isolation | ✅ app layer + composite FKs · PostgreSQL policies for the website's role (0039), active after the switch in TENANT_ISOLATION.md |
 | Financial audit trail | ✅ `audit_log` (who) + `finance_events` (what changed, trigger-written, append-only) |
 | Idempotency | ✅ counter payments, checkout settlement, webhooks, invoice month generation, admission approval |
-| Backups | ✅ verified, encrypted school backups and a tested restore drill · ⚠ Supabase plan and PITR still to be verified, see RELEASES_AND_RECOVERY.md |
+| Backups | ✅ verified, encrypted school backups and a tested restore drill · ⚠ live Supabase is on the Free plan: no managed backups and no point-in-time recovery, see RELEASES_AND_RECOVERY.md |
 | Error monitoring | ⚠ Only Vercel logs. Add Sentry (or similar) with PII scrubbing. |
 | File storage | ⚠ Admission files in Postgres `bytea`; move to private object storage before scale. |
 | Email deliverability | ⚠ Needs a real SMTP / transactional provider with SPF/DKIM on the sending domain. |

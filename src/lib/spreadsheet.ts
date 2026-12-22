@@ -7,12 +7,12 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 export type Sheet = { name: string; rows: string[][] };
 export class SpreadsheetError extends Error {}
 
-export const MAX_FILE = 5 * 1024 * 1024, MAX_ROWS = 5000;
+export const MAX_FILE = 4 * 1024 * 1024, MAX_ROWS = 5000;
 const MAX_UNPACKED = 80 * 1024 * 1024, MAX_COLUMNS = 60, MAX_CELL = 500;
 
 export function readSpreadsheet(bytes: Uint8Array): Sheet[] {
   if (!bytes.length) throw new SpreadsheetError("The file is empty.");
-  if (bytes.length > MAX_FILE) throw new SpreadsheetError("The file is larger than 5 MB. Remove pictures and unused sheets, then try again.");
+  if (bytes.length > MAX_FILE) throw new SpreadsheetError("The file is larger than 4 MB. Remove pictures and unused sheets, then try again.");
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (!zip && bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new SpreadsheetError("This is an old .xls file or it has a password. In Excel choose Save As, Excel Workbook (.xlsx), without a password.");
   const sheets = (zip ? readXlsx(bytes) : [{ name: "CSV", rows: parseCsv(decode(bytes)) }]).map((s) => ({ ...s, rows: tidy(s.rows) })).filter((s) => s.rows.length > 1);

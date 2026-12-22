@@ -37,6 +37,7 @@ test.beforeAll(async () => {
     await db`insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, status) values (${s.id}, ${inv.id}, ${s.studentId}, ${receiptB}, 100, 'cash', 'completed')`;
     await db`insert into payment_intents (id, school_id, invoice_id, amount, gateway, created_by, mode, reference, method, status) values (${proofB}, ${s.id}, ${inv.id}, 100, 'Bank transfer', ${s.parent.id}, 'manual', ${proofB.slice(3)}, 'bank', 'processing')`;
     await db`insert into payment_proofs (intent_id, school_id, name, type, data) values (${proofB}, ${s.id}, 'slip.png', 'image/png', ${Buffer.from("89504e470d0a1a0a", "hex")})`;
+    await db`update uploads set status = 'clean' where id = (select upload_id from payment_proofs where intent_id = ${proofB})`;
   }
   const teacher = await a.teacher("Iso Teacher", "5A");
   const [root] = await db<{ id: number }[]>`select id from users where role = 'super_admin' and status = 'active' order by id limit 1`;
@@ -158,7 +159,8 @@ test("pages, downloads and exports stay inside the school and the role", async (
 });
 
 test("requests from two schools at the same time never mix", async ({ request }) => {
-  const rounds = Array.from({ length: 24 }, (_, i) => (i % 2 ? { who: tokens.accountantA, mine: invA.no, not: invB.no } : { who: tokens.adminB, mine: invB.no, not: invA.no }));
+  // As many downloads as one server process lets wait; one more would be told to come back (docs/CAPACITY.md).
+  const rounds = Array.from({ length: 20 }, (_, i) => (i % 2 ? { who: tokens.accountantA, mine: invA.no, not: invB.no } : { who: tokens.adminB, mine: invB.no, not: invA.no }));
   for (const [r, x] of await Promise.all(rounds.map(async (x) => [await (await get(request, x.who, "/accountant/fees/export")).text(), x] as const))) {
     expect(r).toContain(x.mine);
     expect(r).not.toContain(x.not);

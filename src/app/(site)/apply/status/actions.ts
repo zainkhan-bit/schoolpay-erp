@@ -8,6 +8,8 @@ import { hashToken } from "@/lib/auth";
 import { asPublic, sql, withSchool } from "@/lib/db";
 import { queueDirect } from "@/lib/delivery";
 import { typeMatches } from "@/lib/file-type";
+import { DOCUMENT_TYPES, MAX_DOCUMENT, MAX_TOGETHER } from "@/lib/upload-rules";
+import { scanSoon } from "@/lib/uploads";
 import { limitByIp } from "@/lib/rate-limit";
 
 const ACCESS = "sp_application_access";
@@ -67,7 +69,7 @@ export async function submitApplicationCorrections(form: FormData) {
   const files = form.getAll("documents").filter((f): f is File => f instanceof File && f.size > 0);
   const note = String(form.get("note") ?? "").trim();
   if (note.length > 500 || (!note && !files.length) || files.length > 3 ||
-    files.some((f) => f.size > 2097152 || !["application/pdf", "image/jpeg", "image/png"].includes(f.type))) redirect(`${PAGE}?error=files`);
+    files.reduce((n, f) => n + f.size, 0) > MAX_TOGETHER || files.some((f) => f.size > MAX_DOCUMENT || !DOCUMENT_TYPES.includes(f.type))) redirect(`${PAGE}?error=files`);
   const documents = await Promise.all(files.map(async (f) => ({ name: f.name.slice(0, 120), mime: f.type, size: f.size, data: Buffer.from(await f.arrayBuffer()) })));
   if (documents.some((file) => !typeMatches(file.data, file.mime))) redirect(`${PAGE}?error=files`);
   const school = await codeSchool(token);
@@ -88,5 +90,6 @@ export async function submitApplicationCorrections(form: FormData) {
       from users where school_id = ${app.school_id} and role = 'school_admin' and status = 'active'`;
     return true;
   }));
+  if (changed && documents.length) scanSoon();
   redirect(`${PAGE}?${changed ? "updated=1" : "error=closed"}`);
 }

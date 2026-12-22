@@ -12,6 +12,8 @@ import { demoGateway } from "../gateways/demo";
 import { appUrl } from "../mailer";
 import { applyReport, recheckAttempt } from "../online-payments";
 import { typeMatches } from "../file-type";
+import { DOCUMENT_TYPES, MAX_DOCUMENT } from "../upload-rules";
+import { scanSoon } from "../uploads";
 import { gatewayForAttempt, methodName, accountLabel, noteProviderAnswer, transferKey } from "../payment-accounts";
 import { rateLimit } from "../rate-limit";
 import { getSetting } from "../settings";
@@ -171,9 +173,9 @@ export async function submitTransfer(invoiceNo: string, id: string, form: FormDa
   const file = form.get("proof");
   let proof: { name: string; type: string; data: Buffer } | null = null;
   if (file instanceof File && file.size > 0) {
-    if (file.size > 2 * 1024 * 1024) redirect(`${at}&error=proof`);
+    if (file.size > MAX_DOCUMENT) redirect(`${at}&error=proof`);
     const data = Buffer.from(await file.arrayBuffer());
-    if (!["application/pdf", "image/png", "image/jpeg"].includes(file.type) || !typeMatches(data, file.type)) redirect(`${at}&error=proof`);
+    if (!DOCUMENT_TYPES.includes(file.type) || !typeMatches(data, file.type)) redirect(`${at}&error=proof`);
     proof = { name: file.name.slice(0, 120), type: file.type, data };
   }
   const error = await sql.begin(async (tx) => {
@@ -191,6 +193,7 @@ export async function submitTransfer(invoiceNo: string, id: string, form: FormDa
   });
   if (error === "session") redirect(`${back}/pending?intent=${id}`);
   if (error) redirect(`${at}&error=${error}`);
+  if (proof) scanSoon();
   await audit(user, "checkout.transfer_submitted", "payment_intent", id, { method: a.gateway, reference, proof: Boolean(proof) });
   redirect(`${back}/pending?intent=${id}&submitted=1`);
 }
