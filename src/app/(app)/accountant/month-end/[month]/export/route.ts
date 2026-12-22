@@ -1,3 +1,4 @@
+import { bounded } from "@/lib/bounded";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateTime } from "@/lib/format";
@@ -6,7 +7,7 @@ import { blocks, isMonth, ISSUES, LINES, MONEY, monthLabel, netReceived, RECEIVA
 import { writeXlsx, XLSX_TYPE, type OutCell } from "@/lib/spreadsheet";
 
 /** The month as a workbook: summary, issues and every entry. ?version gives an approved version exactly as it was approved. */
-export async function GET(req: Request, { params }: RouteContext<"/accountant/month-end/[month]/export">) {
+export const GET = bounded(async (req: Request, { params }: RouteContext<"/accountant/month-end/[month]/export">) => {
   const user = await requireSchoolUser(["accountant", "school_admin"]), month = (await params).month, wanted = Number(new URL(req.url).searchParams.get("version")) || 0;
   if (!isMonth(month)) return new Response("Not found", { status: 404 });
   const [row] = await monthRows(user.schoolId, month), v = wanted && row ? await versionDetail(user.schoolId, row.id, wanted) : null;
@@ -28,4 +29,4 @@ export async function GET(req: Request, { params }: RouteContext<"/accountant/mo
     { name: "Open issues", rows: [["Issue", "Treatment", "Reference", "Date", "Amount", "Details", "Reason for carrying it forward"], ...issues], widths: [40, 18, 24, 12, 14, 40, 50] },
     { name: "History", rows: [["When", "What", "Who", "Reason"], ...events.map((e) => [dateTime(e.created_at), e.action, e.user_name, e.reason])], widths: [24, 14, 24, 60] },
   ]), { headers: { "content-type": XLSX_TYPE, "content-disposition": `attachment; filename="fee-month-${month}-${v ? `v${v.version}` : "draft"}.xlsx"`, "cache-control": "no-store" } });
-}
+});

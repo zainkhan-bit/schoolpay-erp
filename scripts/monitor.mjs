@@ -26,7 +26,7 @@ const JOURNEYS = [
   { key: "page-results", label: "Results page", who: "parent", path: "/parent/results", expect: ["Monitor Student", "Monitor Examination", "Monitor Subject"] },
   { key: "page-reconciliation", label: "Accountant reconciliation page", who: "accountant", path: "/accountant/reconciliation", expect: ["Payment reconciliation", "Import bank statement"] },
 ];
-const BROKEN = ["Couldn’t finish that", "We couldn’t find that page", "Something went wrong"];
+const BROKEN = ["Couldn’t finish that", "We couldn’t find that page", "Something went wrong", "SchoolPay is very busy"];
 
 class Failure extends Error { constructor(message, reference) { super(message); this.reference = reference; } }
 

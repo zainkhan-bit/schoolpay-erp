@@ -1,5 +1,6 @@
 "use server";
 
+import { heavyWork } from "@/lib/bounded";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -70,7 +71,7 @@ export async function generateInvoices(form: FormData) {
   const period = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const due = `${d.data.month}-${String(d.data.due_day).padStart(2, "0")}`;
   const made: number[] = [], { today } = await schoolClock(user.schoolId);
-  const n = await sql.begin(async (tx) => {
+  const n = await heavyWork(() => sql.begin(async (tx) => {
     // One run at a time per school, so two clicks or two accountants can't bill a month twice. Students who already have an invoice
     // for the month, for example from their admission, are left out, and a later run only adds those who joined since.
     await tx`select pg_advisory_xact_lock(hashtext('schoolpay.invoice_run'), ${user.schoolId})`;
@@ -97,7 +98,7 @@ export async function generateInvoices(form: FormData) {
       for (let j = 0; j < lines.length; j += 5000) await tx`insert into invoice_lines ${tx(lines.slice(j, j + 5000))}`;
     }
     return rows.length;
-  });
+  }));
   if (n < 0) redirect(`/accountant/invoices?error=exists&period=${encodeURIComponent(period)}`);
   // tell every family that the voucher is out (one alert per child)
   await sql`

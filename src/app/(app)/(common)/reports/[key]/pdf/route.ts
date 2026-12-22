@@ -1,3 +1,4 @@
+import { bounded } from "@/lib/bounded";
 import { permittedReportFilters } from "@/lib/report-access";
 import { audit, getUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -5,7 +6,7 @@ import { rangeText } from "@/components/ui/filter-bar";
 import { buildReportPdf } from "@/lib/pdf-report";
 import { readReportFilters, reportFor } from "@/lib/reports";
 
-export async function GET(req: Request, { params }: { params: Promise<{ key: string }> }) {
+export const GET = bounded(async (req: Request, { params }: { params: Promise<{ key: string }> }) => {
   const user = await getUser();
   const def = reportFor((await params).key);
   if (!user?.schoolId || !def || !def.roles.includes(user.role)) return new Response("Forbidden", { status: 403 });
@@ -17,4 +18,4 @@ export async function GET(req: Request, { params }: { params: Promise<{ key: str
   const bytes = await buildReportPdf({ school: school?.name ?? "School", title: def.title, period: rangeText(range), generatedBy: user.name, ...res });
   await audit(user, "report.exported", "report", def.key, { ...f, format: "pdf" });
   return new Response(Buffer.from(bytes), { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${def.key}-${range.from || range.to ? `${f.from}-to-${f.to}` : "all-time"}.pdf"` } });
-}
+});

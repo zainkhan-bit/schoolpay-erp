@@ -15,6 +15,8 @@ export default function SegmentError({ error, retry }: { error: unknown; retry: 
   const [offline, setOffline] = useState(false);
   const digest = error instanceof Error && "digest" in error ? String((error as { digest?: string }).digest ?? "") : "";
 
+  const busy = digest === "BUSY";
+
   useEffect(() => {
     console.error(error);
     try { sessionStorage.setItem(ERROR_FLAG, String(Date.now())); } catch {}
@@ -31,12 +33,13 @@ export default function SegmentError({ error, retry }: { error: unknown; retry: 
       <div className="flex items-start gap-3 rounded-16 border border-coral bg-coral-soft p-5">
         <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-coral-ink text-[14px] font-bold text-paper">!</span>
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-bold text-ink">{offline ? "You’re offline" : "Couldn’t finish that"}</p>
+          <p className="text-[15px] font-bold text-ink">{offline ? "You’re offline" : busy ? "SchoolPay is very busy" : "Couldn’t finish that"}</p>
           <p className="mt-1 text-[12px] text-[#7a2e1d]">
             {offline
               ? "Your work is safe. We’ll try again as soon as your connection is back."
+              : busy ? "Wait a few seconds, then retry. If you were saving something, look first whether it is already there."
               : "Your work is safe: unsaved form drafts are kept on this device. Check your connection and try again."}
-            {digest && <> Reference <span className="font-mono">{digest}</span>.</>}
+            {digest && !busy && <> Reference <span className="font-mono">{digest}</span>.</>}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button

@@ -1,10 +1,11 @@
+import { bounded } from "@/lib/bounded";
 import { NextResponse } from "next/server";
 import { audit, requireUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { sql } from "@/lib/db";
 import { auditFilter } from "../filter";
 
-export async function GET(req: Request) {
+export const GET = bounded(async (req: Request) => {
   const user = await requireUser(["super_admin"]);
   const sp = Object.fromEntries(new URL(req.url).searchParams);
   const { where } = auditFilter(sp);
@@ -14,4 +15,4 @@ export async function GET(req: Request) {
   await audit({ id: user.id, schoolId: null }, "audit.exported", "audit_log", "", { rows: rows.length, ...sp }, "warning");
   const csv = toCsv(["Time", "School", "User", "Action", "Entity", "Entity ID", "Severity", "IP", "Details"], rows.map((r) => [r.created_at, r.school ?? "Platform", r.actor ?? "System", r.action, r.entity, r.entity_id, r.severity, r.ip, JSON.stringify(r.details)]));
   return new NextResponse(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="audit-log.csv"` } });
-}
+});

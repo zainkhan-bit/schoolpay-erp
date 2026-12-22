@@ -1,3 +1,4 @@
+import { callback } from "@/lib/bounded";
 import { z } from "zod";
 import { asWorker, sql, withSchool } from "@/lib/db";
 import { settleIntent, verifyWebhookSignature, WEBHOOK_PROVIDERS } from "@/lib/finance";
@@ -18,9 +19,9 @@ const eventSchema = z.object({
  * Verified (HMAC + timestamp), stored once per provider event id (retries are acknowledged, never re-applied),
  * matched to the checkout intent by id, gateway and exact amount, then settled atomically.
  */
-export async function POST(req: Request, ctx: RouteContext<"/api/payments/webhook/[provider]">) {
+export const POST = callback(async (req: Request, ctx: RouteContext<"/api/payments/webhook/[provider]">) => {
   return asWorker(() => receive(req, ctx));
-}
+});
 
 async function receive(req: Request, ctx: RouteContext<"/api/payments/webhook/[provider]">) {
   const { provider } = await ctx.params;

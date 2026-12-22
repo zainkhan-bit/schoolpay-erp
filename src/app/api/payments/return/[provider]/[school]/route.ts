@@ -1,3 +1,4 @@
+import { callback } from "@/lib/bounded";
 import { sql, withSchool } from "@/lib/db";
 import { appUrl } from "@/lib/mailer";
 import { applyReport, finishNotification, recheckAttempt, recordNotification } from "@/lib/online-payments";
@@ -11,13 +12,13 @@ export const maxDuration = 30;
  * provider, then shows the status page. A signed "failed" or "cancelled" may close the attempt, because that moves no money
  * and a later confirmation is still accepted.
  */
-export async function POST(req: Request, ctx: RouteContext<"/api/payments/return/[provider]/[school]">) {
+export const POST = callback(async (req: Request, ctx: RouteContext<"/api/payments/return/[provider]/[school]">) => {
   const params = await ctx.params;
   const call = await readCallback(req, params, "return");
   const go = async (path: string) => Response.redirect(`${await appUrl()}${path}`, 303);
   if (!call.schoolId) return new Response("Not found", { status: call.ok ? 404 : call.status });
   return go(await withSchool(call.schoolId, () => statusPath(call)));
-}
+}, true);
 
 async function statusPath(call: Awaited<ReturnType<typeof readCallback>>) {
   let reference = call.ok ? undefined : call.reference;

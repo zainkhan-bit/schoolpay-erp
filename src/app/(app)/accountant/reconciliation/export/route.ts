@@ -1,3 +1,4 @@
+import { bounded } from "@/lib/bounded";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { CHANNELS, readRecon, reconAttempts, reconPayments } from "@/lib/queries/reconciliation";
@@ -5,7 +6,7 @@ import { CHANNELS, readRecon, reconAttempts, reconPayments } from "@/lib/queries
 const LIMIT = 10_000;
 
 /** The transactions or attempts on screen, with the same filters, as a spreadsheet. */
-export async function GET(req: Request) {
+export const GET = bounded(async (req: Request) => {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const f = await readRecon(user.schoolId, Object.fromEntries(new URL(req.url).searchParams));
   // Timestamps are written in the school's own time zone, so a row's date agrees with the date filter.
@@ -24,4 +25,4 @@ export async function GET(req: Request) {
   }
   await audit(user, "export.reconciliation", "report", "statement.csv", { count, view: f.view });
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${f.view === "attempts" ? "payment-attempts" : "statement"}-${f.range.today}.csv"` } });
-}
+});

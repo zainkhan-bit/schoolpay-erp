@@ -1,9 +1,10 @@
+import { bounded } from "@/lib/bounded";
 import { requirePermission } from "@/lib/permissions";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { sql } from "@/lib/db";
 
-export async function GET(req: Request) {
+export const GET = bounded(async (req: Request) => {
   const user = await requireSchoolUser(["transport_manager", "school_admin"]);
   await requirePermission(user, "transport.manage");
   const id = Number(new URL(req.url).searchParams.get("trip"));
@@ -16,4 +17,4 @@ export async function GET(req: Request) {
   await audit(user, "export.trip_log", "trip", id);
   const csv = toCsv(["Trip", "Date", "Vehicle", "Student", "Admission no", "Stop", "Status", "Time", "Note"], rows.map((r) => [`${t.code} ${t.direction}`, t.trip_date, t.reg_no, r.full_name, r.admission_no, r.stop ?? "", r.status ?? "not marked", r.at ?? "", r.note ?? ""]));
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="trip-${t.code}-${t.trip_date}-${t.direction}.csv"` } });
-}
+});

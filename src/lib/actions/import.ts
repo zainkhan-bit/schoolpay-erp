@@ -1,5 +1,6 @@
 "use server";
 
+import { heavyWork } from "@/lib/bounded";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -126,7 +127,7 @@ export type Progress = { ready: number; failed: number; imported: number; total:
 /** Imports for a few seconds and says how far it got. The page calls it until nothing is left. */
 export async function runImport(id: number): Promise<Progress> {
   const user = await money();
-  const p = await importSome(user.schoolId, user.id, id);
+  const p = await heavyWork(() => importSome(user.schoolId, user.id, id));
   if (p?.finished) await audit(user, "import.finished", "import_batch", id, { imported: p.imported });
   if (!p || !p.ready) for (const path of ["/admin/students", "/accountant", page(id)]) revalidatePath(path);
   return p;

@@ -1,10 +1,11 @@
+import { bounded } from "@/lib/bounded";
 import { audit, getUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { can } from "@/lib/permissions";
 import { getFeeRecords, readFeeFilter } from "@/lib/queries/fee-records";
 
 /** CSV of every fee record matching the filters on the page, with the same totals. */
-export async function GET(req: Request) {
+export const GET = bounded(async (req: Request) => {
   const user = await getUser();
   if (!user?.schoolId || !["accountant", "school_admin"].includes(user.role) || !(await can(user, "reports.view"))) return new Response("Forbidden", { status: 403 });
   const { filter: f } = await readFeeFilter(user.schoolId, Object.fromEntries(new URL(req.url).searchParams));
@@ -22,4 +23,4 @@ export async function GET(req: Request) {
       ]);
   const name = f.basis === "balance" ? `fees-balance-${f.asOf}` : `fees-by-${f.basis === "paid" ? "payment" : "due"}-date${f.range.from ? `-${f.range.from}` : ""}${f.range.to ? `-to-${f.range.to}` : ""}`;
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}.csv"`, "cache-control": "no-store" } });
-}
+});

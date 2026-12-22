@@ -1,10 +1,11 @@
+import { bounded } from "@/lib/bounded";
 import { NextResponse } from "next/server";
 import { audit, requireUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { sql } from "@/lib/db";
 import { listTenants } from "@/lib/queries/platform";
 
-export async function GET(_: Request, { params }: RouteContext<"/platform/schools/[id]/report">) {
+export const GET = bounded(async (_: Request, { params }: RouteContext<"/platform/schools/[id]/report">) => {
   const user = await requireUser(["super_admin"]);
   const id = Number((await params).id);
   const t = (await listTenants()).find((x) => x.id === id);
@@ -17,4 +18,4 @@ export async function GET(_: Request, { params }: RouteContext<"/platform/school
   ];
   await audit({ id: user.id, schoolId: id }, "tenant.report_downloaded", "school", id);
   return new NextResponse(toCsv(["Field", "Value"], rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="tenant-${id}-report.csv"` } });
-}
+});

@@ -255,6 +255,7 @@ test("a transfer to an account the school has since disabled can still be report
   await family.reload();
   await expect(family.getByText("The school no longer uses this account")).toBeVisible();
   await submit(family, "WAL-7001");
+  await expect.poll(async () => (await attempt(inv.id)).transfer_ref).toBe("WAL-7001"); // saved before the accountant looks
   await confirm(desk, "WAL-7001", 900);
   await expect(desk.getByText("Transfer confirmed")).toBeVisible();
   expect(await attempt(inv.id)).toMatchObject({ status: "succeeded", account_id: walletId });
