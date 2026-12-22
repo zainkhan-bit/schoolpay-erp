@@ -1,6 +1,7 @@
 import { sql } from "../db";
 import { todayISO } from "../format";
 import { sectionOn } from "../school-filters";
+import { possibleSections } from "./teacher";
 import type { SessionUser } from "../auth";
 
 /** Every bulk print loads a whole class (or school) in a fixed number of queries, never one query per student. */
@@ -23,7 +24,7 @@ export async function printableSections(user: SessionUser & { schoolId: number }
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students
     from sections se join classes c on c.id = se.class_id
     where c.school_id = ${user.schoolId}
-      ${user.role === "teacher" ? sql`and exists (select 1 from employees e where e.user_id = ${user.id} and acts_for_section(e.id, se.id, ${todayISO()}))` : sql``}
+      ${user.role === "teacher" ? sql`and case when se.id in ${possibleSections(sql`select id from employees where user_id = ${user.id}`, todayISO())} then exists (select 1 from employees e where e.user_id = ${user.id} and acts_for_section(e.id, se.id, ${todayISO()})) else false end` : sql``}
     order by c.grade_level nulls last, c.name, se.name`;
 }
 

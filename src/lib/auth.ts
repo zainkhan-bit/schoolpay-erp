@@ -117,10 +117,15 @@ export async function requireUser(roles?: Role[]): Promise<SessionUser> {
  * individual action can forget the check. Reading and exporting keep working; nothing is deleted.
  * Billing actions pass `allowLapsed` so the school can renew.
  */
+/** A form being sent: by the page's JavaScript (its own header), or by the browser itself before that has loaded. */
+async function sendsForm() {
+  const h = await headers();
+  return h.has("next-action") || /^(multipart\/form-data|application\/x-www-form-urlencoded)/i.test(h.get("content-type") ?? "");
+}
 export async function requireSchoolUser(roles?: Role[], opts: { allowLapsed?: boolean } = {}) {
   const user = await requireUser(roles);
   if (!user.schoolId) redirect(roleConfig[user.role].home);
-  if (user.readOnly && !opts.allowLapsed && (await headers()).has("next-action")) redirect("/subscription-lapsed");
+  if (user.readOnly && !opts.allowLapsed && (await sendsForm())) redirect("/subscription-lapsed");
   return user as SessionUser & { schoolId: number };
 }
 
