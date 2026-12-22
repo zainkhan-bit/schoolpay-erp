@@ -1,5 +1,5 @@
 /** After checkout: late answers, checks that didn't run, and following one payment from checkout to receipt. */
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { onlineSchool, openHostedPage, signInAs, sim, SIMULATOR, type OnlineSchool } from "./online-school";
 import { db } from "./test-school";
 
@@ -7,6 +7,7 @@ test.skip(!SIMULATOR, "Needs the JazzCash simulator (npm run payments:simulator)
 test.describe.configure({ mode: "serial" });
 let a: OnlineSchool;
 test.beforeAll(async () => { a = await onlineSchool("follow-up"); });
+const lateJobs = async (request: APIRequestContext) => ((await (await request.get("/api/monitor", { headers: { authorization: "Bearer e2e-monitor-secret" } })).json()).checks as { key: string; ok: boolean }[]).filter((c) => !c.ok).map((c) => c.key);
 const auth = { headers: { authorization: "Bearer e2e-cron-secret" } };
 
 test("a missed recheck is reported, and the next run posts the payment once", async ({ page, browser, request }) => {
@@ -17,7 +18,7 @@ test("a missed recheck is reported, and the next run posts the payment once", as
   await sim("order", { reference, outcome: "paid" });
   await db`update payment_intents set next_check_at = now() - interval '1 hour', checked_at = null where reference = ${reference}`;
   await db`update job_runs set started_at = started_at - interval '2 hours', finished_at = finished_at - interval '2 hours' where job = 'payments'`;
-  expect((await (await request.get("/api/health")).json()).late).toContain("payments");
+  expect(await lateJobs(request)).toContain("job-payments");
   const office = await browser.newPage();
   await signInAs(office, a.accountant);
   await office.goto("/accountant/reconciliation");
@@ -27,8 +28,7 @@ test("a missed recheck is reported, and the next run posts the payment once", as
   for (const r of runs) expect(r.status()).toBe(200);
   await expect.poll(async () => (await a.state(inv.id)).status).toBe("paid");
   expect((await a.state(inv.id)).payments).toHaveLength(1);
-  const health = await (await request.get("/api/health")).json();
-  expect(health.late).not.toContain("payments");
+  expect(await lateJobs(request)).not.toContain("job-payments");
   await office.reload();
   await expect(office.getByText(/should have run by now/)).toHaveCount(0);
 

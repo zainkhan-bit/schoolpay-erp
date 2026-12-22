@@ -43,7 +43,7 @@ Each needs `Authorization: Bearer $CRON_SECRET`. Every run is recorded in `job_r
 1. `scripts/supabase-scheduler.sql`: Supabase's own scheduler (pg_cron and pg_net), every minute. Recommended. Run it once in the SQL editor after filling in the address and the secret.
 2. `.github/workflows/scheduled-jobs.yml`: every 5 minutes, often late, and GitHub pauses it in quiet repositories. Starts working when the repository variable `APP_URL` and the secret `CRON_SECRET` are set. Good as a second scheduler. Running both is safe.
 
-**Monitoring.** `/api/health` answers `"jobs": "ok"` or `"late"` with the names. Point an uptime monitor at it and alert on `late`. `/platform/audit` shows the last good run of each job. Accountants see a notice on Reconciliation when a payment waits for a check that should have run 30 minutes ago.
+**Monitoring.** `/api/health` answers `"jobs": "ok"` or `"late"`. The monitor names the job (docs/MONITORING.md). `/platform/audit` shows the last good run of each job. Accountants see a notice on Reconciliation when a payment waits for a check that should have run 30 minutes ago.
 
 An attempt is asked about after 1, 2, 5, 15 and 60 minutes, 6 hours and then daily, nine times. If the provider still gave no final answer, the exception **No final answer from the provider** asks a person to look in the provider's portal. A later answer closes it.
 

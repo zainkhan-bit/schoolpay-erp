@@ -1,4 +1,5 @@
 /** How the website sends one statement: with its school's context, committed before the caller goes on, and undone when it fails. */
+import { inspect } from "node:util";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { migrate } from "../../scripts/migrations";
 import { dropDatabases, freshDatabase } from "./database";
@@ -41,4 +42,18 @@ it("errors reach the caller, also the ones found at commit, and the connection s
     expect(await sql`select app_school() as school`).toMatchObject([{ school: 1 }]);
   });
   await expect(app.withSchool(0, () => app.sql`select 1`)).rejects.toThrow("needs a school id");
+});
+
+it("an error keeps its code and constraint, and loses the values PostgreSQL quotes", async () => {
+  await app.withSchool(1, async () => {
+    const secret = "ali.khan@example.com", all = async (run: () => PromiseLike<unknown>) => {
+      const e = await Promise.resolve().then(run).then(() => null, (x) => x);
+      expect(inspect(e) + String(e?.stack)).not.toContain("ali.khan");
+      return e as { code: string; constraint_name?: string; message: string };
+    };
+    await app.sql`insert into notes (school_id, body) values (1, ${secret})`;
+    expect(await all(() => app.sql`insert into notes (school_id, body) values (1, ${secret})`)).toMatchObject({ code: "23505", constraint_name: "notes_body_key" });
+    expect(await all(() => app.sql.begin((tx) => tx`insert into notes (school_id, body) values (1, ${secret})`))).toMatchObject({ code: "23505" });
+    expect(await all(() => app.sql`select ${secret}::text::int`)).toMatchObject({ code: "22P02", message: "invalid input syntax for type integer" });
+  });
 });

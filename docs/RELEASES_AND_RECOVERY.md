@@ -36,7 +36,7 @@ build; and the browser tests in four parts. Everything uses a PostgreSQL inside 
 4. Production, with approval: `db:migrate -- status`, then `db:migrate`, *before* the deploy. Migrations only add, so the running version keeps working.
 5. Merge. Vercel deploys `main`. Run the smoke tests.
 
-**Smoke tests:** `/api/health` is `ok` with the expected `isolation`. Sign in as a school administrator, an accountant, a parent and the platform
+**Smoke tests:** `/api/health` is `ok` and `/platform/audit` shows every service healthy. Sign in as a school administrator, an accountant, a parent and the platform
 owner. Open Fee records, one receipt and one report. Look at Reconciliation for new exceptions. On staging only, also collect one fee at the counter and pay one invoice through the simulator.
 
 **When a release goes wrong:** a failed migration has already rolled itself back, and the old version is still running. For a fault in the

@@ -58,6 +58,19 @@ export const asWorker = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "wo
 export const SESSION_COOKIE = "sp_session";
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
+/**
+ * Takes stored values out of a database error before anything can log or show it. PostgreSQL quotes them in the detail, the
+ * context and the messages about unreadable input. The code, the constraint and the column stay: they are what code and operators need.
+ */
+export function withoutValues(e: unknown) {
+  if (!(e instanceof postgres.PostgresError)) return e;
+  // A new error, because the driver locks the text of the old one.
+  const message = /^22/.test(e.code) ? e.message.replace(/: [\s\S]*/, "") : e.message;
+  const clean = new postgres.PostgresError({ ...(e as object), message, detail: undefined, where: undefined, internal_query: undefined } as never);
+  clean.stack = e.stack?.split(e.message).join(message);
+  return clean;
+}
+
 /** The statement that gives a transaction its context. Everything in it is a checked number, a fixed word or a hex digest. */
 async function enter(): Promise<string> {
   const scope = scopes.getStore();
@@ -80,7 +93,7 @@ type Runnable = postgres.PendingQuery<postgres.Row[]> & { handler: ((q: unknown)
  * could read on another connection and miss what it had just written.
  */
 async function runScoped(real: postgres.Sql, q: Runnable) {
-  const resolve = q.resolve.bind(q), reject = q.reject.bind(q);
+  const resolve = q.resolve.bind(q), fail = q.reject.bind(q), reject = (e: unknown) => fail(withoutValues(e));
   let lease: postgres.ReservedSql | undefined;
   try {
     const context = await enter();
@@ -124,7 +137,7 @@ export const sql = new Proxy(function () {} as unknown as postgres.Sql, {
     const real = getPool();
     if (prop === "begin") return async (fn: (tx: postgres.TransactionSql) => unknown) => {
       const context = await enter();
-      return real.begin(async (tx) => { await tx.unsafe(context); return fn(tx); });
+      return real.begin(async (tx) => { await tx.unsafe(context); return fn(tx); }).catch((e) => { throw withoutValues(e); });
     };
     if (prop === "unsafe") return (...args: Parameters<postgres.Sql["unsafe"]>) => scoped(real, real.unsafe(...args));
     // These would run outside a school's context.

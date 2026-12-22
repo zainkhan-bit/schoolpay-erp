@@ -46,11 +46,11 @@ has no backup decision.
 
 The policies do nothing while the role still has `BYPASSRLS`, so the release and the switch are separate steps, and the switch can be undone at once.
 
-1. **Staging:** apply the migrations, deploy, then `alter role schoolpay_app nobypassrls;`. `/api/health` must answer `"isolation":"enforced"`.
+1. **Staging:** apply the migrations, deploy, then `alter role schoolpay_app nobypassrls;`. `/platform/audit` must say that school isolation is enforced (also in `/api/monitor`, key `isolation`).
 2. Run `scripts/test-e2e.sh tenant-isolation security` against a disposable copy, then the smoke tests in RELEASES_AND_RECOVERY.md on staging.
 3. **Production, with approval:** apply the migrations before the deploy (the code calls functions that 0039 creates). Leave the role as it is.
 4. When the release has run normally, make the switch outside school hours: `alter role schoolpay_app nobypassrls;`
-5. Check `/api/health`, sign in as one school, one parent and the platform owner, and watch the logs for `row-level security`.
+5. Check `/api/health` and `/platform/audit`, sign in as one school, one parent and the platform owner, and watch the logs for `row-level security`.
 6. **Undo, takes effect at once and needs no deploy:** `alter role schoolpay_app bypassrls;`
 
 The backup worker and `npm run db:migrate` connect as the database owner, not as `schoolpay_app`. With the restricted role the
