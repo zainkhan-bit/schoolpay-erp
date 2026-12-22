@@ -71,7 +71,7 @@ npm run build
 npm run start:cluster             # one server process per CPU core on $PORT (default 3000)
 npm run load-test -- mixed 50 20                     # needs a local copy with load data, see docs/CAPACITY.md
 ```
-Measured on a 4-core machine with the demo data: about 170 pages per second with 50 simultaneous users (typical page 230 ms), and 200 simultaneous users served with no errors. Single page renders take 8 to 30 ms on the server.
+Measured on a 4-core machine with 9,348 students: 300 active people clicking every 3 seconds met the limits. Method, conditions and limits: docs/CAPACITY.md.
 
 ## Project layout
 | Path | What lives there |

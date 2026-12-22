@@ -92,5 +92,19 @@ No request failed in any run of this table, at most 34 of 97 connections were us
 **First bottleneck.** With 200 teachers, the attendance page failed the limits (reads p95 3.0 s): one query ran two permission functions for every section of the school, 62 ms each time. It now finds the few possible sections first. The same run afterwards: reads p95 231 ms, writes 462 ms.
 The next limit is the processor, shared here by the app, the database and the load script. More workers or connections didn't help on 4 cores.
 
+### Everything together
+
+`node scripts/combined-rehearsal.mjs` runs the real cluster, monitor and load test on one local copy; only GitHub is a stand-in. 200 mixed sessions for 80 seconds, and after 20 seconds the results page was broken on purpose:
+
+| | Result on 22 December 2026 |
+| --- | --- |
+| Alert | One, 13.9 s after the page broke, with a round every 5 s (10 s of that is the second try). `/api/health` stayed 200 |
+| Recovery | Reported 9.7 s after the repair |
+| Failed requests | 175 of about 4,800: only the results page and the student list, which reads the same column. The alert for the error rate stays open until 15 minutes have passed |
+| Everything else | 60/s, reads p95 336 ms, writes p95 585 ms |
+| Books | 70 registers and 242 payments right, no wrong invoice, no repeated receipt, nothing in another school |
+
+In production the monitor runs every 5 minutes, so an alert can take that much longer. The uptime service on `/api/health` is faster for a full outage.
+
 **What these numbers don't say.** They hold for this computer and this data. The live site has more app instances but a much smaller database (0.5 GB memory, shared processor), so its capacity is still unknown.
 Measure it on a staging project with the same Supabase size before promising a number. Never run the script against the live site.

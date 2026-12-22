@@ -11,7 +11,7 @@ const base = process.env.LOAD_URL ?? "http://127.0.0.1:3200", url = process.env.
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url) || !/^http:\/\/(localhost|127\.0\.0\.1)/.test(base)) throw new Error("The load test only runs against a local, disposable copy");
 // Decided before the runs: a run passes when all of these hold.
 const LIMITS = { readP95: 2000, writeP95: 3000, errorRate: 0.01, connectionShare: 0.8 };
-const STOP_AT_ERRORS = 0.1;
+const STOP_AT_ERRORS = Number(process.env.LOAD_STOP_AT) || 0.1;
 const sql = postgres(url, { max: 4, onnotice: () => {}, types: { numeric: { to: 1700, from: [1700], serialize: String, parse: Number }, bigint: { to: 20, from: [20], serialize: String, parse: Number } } });
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
 const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8")).node;
