@@ -61,6 +61,7 @@ All demo accounts use the password `SchoolPay#2026`.
 ```bash
 npm run typecheck && npm run lint
 npm test                          # unit tests
+npm run test:db                   # migrations and restore drill, needs TEST_DATABASE_URL on a local server
 npm run test:e2e -- --trace off   # end-to-end, needs the demo data loaded
 ```
 
@@ -186,7 +187,7 @@ environment variables, callback addresses, testing and the go-live checklist are
 
 ## Audit remediation rollout
 
-Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Merchant accounts and online payment settings are described in docs/ONLINE_PAYMENTS.md. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
+Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. Releases, the migration ledger, backups and restores are described in docs/RELEASES_AND_RECOVERY.md, and school data isolation in docs/TENANT_ISOLATION.md. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Merchant accounts and online payment settings are described in docs/ONLINE_PAYMENTS.md. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
 
 Backup requests are durable queue records. Only a verified artifact appears as restorable, and audit-only legacy rows do not count as snapshots. Configure `BACKUP_PRIVATE_DIR` as an absolute path on a private local volume with mode 0700, `BACKUP_KEY_HEX` as a 32-byte key in hex, and `BACKUP_STAGING_URL` as a separate PostgreSQL database named `schoolpay_restore_*`. Run `npm run backup:work` from the project root on a scheduler. Keep the key and matching migrations available for recovery. The worker encrypts a school snapshot and rehearses recovery before marking it verified. A Super Admin must approve a school restore request. The worker restores it into a new staging schema listed on the platform backups screen. Retain or remove staging schemas under your operational recovery procedure. Restores leave the source database intact.
 
@@ -200,4 +201,4 @@ Automatic student profile retention is off until a School Admin enables it under
 
 Urdu workspace settings apply to the shared navigation, standard page headings, language preferences and bank import controls. English remains the fallback for untranslated workflow text. The school’s direction setting can override automatic right-to-left layout. Payroll and platform billing record verified or manually confirmed accounting outcomes within their existing role workflows.
 
-Production migration order keeps the existing main history through 0020 and installs the audit features as 0021–0030. Migrations are replayable on local audit databases. Encrypted snapshots made with the older migration catalog require the matching pre-merge worker for recovery.
+Production migration order keeps the existing main history through 0020 and installs the audit features as 0021–0030. Each migration is recorded once in `schema_migrations`. Encrypted snapshots made with the older migration catalog require the matching pre-merge worker for recovery.
