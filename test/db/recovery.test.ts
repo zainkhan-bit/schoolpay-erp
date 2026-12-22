@@ -71,9 +71,10 @@ describe("restore drill", () => {
     expect(await file(copy)).toBe(await file(db));
     expect((await copy`select outcome from payment_webhook_events where event_id = 'evt-drill'`).length).toBe(1);
     // Fee collection can go on: the next numbers don't repeat old ones.
-    const [n] = await copy<{ receipt: string; used: string; invoice: string }[]>`select nextval('receipt_no_seq')::text as receipt, (select max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::bigint) from payments)::text as used, next_platform_invoice_no() as invoice`;
+    const [n] = await copy<{ receipt: string; used: string; invoice: string; fee_invoice: string }[]>`select nextval('receipt_no_seq')::text as receipt, (select max(nullif(regexp_replace(receipt_no, '\\D', '', 'g'), '')::bigint) from payments)::text as used, next_platform_invoice_no() as invoice, next_invoice_no(2026) as fee_invoice`;
     expect(Number(n.receipt)).toBeGreaterThan(Number(n.used));
     expect((await copy`select 1 from platform_invoices where invoice_no = ${n.invoice}`).length).toBe(0);
+    expect((await copy`select 1 from invoices where invoice_no >= ${n.fee_invoice} and invoice_no like 'INV-2026-%' and length(invoice_no) = ${n.fee_invoice.length}`).length).toBe(0);
     await copy.end();
     expect(await everything(db)).toEqual(intact);
   });

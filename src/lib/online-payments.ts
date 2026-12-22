@@ -59,7 +59,7 @@ export async function postOnlinePayment(tx: Tx, p: { schoolId: number; invoiceId
     values (${p.schoolId}, ${p.invoiceId}, ${p.studentId}, ${receipt}, ${p.amount}, ${p.transfer ?? "online"}, ${p.reference}, 'completed', ${p.gateway}, ${p.key}, ${p.transfer ? p.userId ?? null : null}, ${Boolean(p.transfer)}) returning id`;
   await tx`update invoices set paid = paid + ${p.amount}::numeric, status = case when paid + ${p.amount}::numeric >= amount - discount + fine then 'paid' else 'partial' end where id = ${p.invoiceId}`;
   await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-    values (${p.schoolId}, current_date, ${`${p.transfer ? "Transfer" : "Online"} receipt ${receipt} (${p.gateway})`}, 'in', ${p.amount}, 'bank', 'payment', ${row.id}, ${p.userId ?? null})`;
+    values (${p.schoolId}, school_today(${p.schoolId}), ${`${p.transfer ? "Transfer" : "Online"} receipt ${receipt} (${p.gateway})`}, 'in', ${p.amount}, 'bank', 'payment', ${row.id}, ${p.userId ?? null})`;
   return { id: row.id, receipt };
 }
 
@@ -79,7 +79,7 @@ async function post(tx: Tx, a: Attempt, minor: number, providerRef: string, via:
   if (extra > 0) {
     // The school holds this money, so the bank side of the cash book must show it even though no invoice took it.
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type)
-      values (${a.school_id}, current_date, ${`Online payment above the balance, held (${a.gateway} ${a.reference ?? a.id})`}, 'in', ${fromMinorUnits(extra)}, 'bank', 'online_excess')`;
+      values (${a.school_id}, school_today(${a.school_id}), ${`Online payment above the balance, held (${a.gateway} ${a.reference ?? a.id})`}, 'in', ${fromMinorUnits(extra)}, 'bank', 'online_excess')`;
     await raise(tx, a, "excess", fromMinorUnits(extra), `${pkr(minor / 100)} was confirmed, but invoice ${inv?.invoice_no ?? ""} had ${pkr(due / 100)} left to pay.`);
   }
   const body = paid ? `${pkr(applied / 100)} received. Receipt ${paid.receipt}${extra > 0 ? `. ${pkr(extra / 100)} was more than the balance; the accounts office will contact you.` : ""}`
@@ -335,7 +335,7 @@ export async function postRefund(tx: Tx, refundId: number, schoolId: number, by:
       where id = ${rf.exception_id} returning reference`;
     label = `Refund of money held from ${e?.reference ?? "an online payment"}`;
   }
-  await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${schoolId}, current_date, ${label}, 'out', ${rf.amount}, 'bank', 'refund', ${refundId}, ${by.userId})`;
+  await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${schoolId}, school_today(${schoolId}), ${label}, 'out', ${rf.amount}, 'bank', 'refund', ${refundId}, ${by.userId})`;
   await tx`insert into notifications (user_id, title, body, link, category)
     select distinct i.created_by, 'Refund sent', ${`${pkr(rf.amount)} has been refunded to the account you paid from.`}, '/notifications', 'fees'
     from payment_intents i left join payment_exceptions e on e.intent_id = i.id where i.created_by is not null and (i.payment_id = ${rf.payment_id} or e.id = ${rf.exception_id})`;
@@ -344,7 +344,7 @@ export async function postRefund(tx: Tx, refundId: number, schoolId: number, by:
 
 export async function reopenInvoice(tx: Tx, invoiceId: number, schoolId: number, amount: number) {
   await tx`update invoices set paid = greatest(paid - ${amount}, 0),
-    status = case when status = 'void' then status when paid - ${amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end
+    status = case when status = 'void' then status when paid - ${amount} <= 0 then (case when due_on < school_today(${schoolId}) then 'overdue' else 'unpaid' end) else 'partial' end
     where id = ${invoiceId} and school_id = ${schoolId}`;
 }
 
@@ -381,7 +381,7 @@ export async function reverseReceipt(tx: Tx, paymentId: number, schoolId: number
   if (!p) return null;
   if (p.invoice_id) await reopenInvoice(tx, p.invoice_id, schoolId, p.amount);
   await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-    values (${schoolId}, current_date, ${`Reversal of ${p.receipt_no}`}, 'out', ${p.amount}, ${p.method === "cash" ? "cash" : "bank"}, 'reversal', ${p.id}, ${userId})`;
+    values (${schoolId}, school_today(${schoolId}), ${`Reversal of ${p.receipt_no}`}, 'out', ${p.amount}, ${p.method === "cash" ? "cash" : "bank"}, 'reversal', ${p.id}, ${userId})`;
   return p;
 }
 
@@ -428,7 +428,7 @@ export async function resolveException(id: number, schoolId: number, userId: num
       }
       const used = Math.min(held, due), left = Math.round((held - used) * 100) / 100;
       await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-        values (${schoolId}, current_date, ${`Held online money used for ${receipts.join(", ")}`}, 'out', ${used}, 'bank', 'online_excess', ${id}, ${userId})`;
+        values (${schoolId}, school_today(${schoolId}), ${`Held online money used for ${receipts.join(", ")}`}, 'out', ${used}, 'bank', 'online_excess', ${id}, ${userId})`;
       await close(`applied:${receipts.join(",")}`);
       if (left > 0) await tx`insert into payment_exceptions (school_id, intent_id, kind, amount, provider, reference, detail) values (${schoolId}, ${a.id}, 'excess', ${left}, ${a.gateway}, ${e.reference}, ${`Left over after ${receipts.join(", ")}.`})`;
       note = `Posted as ${receipts.join(", ")}.${left > 0 ? ` ${pkr(left)} is still held.` : ""}`;

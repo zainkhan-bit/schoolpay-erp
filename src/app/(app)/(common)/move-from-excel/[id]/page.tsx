@@ -27,7 +27,7 @@ const STATE: Record<RowState, { label: string; tone: Tone }> = { ready: { label:
 const STEPS = [["columns", "1. Columns"], ["classes", "2. Classes"], ["rows", "3. Lines"], ["cutover", "4. Cutover"]] as const;
 const ERR: Record<string, string> = {
   closed: "This import has been approved, so it can’t change any more.", class: "Give the new class a name, a grade number from 0 to 14, and a section.", approver: "An accountant has to approve the cutover.", checked: "Confirm that you compared the total with the school’s own books.",
-  open_rows: "Some lines still need a correction or a decision.", date: "Choose a cutover date in the current academic year, not in the future.", year: "Set the current academic year first.", total: "That total does not agree with the file. Find the difference before you go on.",
+  open_rows: "Some lines still need a correction or a decision.", date: "Choose a cutover date in the current academic year, not in the future.", closed_month: "The month of that cutover date is already closed. Choose a later date, or ask the administrator to reopen the month.", year: "Set the current academic year first.", total: "That total does not agree with the file. Find the difference before you go on.",
   note: "Say in the note why balances are left out, in at least 10 characters.", nothing: "No line is ready to import.", status: "Someone else already approved or cancelled this import.",
 };
 const KIND = { students: "Students", fees: "Fee structure", balances: "Opening balances", ignore: "Don’t import this sheet" };

@@ -72,7 +72,7 @@ export async function payRun(runId: number, form: FormData) {
       insert into expenses (school_id, category, vendor, description, amount, spent_on, method, status, submitted_by, approved_by)
       values (${user.schoolId}, 'Salaries', 'Staff payroll', ${`Salaries ${r.period}`}, ${total}, current_date, 'bank', 'paid', ${user.id}, ${user.id}) returning id`;
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-      values (${user.schoolId}, current_date, ${`Salaries ${r.period}`}, 'out', ${total}, 'bank', 'expense', ${ex.id}, ${user.id})`;
+      values (${user.schoolId}, school_today(${user.schoolId}), ${`Salaries ${r.period}`}, 'out', ${total}, 'bank', 'expense', ${ex.id}, ${user.id})`;
     await tx`insert into notifications (user_id, title, body, link)
       select e.user_id, 'Salary recorded', ${`Your payslip for ${r.period} is ready.`}, '/payslips/' || p.id
       from payslips p join employees e on e.id = p.employee_id where p.run_id = ${runId} and p.status = 'paid' and e.user_id is not null`;

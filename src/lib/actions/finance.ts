@@ -10,7 +10,9 @@ import { applyLateFees } from "../finance";
 import { gatewayForAttempt } from "../payment-accounts";
 import { postRefund, refundAttempt, reverseReceipt, sendRefund } from "../online-payments";
 import { getSetting, saveSetting } from "../settings";
-import { pkr, todayISO } from "../format";
+import { pkr } from "../format";
+import { closedThrough } from "../month-close";
+import { schoolClock } from "../school-filters";
 import { safePath } from "@/lib/safe-path";
 
 const FIN = ["school_admin", "accountant"] as const;
@@ -37,7 +39,9 @@ export async function addCashEntry(form: FormData) {
   const user = await fin();
   const d = z.object({ description: z.string().trim().min(3).max(120), direction: z.enum(["in", "out"]), amount: z.coerce.number().positive().max(10_000_000), account: z.enum(["cash", "bank"]), entry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`/accountant/cash-book?error=${String(d.error.issues[0]?.path[0] ?? "entry")}`);
-  if (d.data.entry_date > todayISO()) redirect("/accountant/cash-book?error=entry_date");
+  const [{ today }, closed] = await Promise.all([schoolClock(user.schoolId), closedThrough(user.schoolId)]);
+  if (d.data.entry_date > today) redirect("/accountant/cash-book?error=entry_date");
+  if (closed && d.data.entry_date <= closed) redirect("/accountant/cash-book?error=closed_month");
   await sql`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, created_by) values (${user.schoolId}, ${d.data.entry_date}, ${d.data.description}, ${d.data.direction}, ${d.data.amount}, ${d.data.account}, 'manual', ${user.id})`;
   await audit(user, "cash.entry_added", "cash_book", "", d.data);
   redirect(`/accountant/cash-book?date=${d.data.entry_date}&added=1`);
@@ -65,7 +69,7 @@ export async function generateInvoices(form: FormData) {
   const [y, m] = d.data.month.split("-").map(Number);
   const period = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const due = `${d.data.month}-${String(d.data.due_day).padStart(2, "0")}`;
-  const made: number[] = [];
+  const made: number[] = [], { today } = await schoolClock(user.schoolId);
   const n = await sql.begin(async (tx) => {
     // One run at a time per school, so two clicks or two accountants can't bill a month twice. Students who already have an invoice
     // for the month, for example from their admission, are left out, and a later run only adds those who joined since.
@@ -85,7 +89,7 @@ export async function generateInvoices(form: FormData) {
     for (let i = 0; i < rows.length; i += 1000) {
       const chunk = rows.slice(i, i + 1000);
       const ids = await tx<{ id: number; student_id: number }[]>`insert into invoices ${tx(chunk.map((r) => ({
-        school_id: user.schoolId, student_id: r.student_id, invoice_no: nos.get(r.student_id)!, period, issued_on: todayISO(), due_on: due, amount: r.amount, discount: r.discount, status: "unpaid",
+        school_id: user.schoolId, student_id: r.student_id, invoice_no: nos.get(r.student_id)!, period, issued_on: today, due_on: due, amount: r.amount, discount: r.discount, status: "unpaid",
       })))} returning id, student_id`;
       made.push(...ids.map((x) => x.id));
       const byStudent = new Map(ids.map((x) => [x.student_id, x.id]));
@@ -110,7 +114,7 @@ export async function generateInvoices(form: FormData) {
 
 export async function markOverdue() {
   const user = await fin();
-  const rows = await sql`update invoices set status = 'overdue' where school_id = ${user.schoolId} and status in ('unpaid','partial') and due_on < current_date returning id`;
+  const rows = await sql`update invoices set status = 'overdue' where school_id = ${user.schoolId} and status in ('unpaid','partial') and due_on < school_today(${user.schoolId}) returning id`;
   const fined = await applyLateFees(user.schoolId);
   await audit(user, "invoices.overdue_marked", "invoice", "", { count: rows.length, lateFees: fined });
   redirect(`/accountant/invoices?overdue=${rows.length}&fined=${fined}`);
@@ -161,7 +165,7 @@ export async function payExpense(id: number) {
   const user = await fin();
   const [e] = await sql<{ amount: number; method: string; vendor: string; category: string }[]>`update expenses set status = 'paid' where id = ${id} and school_id = ${user.schoolId} and status = 'approved' returning amount::float, method, vendor, category`;
   if (e) {
-    await sql`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, current_date, ${`${e.category} · ${e.vendor}`}, 'out', ${e.amount}, ${e.method === "cash" ? "cash" : "bank"}, 'expense', ${id}, ${user.id})`;
+    await sql`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, school_today(${user.schoolId}), ${`${e.category} · ${e.vendor}`}, 'out', ${e.amount}, ${e.method === "cash" ? "cash" : "bank"}, 'expense', ${id}, ${user.id})`;
     await audit(user, "expense.paid", "expense", id, { amount: e.amount });
   }
   redirect(`/accountant/expenses?paid=${id}`);

@@ -110,6 +110,7 @@ async function stagedCopy(data: Snapshot, name: string, keep: boolean): Promise<
           from ${tx(sequence.table_name)}`;
       }
       await tx`select setval('receipt_no_seq', greatest(1, coalesce(max(nullif(regexp_replace(receipt_no,'\\D','','g'),'')::bigint),0)), count(*) > 0) from payments`;
+      await tx`select setval('invoice_no_seq', greatest(1, coalesce(max((regexp_match(invoice_no, '^INV-\\d{4}-(\\d{1,9})$'))[1]::bigint),0)), count(*) > 0) from invoices where invoice_no ~ '^INV-\\d{4}-\\d{1,9}$'`;
       await tx`select setval('platform_invoice_no_seq', greatest(1, coalesce(max(nullif(regexp_replace(invoice_no,'\\D','','g'),'')::bigint),0)), count(*) > 0) from platform_invoices`;
       found = await recoveryTotals(tx, data.schoolId);
       const wrong = differences(data.totals, found);

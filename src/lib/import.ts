@@ -4,6 +4,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import * as core from "./import-core";
 import type { BalanceData, FeeData, RowState, SchoolSection, SheetKind, StudentData } from "./import-core";
+import { closedThrough } from "./month-close";
 import { lockPlacements, placementContext } from "./placement";
 import { schoolClock } from "./school-filters";
 import { readSpreadsheet } from "./spreadsheet";
@@ -214,7 +215,7 @@ export async function batchTotals(schoolId: number, batchId: number): Promise<To
   return t;
 }
 
-export type ApprovalError = "open_rows" | "date" | "year" | "total" | "note" | "nothing" | "status" | `limit:${string}`;
+export type ApprovalError = "open_rows" | "date" | "closed_month" | "year" | "total" | "note" | "nothing" | "status" | `limit:${string}`;
 /** The accountant confirms the cutover date and that the school's own total agrees with the file. Nothing can change after this. */
 export async function approveBatch(schoolId: number, userId: number, batch: Batch, p: { cutoverOn: string; sourceTotal: number; note: string }): Promise<{ ok: true } | { ok: false; error: ApprovalError }> {
   const { today } = await schoolClock(schoolId);
@@ -225,6 +226,8 @@ export async function approveBatch(schoolId: number, userId: number, batch: Batc
   const [year] = await sql<{ starts_on: string; ends_on: string }[]>`select starts_on::text, ends_on::text from academic_years where school_id = ${schoolId} and is_current order by starts_on desc limit 1`;
   if (!year) return no("year");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.cutoverOn) || Number.isNaN(Date.parse(p.cutoverOn)) || p.cutoverOn > today || p.cutoverOn < year.starts_on) return no("date");
+  const closed = await closedThrough(schoolId);
+  if (closed && p.cutoverOn <= closed) return no("closed_month");
   if (Math.round(p.sourceTotal * 100) !== Math.round(t.file_total * 100)) return no("total");
   if (t.skipped_total > 0 && p.note.trim().length < 10) return no("note");
   const limit = await checkLimit(schoolId, "students", t.new_students);

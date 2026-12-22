@@ -104,7 +104,7 @@ function readXlsx(bytes: Uint8Array): Sheet[] {
         if (col > 200) break;
         const type = attr(c[1], "t") ?? "n", body = c[2] ?? "", v = unescape(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)?.[1] ?? "");
         // A formula saved without its result must not pass for an empty cell: an opening balance would silently become 0.
-        cells[col] = /<f\b/.test(body) && !/<v\b/.test(body) ? "#NO RESULT" : type === "s" ? shared[Number(v)] ?? "" : type === "inlineStr" ? texts(body) : type === "b" ? (v === "1" ? "TRUE" : "FALSE")
+        cells[col] = /<f\b/.test(body) && v === "" && type !== "str" ? "#NO RESULT" : type === "s" ? shared[Number(v)] ?? "" : type === "inlineStr" ? texts(body) : type === "b" ? (v === "1" ? "TRUE" : "FALSE")
           : type === "str" || type === "e" || v === "" ? v : type === "d" ? v.slice(0, 10) : dateStyle[Number(attr(c[1], "s") ?? 0)] ? serialDate(Number(v), from1904) : plainNumber(v);
       }
       rows[no - 1] = Array.from(cells, (x) => x ?? "");
