@@ -29,12 +29,22 @@ export function passMark(scale: GradeBand[]) {
 
 const list = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));
 
+/** Exact comparison on whole numbers: 57 of 100 is 57%, not 56.99999999999999%. Marks have one decimal, percentages two. */
+export const meets = (marks: number, max: number, pass: number) => Math.round(marks * 10) * 10000 >= Math.round(pass * 100) * Math.round(max * 10);
+
+/** A percentage for people. It is never rounded up across the pass mark: 49.96% stays 49.96% when 50% is needed. */
+export function showPercent(percent: number, pass?: number | null) {
+  const short = percent.toFixed(1);
+  return `${pass != null && percent < pass && Number(short) >= pass ? (Math.floor(percent * 100 + 1e-6) / 100).toFixed(2) : short}%`;
+}
+
 /** What the final result says about one student. `expected` lists the subjects their section was examined in. */
-export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold | null; scale: GradeBand[]; subjectRule: SubjectRule }): Decision {
-  const { marks, scale } = input;
+export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold | null; scale: GradeBand[]; pass: number | null; subjectRule: SubjectRule }): Decision {
+  const { marks, scale, pass } = input;
   const done = marks.filter((m) => m.marks !== null);
   const total = done.reduce((s, m) => s + m.max, 0);
-  const percent = total > 0 ? (done.reduce((s, m) => s + m.marks!, 0) / total) * 100 : null;
+  const sum = done.reduce((s, m) => s + m.marks!, 0);
+  const percent = total > 0 ? (sum * 100) / total : null;
   const base = { percent, grade: gradeFor(percent, scale)?.grade ?? null, failed: [] as string[] };
   const pending = (code: string, reason: string): Decision => ({ ...base, outcome: "pending", code, reason });
 
@@ -45,11 +55,10 @@ export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold |
   const invalid = marks.filter((m) => m.max <= 0 || m.marks! < 0 || m.marks! > m.max).map((m) => m.subject);
   if (invalid.length) return pending("invalid_marks", `Marks are out of range in ${list(invalid)}`);
 
-  const pass = passMark(scale);
-  if (pass === null) return { ...base, outcome: "review", code: "no_pass_rule", reason: "The grading scale has no failing grade, so there is no pass mark to apply" };
-  const failed = marks.filter((m) => (m.marks! / m.max) * 100 < pass).map((m) => m.subject);
-  const said = `${percent!.toFixed(1)}%`;
-  if (percent! < pass) return { ...base, failed, outcome: "fail", code: "below_pass", reason: `Scored ${said}, below the pass mark of ${pass}%` };
+  if (pass === null) return pending("no_pass_rule", "Setup needed: no passing percentage is set for this academic year");
+  const failed = marks.filter((m) => !meets(m.marks!, m.max, pass)).map((m) => m.subject);
+  const said = showPercent(percent!, pass);
+  if (!meets(sum, total, pass)) return { ...base, failed, outcome: "fail", code: "below_pass", reason: `Scored ${said}, below the pass mark of ${pass}%` };
   if (failed.length && input.subjectRule !== "ignore") {
     const reason = `Passed overall with ${said} but was below ${pass}% in ${list(failed)}`;
     return { ...base, failed, outcome: input.subjectRule === "fail" ? "fail" : "review", code: "failed_subjects", reason };
@@ -58,8 +67,8 @@ export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold |
 }
 
 /** Changes whenever the result changes, so a correction is noticed and an unchanged re-run is not. */
-export const fingerprint = (marks: Mark[], hold?: Hold | null) =>
-  JSON.stringify([hold ? hold.kind : "", ...marks.map((m) => [m.subject, m.marks, m.max]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+export const fingerprint = (marks: Mark[], hold?: Hold | null, policy = "") =>
+  JSON.stringify([policy, hold ? hold.kind : "", ...marks.map((m) => [m.subject, m.marks, m.max]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
 
 export type SectionInfo = { id: number; name: string; class_id: number; class_name: string; grade: number; capacity: number; taken: number };
 export type Destination = { section: SectionInfo } | { final: true } | { code: string; reason: string };

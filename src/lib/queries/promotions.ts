@@ -64,12 +64,12 @@ export async function yearSummary(schoolId: number, yearId: number) {
 
 export type CaseDetail = CaseListRow & {
   outcome: string; failed_subjects: string[]; from_year: string; from_year_id: number; from_grade: number | null; from_section_id: number | null; to_year_id: number | null; to_section_id: number | null; to_enrollment_id: number | null;
-  exam: string | null; exam_id: number | null; exam_status: string | null; overridden_rule: string; decision_reason: string; student_status: string; class_now: string | null; hold: string | null;
+  exam: string | null; exam_id: number | null; exam_status: string | null; overridden_rule: string; decision_reason: string; student_status: string; class_now: string | null; hold: string | null; pass_percent: number | null; pass_source: "year_policy" | "grading_scale" | null;
 };
 export async function getCase(schoolId: number, id: number) {
   const [c] = await sql<CaseDetail[]>`
     select p.id, p.student_id, s.full_name as student, s.admission_no, s.status as student_status, fc.name || fs.name as from_label, fc.grade_level as from_grade, p.from_section_id, p.state, p.outcome, p.reason, p.reason_code,
-      p.percent, p.grade, p.failed_subjects, tc.name || ts.name as to_label, y.name as to_year, p.to_year_id, p.to_section_id, p.to_enrollment_id, e.status as to_status, p.forced, p.overridden_rule, p.decision_reason,
+      p.percent, p.pass_percent, p.pass_source, p.grade, p.failed_subjects, tc.name || ts.name as to_label, y.name as to_year, p.to_year_id, p.to_section_id, p.to_enrollment_id, e.status as to_status, p.forced, p.overridden_rule, p.decision_reason,
       p.flag, p.flag_reason, u.name as decided_by, p.decided_at::text, fy.name as from_year, p.from_year_id, x.name as exam, x.id as exam_id, x.status as exam_status, nc.name || ns.name as class_now,
       (select h.kind || ': ' || h.reason from result_holds h where h.exam_id = p.exam_id and h.student_id = p.student_id and h.released_at is null) as hold
     from promotion_cases p join students s on s.id = p.student_id join academic_years fy on fy.id = p.from_year_id

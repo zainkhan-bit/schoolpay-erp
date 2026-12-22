@@ -12,7 +12,8 @@ import { SubmitButton } from "@/components/ui/submit";
 import { Tabs } from "@/components/ui/tabs";
 import { requireSchoolUser } from "@/lib/auth";
 import { date, num } from "@/lib/format";
-import { getResultPreparation, listExams } from "@/lib/queries/exams";
+import { getResultPreparation, getScale, listExams } from "@/lib/queries/exams";
+import { examPolicy, policyKey, previewExam, SOURCE_LABEL, SUBJECT_RULE_LABEL } from "@/lib/passing";
 import { createExam, publishExam, remindTeachers, setExamStatus, setFinalExam, unpublishExam } from "./actions";
 
 export const metadata: Metadata = { title: "Exams & results · School Pay" };
@@ -24,6 +25,8 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
   const exams = await listExams(user.schoolId);
   const exam = exams.find((e) => e.id === Number(sp.exam)) ?? exams.find((e) => e.status === "marking") ?? exams[0];
   const prep = exam ? await getResultPreparation(exam.id, user.schoolId) : [];
+  const policy = exam ? await examPolicy(user.schoolId, exam) : null;
+  const preview = exam && policy ? await previewExam(user.schoolId, exam, await getScale(user.schoolId), policy) : null;
   const total = prep.reduce((a, r) => a + r.students, 0);
   const entered = prep.reduce((a, r) => a + r.entered, 0);
   const invalid = prep.reduce((a, r) => a + r.invalid, 0);
@@ -40,6 +43,8 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
     exam: "Check the exam name, term and dates.",
     final: "This academic year already has a final exam. Create the exam without that box, or change the final exam from its own page.",
     noyear: "This exam’s dates are outside every academic year, so it can’t decide promotion. Check the dates or add the year first.",
+    nopolicy: "No passing percentage is set for this academic year. Set it under Configure grading before publishing the final exam.",
+    policychanged: "The passing rule was changed after you opened this page. Check the new preview, then publish.",
     finalused: "Students have already been promoted, kept back or graduated on the current final exam’s result, so the final exam can’t be changed.",
   };
 
@@ -99,10 +104,22 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
                   <p>{exam.status === "published" ? `Published ${date(exam.published_at!)}` : "Principal finalization required"}</p>
                 </div>
               </div>
+              {policy && preview && (
+                <section aria-label="Pass and fail preview" className="mt-4 rounded-12 border border-line p-3 text-[12px]">
+                  <p className="font-bold text-ink">{exam.status === "published" ? "Published outcome" : "If published now"}</p>
+                  {policy.percent === null ? (
+                    <p className="mt-1 text-[#8a5a12]"><b>Setup needed.</b> No passing percentage is set for {exam.year ?? "this academic year"}. <Link href="/admin/exams/grading#passing" className="font-bold underline">Set it now</Link></p>
+                  ) : (
+                    <p className="mt-1 text-muted">Pass at <b className="text-ink">{policy.percent}%</b> or above, {SOURCE_LABEL[policy.source!]}. {SUBJECT_RULE_LABEL[policy.subjectRule]}.</p>
+                  )}
+                  <dl className="mt-2 grid grid-cols-2 gap-x-4">{([["Pass", preview.pass], ["Fail", preview.fail], ["Pending", preview.pending], ["Staff decide", preview.review]] as const).map(([k, v]) => <div key={k} className="flex justify-between border-t border-line py-1"><dt className="text-muted">{k}</dt><dd className="font-bold text-ink">{num(v)}</dd></div>)}</dl>
+                </section>
+              )}
               {exam.status === "published" ? (
                 <form action={unpublishExam.bind(null, exam.id)} className="mt-4"><Button variant="secondary" className="w-full">Withdraw results</Button></form>
               ) : (
                 <form action={publishExam.bind(null, exam.id)} className="mt-4 space-y-2">
+                  {policy && <input type="hidden" name="policy" value={policyKey(policy)} />}
                   {total - entered > 0 && <label className="flex items-center gap-2 text-[11px] text-muted"><input type="checkbox" name="force" /> Publish with missing marks</label>}
                   <SubmitButton className="w-full" pendingText="Publishing…">Finalize & publish results</SubmitButton>
                 </form>

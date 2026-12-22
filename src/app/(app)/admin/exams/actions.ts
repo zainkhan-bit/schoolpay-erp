@@ -7,6 +7,7 @@ import { requirePermission, permissionScope } from "@/lib/permissions";
 import { audit, requireSchoolUser, type SessionUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { parseScale } from "@/lib/grading";
+import { currentPolicy, policyKey } from "@/lib/passing";
 import { evaluateYear, reevaluateExam } from "@/lib/promotion";
 
 export async function createExam(form: FormData) {
@@ -47,24 +48,31 @@ function promotionNote(r: Awaited<ReturnType<typeof reevaluateExam>>) {
 /** Publish: refuses while marks are missing or invalid unless forced; then notifies families and students. The final exam also decides promotion. */
 export async function publishExam(examId: number, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
-  const [c] = await sql<{ missing: number; invalid: number; name: string }[]>`
-    select count(*) filter (where m.marks is null)::int as missing, count(*) filter (where m.marks > m.max_marks or m.marks < 0)::int as invalid, e.name
+  const [c] = await sql<{ missing: number; invalid: number; name: string; is_final: boolean; year_id: number | null }[]>`
+    select count(*) filter (where m.marks is null)::int as missing, count(*) filter (where m.marks > m.max_marks or m.marks < 0)::int as invalid, e.name, e.is_final, e.academic_year_id as year_id
     from exams e left join exam_marks m on m.exam_id = e.id where e.id = ${examId} and e.school_id = ${user.schoolId} group by e.id`;
   if (!c) redirect("/admin/exams");
   if (c.invalid > 0) redirect(`/admin/exams?exam=${examId}&error=invalid`);
   if (c.missing > 0 && form.get("force") !== "on") redirect(`/admin/exams?exam=${examId}&error=missing&n=${c.missing}`);
   // only the request that actually publishes notifies people; a repeat or a double click just checks promotion again
+  const seen = form.get("policy");
   const first = await sql.begin(async (tx) => {
-    const done = await tx`update exams set status = 'published', published_at = now() where id = ${examId} and status <> 'published'`;
-    if (!done.count) return false;
+    const [open] = await tx`select 1 from exams where id = ${examId} and status <> 'published' for update`;
+    if (!open) return null;
+    // the policy goes on the exam with the result, so a later change to the setting never re-marks it
+    const policy = await currentPolicy(user.schoolId, c.year_id, tx);
+    if (c.is_final && policy.percent === null) return "nopolicy" as const;
+    if (typeof seen === "string" && seen !== policyKey(policy)) return "policychanged" as const;
+    await tx`update exams set status = 'published', published_at = now(), pass_percent = ${policy.percent}, pass_source = ${policy.source}, pass_subject_rule = ${policy.subjectRule} where id = ${examId}`;
     await tx`
     insert into notifications (user_id, title, body, link)
     select distinct u, 'Results published', ${`${c.name} results are now available.`}, case when u = s.user_id then '/student/results' else '/parent/results' end
     from students s left join guardians g on g.id = s.guardian_id cross join lateral unnest(array[s.user_id, g.user_id]) u
     where s.school_id = ${user.schoolId} and s.status = 'active' and u is not null`;
-    return true;
+    return policy;
   });
-  if (first) await audit(user, "exam.published", "exam", examId, { missing: c.missing }, "warning");
+  if (typeof first === "string") redirect(`/admin/exams?exam=${examId}&error=${first}`);
+  if (first) await audit(user, "exam.published", "exam", examId, { missing: c.missing, passPercent: first.percent, passSource: first.source, subjectRule: first.subjectRule }, "warning");
   const note = promotionNote(await reevaluateExam(user.schoolId, examId, user.id));
   revalidatePath("/admin/exams");
   redirect(`/admin/exams?exam=${examId}&published=1${note}`);
@@ -149,6 +157,24 @@ export async function saveScale(form: FormData) {
     on conflict (school_id, key) do update set value = excluded.value, updated_at = now()`;
   await audit(user, "exam.grading_scale_saved", "school", user.schoolId);
   redirect("/admin/exams/grading?saved=1");
+}
+
+/** The passing percentage of one academic year. Results already published keep the percentage they were published with. */
+export async function savePassingPercent(form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const d = z.object({ year_id: z.coerce.number().int().positive(), percent: z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).transform(Number).pipe(z.number().min(1).max(100)) }).safeParse(Object.fromEntries(form));
+  if (!d.success) redirect("/admin/exams/grading?error=percent#passing");
+  const { year_id: yearId, percent } = d.data;
+  const r = await sql`insert into passing_policies (school_id, academic_year_id, percent, set_by)
+    select ${user.schoolId}, id, ${percent}, ${user.id} from academic_years where id = ${yearId} and school_id = ${user.schoolId}
+    on conflict (academic_year_id) do update set percent = excluded.percent, set_by = excluded.set_by, set_at = now()`;
+  if (!r.count) redirect("/admin/exams/grading?error=percent#passing");
+  await audit(user, "exam.passing_percentage_saved", "academic_year", yearId, { percent }, "warning");
+  // students of a final exam published before any percentage existed were waiting for this
+  const [waiting] = await sql<{ id: number }[]>`select id from exams where school_id = ${user.schoolId} and academic_year_id = ${yearId} and is_final and status = 'published' and pass_percent is null`;
+  if (waiting) promotionNote(await reevaluateExam(user.schoolId, waiting.id, user.id));
+  revalidatePath("/admin/exams", "layout");
+  redirect("/admin/exams/grading?saved=1#passing");
 }
 
 /** Shared by the admin sheet and the teacher gradebook. Teachers may only save their own section-subjects, and not after publishing. */

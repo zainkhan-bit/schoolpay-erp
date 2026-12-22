@@ -1,7 +1,8 @@
 import "server-only";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { conflictWithResult, decide, fingerprint, fullReason, nextSection, type CaseState, type Decision, type Hold, type Mark, type Outcome, type SectionInfo, type SubjectRule } from "./promotion-core";
+import { examPolicy, judgeResults, policyKey, type PassPolicy } from "./passing";
+import { conflictWithResult, fingerprint, fullReason, nextSection, type CaseState, type Decision, type Outcome, type SectionInfo } from "./promotion-core";
 import { getScale } from "./queries/exams";
 import { schoolClock } from "./school-filters";
 
@@ -14,11 +15,7 @@ const lock = (tx: Tx, schoolId: number) => tx`select pg_advisory_xact_lock(hasht
 
 export type Year = { id: number; name: string; starts_on: string; ends_on: string; is_current: boolean };
 export type FinalExam = { id: number; name: string; status: string };
-
-export async function getSubjectRule(schoolId: number): Promise<SubjectRule> {
-  const [r] = await sql<{ rule: string }[]>`select value->>'subjectRule' as rule from school_settings where school_id = ${schoolId} and key = 'promotion'`;
-  return r?.rule === "fail" || r?.rule === "ignore" ? r.rule : "review";
-}
+type PolicyFields = Parameters<typeof examPolicy>[1];
 
 async function yearPair(q: Tx | typeof sql, schoolId: number, fromYearId: number) {
   const years = await q<Year[]>`select id, name, starts_on::text, ends_on::text, is_current from academic_years where school_id = ${schoolId} order by starts_on`;
@@ -91,7 +88,7 @@ async function followEnrollments(tx: Tx, yearId: number, studentIds: number[] | 
   await tx`select set_config('schoolpay.promoting', 'off', true)`;
 }
 
-type Context = { schoolId: number; from: Year; exam: FinalExam | null; actorId: number | null; today: string; scale: Awaited<ReturnType<typeof getScale>>; subjectRule: SubjectRule };
+type Context = { schoolId: number; from: Year; exam: FinalExam | null; actorId: number | null; today: string; scale: Awaited<ReturnType<typeof getScale>>; policy: PassPolicy };
 
 /** Evaluate one section (or some of its students). All of it is saved, or none of it. */
 async function evaluateSection(ctx: Context, sectionId: number, only: number[] | null) {
@@ -100,8 +97,9 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
     const { from, exam } = ctx;
     // read again under the lock: the year or the exam may have changed while waiting
     const to = (await yearPair(tx, ctx.schoolId, from.id))?.to ?? null;
-    const [live] = exam ? await tx<{ status: string }[]>`select status from exams where id = ${exam.id}` : [];
+    const [live] = exam ? await tx<PolicyFields[]>`select status, academic_year_id as year_id, pass_percent, pass_source, pass_subject_rule from exams where id = ${exam.id}` : [];
     const published = live?.status === "published";
+    const policy = published ? await examPolicy(ctx.schoolId, live, tx) : ctx.policy;
     const examId = exam?.id ?? 0;
     const pupils = await tx<Pupil[]>`
       select s.id, s.full_name as name, s.status, s.archive_reason, f.id as enrollment_id, f.section_id, f.roll_no,
@@ -114,19 +112,12 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
       order by f.roll_no nulls last, s.id`;
     if (!pupils.length) return 0;
     const ids = pupils.map((p) => p.id);
-    const marks = await tx<{ student_id: number; subject: string; marks: number | null; max: number }[]>`
-      select m.student_id, su.name as subject, m.marks, m.max_marks as max from exam_marks m join subjects su on su.id = m.subject_id where m.exam_id = ${examId} and m.student_id = any(${ids}::int[])`;
-    const expected = await tx<{ subject: string }[]>`
-      select distinct su.name as subject from exam_marks m join exam_roster r on r.exam_id = m.exam_id and r.student_id = m.student_id and r.section_id = ${sectionId}
-      join subjects su on su.id = m.subject_id where m.exam_id = ${examId}`;
-    const holds = await tx<(Hold & { student_id: number })[]>`select student_id, kind, reason from result_holds where exam_id = ${examId} and released_at is null and student_id = any(${ids}::int[])`;
     const cases = await tx<CaseRow[]>`
       select id, student_id, from_section_id, outcome, state, reason_code, reason, fingerprint, forced, flag, to_enrollment_id, to_section_id from promotion_cases where from_year_id = ${from.id} and student_id = any(${ids}::int[])`;
     const sections = await sectionsIn(tx, ctx.schoolId, to?.id ?? null);
     const here = sections.find((s) => s.id === sectionId)!;
-    const byStudent = new Map<number, Mark[]>();
-    for (const m of marks) byStudent.set(m.student_id, [...(byStudent.get(m.student_id) ?? []), { subject: m.subject, marks: m.marks, max: m.max }]);
-    const holdOf = new Map(holds.map((h) => [h.student_id, h]));
+    const judged = await judgeResults(tx, { examId, students: pupils, scale: ctx.scale, policy });
+    const rule = policyKey(policy);
     const caseOf = new Map(cases.map((c) => [c.student_id, c]));
 
     type Next = { state: CaseState; code: string; reason: string; section?: number; flag?: CaseRow["flag"]; flagReason?: string; keep?: boolean };
@@ -136,10 +127,9 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
 
     for (const p of pupils) {
       const old = caseOf.get(p.id);
-      const own = byStudent.get(p.id) ?? [];
-      const hold = holdOf.get(p.id) ?? null;
-      const print = published ? fingerprint(own, hold) : "";
-      let d = published ? decide({ marks: own, expected: expected.map((e) => e.subject), hold, scale: ctx.scale, subjectRule: ctx.subjectRule })
+      const own = judged.get(p.id)!;
+      const print = published ? fingerprint(own.marks, own.hold, rule) : "";
+      let d = published ? own.decision
         : { outcome: "pending", code: exam ? "not_published" : "no_final", percent: null, grade: null, failed: [], reason: exam ? `${exam.name} has not been published` : `No exam is marked as the final exam of ${from.name}` } as Decision;
 
       if (old && (old.state === "promoted" || old.state === "repeating" || old.state === "graduated")) {
@@ -192,9 +182,9 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
     const placed = to ? await place(tx, { schoolId: ctx.schoolId, from, to, today: ctx.today, source: "promotion", list: placements }) : new Map<number, number>();
     const saved = await tx<{ id: number; student_id: number }[]>`
       insert into promotion_cases as pc (school_id, student_id, from_year_id, from_section_id, exam_id, outcome, percent, grade, failed_subjects, fingerprint, state, reason_code, reason,
-        to_year_id, to_section_id, to_enrollment_id, flag, flag_reason, decided_at)
+        to_year_id, to_section_id, to_enrollment_id, flag, flag_reason, decided_at, pass_percent, pass_source)
       select ${ctx.schoolId}, r.student_id, ${from.id}, ${sectionId}, ${exam?.id ?? null}, r.outcome, r.percent, r.grade, array(select jsonb_array_elements_text(r.failed)), r.print, r.state, r.code, r.reason,
-        r.to_year, r.to_section, r.to_enrollment, r.flag, r.flag_reason, case when r.state = 'promoted' and not r.keep then now() end
+        r.to_year, r.to_section, r.to_enrollment, r.flag, r.flag_reason, case when r.state = 'promoted' and not r.keep then now() end, ${published ? policy.percent : null}, ${published ? policy.source : null}
       from jsonb_to_recordset(${tx.json(results.map(({ p, d, print, next }) => ({
         student_id: p.id, outcome: d.outcome, percent: d.percent === null ? null : Math.round(d.percent * 100) / 100, grade: d.grade, failed: d.failed, print, state: next.state, code: next.code, reason: next.reason, keep: Boolean(next.keep),
         to_year: next.section ? to!.id : null, to_section: next.section ?? null, to_enrollment: next.section ? (placed.get(p.id) ?? linked.get(p.id) ?? null) : null, flag: next.flag ?? null, flag_reason: next.flagReason ?? "",
@@ -202,7 +192,7 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
       on conflict (student_id, from_year_id) do update set exam_id = excluded.exam_id, outcome = excluded.outcome,
         -- a withdrawn result leaves the figures the decision was based on
         percent = case when excluded.flag = 'withdrawn' then pc.percent else excluded.percent end, grade = case when excluded.flag = 'withdrawn' then pc.grade else excluded.grade end,
-        failed_subjects = case when excluded.flag = 'withdrawn' then pc.failed_subjects else excluded.failed_subjects end, fingerprint = excluded.fingerprint, state = excluded.state, reason_code = excluded.reason_code, reason = excluded.reason,
+        failed_subjects = case when excluded.flag = 'withdrawn' then pc.failed_subjects else excluded.failed_subjects end, fingerprint = excluded.fingerprint, state = excluded.state, pass_percent = coalesce(excluded.pass_percent, pc.pass_percent), pass_source = coalesce(excluded.pass_source, pc.pass_source), reason_code = excluded.reason_code, reason = excluded.reason,
         from_section_id = excluded.from_section_id, flag = excluded.flag, flag_reason = excluded.flag_reason, evaluated_at = now(),
         -- a settled case keeps where the student went and who decided it
         to_year_id = coalesce(excluded.to_year_id, case when excluded.state in ('promoted','repeating','graduated') then pc.to_year_id end),
@@ -213,7 +203,7 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
     const idOf = new Map(saved.map((r) => [r.student_id, r.id]));
     await log(tx, ctx.schoolId, ctx.actorId, results.flatMap(({ p, old, d, next }) => {
       const base = { case_id: idOf.get(p.id)!, student_id: p.id, from_state: old?.state ?? null, to_state: next.state };
-      const result = { percent: d.percent, grade: d.grade };
+      const result = { percent: d.percent, grade: d.grade, pass_percent: published ? policy.percent : undefined };
       if (next.keep) return [{ ...base, event: next.flag === "withdrawn" ? "result_withdrawn" : next.flag ? "flagged" : "result_updated", reason: next.flagReason || d.reason, details: result }];
       if (old && old.state === next.state && old.reason === next.reason) return []; // nothing new to record
       return [{ ...base, event: next.state === "promoted" ? "promoted" : "evaluated", reason: next.reason, details: { ...result, to_section_id: next.section } }];
@@ -231,15 +221,19 @@ export type RunResult = { sections: number; failed: string[] };
 export async function evaluateYear(schoolId: number, yearId: number, actorId: number | null, opts: { studentIds?: number[] } = {}): Promise<RunResult> {
   const pair = await yearPair(sql, schoolId, yearId);
   if (!pair) return { sections: 0, failed: [] };
-  const [[exam], scale, subjectRule, { today }] = await Promise.all([
-    sql<FinalExam[]>`select id, name, status from exams where school_id = ${schoolId} and academic_year_id = ${yearId} and is_final`,
-    getScale(schoolId), getSubjectRule(schoolId), schoolClock(schoolId),
+  const [[exam], scale, { today }] = await Promise.all([
+    sql<(FinalExam & PolicyFields)[]>`select id, name, status, academic_year_id as year_id, pass_percent, pass_source, pass_subject_rule from exams where school_id = ${schoolId} and academic_year_id = ${yearId} and is_final`,
+    getScale(schoolId), schoolClock(schoolId),
   ]);
+  const policy = await examPolicy(schoolId, exam ?? { status: "", year_id: yearId, pass_percent: null, pass_source: null, pass_subject_rule: null });
+  // an exam published before percentages were saved keeps the one it is first judged by
+  if (exam?.status === "published" && exam.pass_percent === null && policy.percent !== null)
+    await sql`update exams set pass_percent = ${policy.percent}, pass_source = ${policy.source}, pass_subject_rule = ${policy.subjectRule} where id = ${exam.id} and status = 'published' and pass_percent is null`;
   const sections = await sql<{ id: number; label: string }[]>`
     select se.id, c.name || se.name as label from sections se join classes c on c.id = se.class_id
     where c.school_id = ${schoolId} and exists (select 1 from student_enrollments e where e.section_id = se.id and e.academic_year_id = ${yearId} and e.status not in ('cancelled','upcoming')
       ${opts.studentIds ? sql`and e.student_id = any(${opts.studentIds}::int[])` : sql``}) order by c.grade_level desc, se.name`;
-  const ctx: Context = { schoolId, from: pair.from, exam: exam ?? null, actorId, today, scale, subjectRule };
+  const ctx: Context = { schoolId, from: pair.from, exam: exam ?? null, actorId, today, scale, policy };
   const failed: string[] = [];
   for (const s of sections) {
     try {

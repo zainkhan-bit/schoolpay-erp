@@ -2,10 +2,10 @@ import "server-only";
 import { sql } from "../db";
 import { DEFAULT_SCALE, type GradeBand } from "../grading";
 
-export type Exam = { id: number; name: string; term: string; starts_on: string; ends_on: string; status: string; published_at: string | null; is_final: boolean; year_id: number | null; year: string | null };
+export type Exam = { id: number; name: string; term: string; starts_on: string; ends_on: string; status: string; published_at: string | null; is_final: boolean; year_id: number | null; year: string | null; pass_percent: number | null; pass_source: "year_policy" | "grading_scale" | null; pass_subject_rule: "review" | "fail" | "ignore" | null };
 
 export async function listExams(schoolId: number) {
-  return sql<Exam[]>`select e.id, e.name, e.term, e.starts_on::text, e.ends_on::text, e.status, e.published_at::text, e.is_final, y.id as year_id, y.name as year
+  return sql<Exam[]>`select e.id, e.name, e.term, e.starts_on::text, e.ends_on::text, e.status, e.published_at::text, e.is_final, y.id as year_id, y.name as year, e.pass_percent, e.pass_source, e.pass_subject_rule
     from exams e left join academic_years y on y.id = e.academic_year_id where e.school_id = ${schoolId} order by e.starts_on desc`;
 }
 

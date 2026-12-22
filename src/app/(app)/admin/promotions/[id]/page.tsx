@@ -13,7 +13,8 @@ import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, dateTime, num, pkr } from "@/lib/format";
 import { canForce, destinationImpact, hasImpact, sectionsIn } from "@/lib/promotion";
-import { SETTLED, STATE_LABEL } from "@/lib/promotion-core";
+import { SOURCE_LABEL } from "@/lib/passing";
+import { SETTLED, STATE_LABEL, showPercent } from "@/lib/promotion-core";
 import { getCase, yearSummary } from "@/lib/queries/promotions";
 
 export const metadata: Metadata = { title: "Promotion record · School Pay" };
@@ -56,7 +57,8 @@ export default async function PromotionCasePage({ params }: PageProps<"/admin/pr
             </dl>
           </Card>
           <Card className="p-5">
-            <CardHeader title="Final result" subtitle={c.exam ?? "No final exam"} action={c.percent !== null ? <b className="text-[18px] text-ink">{c.percent.toFixed(1)}%{c.grade ? ` · ${c.grade}` : ""}</b> : undefined} />
+            <CardHeader title="Final result" subtitle={c.exam ?? "No final exam"} action={c.percent !== null ? <b className="text-[18px] text-ink">{showPercent(c.percent, c.pass_percent)}{c.grade ? ` · ${c.grade}` : ""}</b> : undefined} />
+            {c.pass_percent !== null && <p className="mt-2 text-[12px] text-muted">Judged with a passing percentage of <b className="text-ink">{c.pass_percent}%</b>{c.pass_source ? `, ${SOURCE_LABEL[c.pass_source]}` : ""}.</p>}
             {c.hold && <div className="mt-3"><Notice tone="amber">{c.hold.charAt(0).toUpperCase() + c.hold.slice(1)}. <Link href={`/admin/exams/holds?exam=${c.exam_id}`} className="font-bold underline">Manage held results</Link></Notice></div>}
             <div className="mt-3"><DataTable rows={c.marks} rowKey={(m) => m.subject} caption="Final exam marks" empty="No marks recorded." columns={[
               { key: "s", header: "Subject", cell: (m) => m.subject },

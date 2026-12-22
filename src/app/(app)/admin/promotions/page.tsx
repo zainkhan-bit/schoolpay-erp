@@ -16,7 +16,9 @@ import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, num } from "@/lib/format";
 import { sectionsIn } from "@/lib/promotion";
-import { STATE_LABEL, type CaseState } from "@/lib/promotion-core";
+import { examPolicy, SOURCE_LABEL, SUBJECT_RULE_LABEL } from "@/lib/passing";
+import { listExams } from "@/lib/queries/exams";
+import { STATE_LABEL, showPercent, type CaseState } from "@/lib/promotion-core";
 import { CASE_VIEWS, listCases, readCaseFilter, yearSummary } from "@/lib/queries/promotions";
 import { pageParam, param } from "@/lib/school-filters";
 import { checkYear, startYear } from "./actions";
@@ -38,6 +40,8 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
     );
   }
   const [{ rows, total, page, pageSize }, s] = await Promise.all([listCases(user.schoolId, year.id, f, { page: pageParam(sp) }), yearSummary(user.schoolId, year.id)]);
+  const exam = s.exam && (await listExams(user.schoolId)).find((e) => e.id === s.exam!.id);
+  const policy = await examPolicy(user.schoolId, exam ?? { status: "", year_id: year.id, pass_percent: null, pass_source: null, pass_subject_rule: null });
   const destinations = s.next ? await sectionsIn(sql, user.schoolId, s.next.id) : [];
   const params = { year: year.id, q: f.q, view: f.view, class: f.classId, section: f.sectionId };
   const failed = param(sp, "failed")?.slice(0, 300);
@@ -52,6 +56,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
         {failed && <Notice tone="coral">Could not check {failed}. Nothing was changed there. Choose Check promotions to try again; classes already done are not repeated.</Notice>}
         {sp.started !== undefined && <Notice>The new year has started. {num(Number(sp.started) || 0)} students moved into their new classes{Number(sp.carried) > 0 ? ` and ${num(Number(sp.carried))} without a decision stay in their class for now` : ""}.</Notice>}
         {sp.error === "closed" && <Notice tone="coral">That year is already finished, so it can’t be made current again.</Notice>}
+        {policy.percent === null && <Notice tone="amber"><b>Setup needed.</b> No passing percentage is set for {year.name}, so nobody can be promoted. <Link href="/admin/exams/grading#passing" className="font-bold underline">Set the passing percentage</Link></Notice>}
         {!s.exam && <Notice tone="amber">No exam is marked as the final exam of {year.name}, so nobody can be promoted yet. <Link href="/admin/exams" className="font-bold underline">Open Exams &amp; results</Link> and choose “Use as final exam”.</Notice>}
         {s.exam && s.exam.status !== "published" && <Notice tone="amber">{examLink} is the final exam and has not been published. Promotion is worked out when it is.</Notice>}
         {!s.next && <Notice tone="amber">The year after {year.name} has not been set up, so students who pass are held as blocked. <Link href="/admin/setup?step=year" className="font-bold underline">Add the next academic year</Link>, then choose Check promotions.</Notice>}
@@ -84,7 +89,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
             <DataTable rows={rows} rowKey={(r) => r.id} caption="Promotion of each student" empty={Object.values(f).some(Boolean) ? "No students match these filters." : "Nobody has been checked yet. This fills in when the final exam is published."} columns={[
               { key: "x", header: <SelectAllCases />, className: "w-8", cell: (r) => <CaseCheckbox id={r.id} name={r.student} /> },
               { key: "s", header: "Student", cell: (r) => <><Link href={`${PATH}/${r.id}`} className="font-bold text-ink hover:text-brand">{r.student}</Link><span className="block text-[11px] text-muted">{r.admission_no} · {r.from_label ?? "No class"}</span></> },
-              { key: "r", header: "Result", cell: (r) => r.percent === null ? "—" : `${r.percent.toFixed(1)}%${r.grade ? ` · ${r.grade}` : ""}` },
+              { key: "r", header: "Result", cell: (r) => r.percent === null ? "—" : `${showPercent(r.percent, policy.percent)}${r.grade ? ` · ${r.grade}` : ""}` },
               { key: "st", header: "Status", cell: (r) => <span className="flex flex-wrap gap-1"><Badge tone={TONE[r.state]}>{STATE_LABEL[r.state]}</Badge>{r.flag && <Badge tone="coral">Result changed</Badge>}{r.forced && <Badge tone="amber">Forced</Badge>}</span> },
               { key: "t", header: "Next class", cell: (r) => r.to_label ? `${r.to_label}, ${r.to_year}` : "—" },
               { key: "w", header: "Why", cell: (r) => <span className="line-clamp-3 min-w-[180px] max-w-[300px] text-[11px]">{r.flag ? r.flag_reason : r.reason}</span> },
@@ -114,7 +119,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
             <ul className="mt-3 list-disc space-y-1 pl-4 text-[12px] text-muted">
               <li>Next class is one grade up, in the section with the same name, or the first section if there is none.</li>
               <li>Places go in roll number order until the section is full.</li>
-              <li>The pass mark comes from your <Link href="/admin/exams/grading" className="font-bold text-brand underline">grading scale</Link>.</li>
+              <li>{policy.percent === null ? "No passing percentage is set." : <>Pass at {policy.percent}% or above, {SOURCE_LABEL[policy.source!]}. {SUBJECT_RULE_LABEL[policy.subjectRule]}.</>} <Link href="/admin/exams/grading#passing" className="font-bold text-brand underline">Passing rules</Link></li>
               <li>The highest class completes school once staff confirm.</li>
             </ul>
           </Card>

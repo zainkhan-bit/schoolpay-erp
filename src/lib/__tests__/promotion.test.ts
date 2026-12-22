@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SCALE } from "../grading";
-import { conflictWithResult, decide, fingerprint, nextSection, passMark, type Mark, type SectionInfo } from "../promotion-core";
+import { conflictWithResult, decide, fingerprint, meets, nextSection, passMark, showPercent, type Mark, type SectionInfo } from "../promotion-core";
 
 const m = (subject: string, marks: number | null, max = 100): Mark => ({ subject, marks, max });
-const run = (marks: Mark[], extra: Partial<Parameters<typeof decide>[0]> = {}) => decide({ marks, expected: marks.map((x) => x.subject), scale: DEFAULT_SCALE, subjectRule: "review", ...extra });
+const run = (marks: Mark[], extra: Partial<Parameters<typeof decide>[0]> = {}) => decide({ marks, expected: marks.map((x) => x.subject), scale: DEFAULT_SCALE, pass: 40, subjectRule: "review", ...extra });
 
 describe("pass mark", () => {
   it("is the lowest grade that isn't a fail", () => expect(passMark(DEFAULT_SCALE)).toBe(40));
@@ -31,7 +31,25 @@ describe("outcome", () => {
     ["a withheld result", [m("Maths", 80)], { hold: { kind: "withheld", reason: "Inquiry" } }, "withheld"],
     ["a supplementary exam", [m("Maths", 20)], { hold: { kind: "supplementary", reason: "Maths resit" } }, "supplementary"],
   ] as const)("waits for %s", (_n, marks, extra, code) => expect(run([...marks], extra as never)).toMatchObject({ outcome: "pending", code }));
-  it("asks staff when the scale has no failing grade", () => expect(run([m("Maths", 80)], { scale: [{ grade: "A", min: 0, remark: "Fine" }] })).toMatchObject({ outcome: "review", code: "no_pass_rule" }));
+  it("waits for setup when no passing percentage exists", () => expect(run([m("Maths", 80)], { pass: null })).toMatchObject({ outcome: "pending", code: "no_pass_rule" }));
+  it("uses the school's percentage: 45% passes at 40% and fails at 50%", () => {
+    expect(run([m("Maths", 45)], { pass: 40 }).outcome).toBe("pass");
+    expect(run([m("Maths", 45)], { pass: 50 })).toMatchObject({ outcome: "fail", code: "below_pass" });
+    expect(run([m("Maths", 50)], { pass: 50 }).outcome).toBe("pass");
+  });
+  it("is exact at the threshold, whatever the maximum marks", () => {
+    for (const pass of [33, 33.33, 40, 50, 55.5, 57]) for (const max of [100, 50, 75]) {
+      const need = Math.ceil(pass * max / 10 - 1e-9) / 10; // lowest mark with one decimal that reaches the percentage
+      expect([pass, max, meets(need, max, pass)]).toEqual([pass, max, true]);
+      expect([pass, max, meets(Math.round(need * 10 - 1) / 10, max, pass)]).toEqual([pass, max, false]);
+    }
+    expect(run([m("A", 0.1, 0.3), m("B", 0.2, 0.3)], { pass: 50 }).outcome).not.toBe("fail");
+  });
+  it("never shows a fail rounded up to the pass mark", () => {
+    expect(showPercent(49.96, 50)).toBe("49.96%");
+    expect(showPercent(49.94, 50)).toBe("49.9%");
+    expect(showPercent(50, 50)).toBe("50.0%");
+  });
 });
 
 describe("destination", () => {
@@ -59,5 +77,6 @@ describe("corrections", () => {
     expect(fingerprint([m("B", 1), m("A", 2)])).toBe(fingerprint([m("A", 2), m("B", 1)]));
     expect(fingerprint([m("A", 2)])).not.toBe(fingerprint([m("A", 3)]));
     expect(fingerprint([m("A", 2)])).not.toBe(fingerprint([m("A", 2)], { kind: "withheld", reason: "x" }));
+    expect(fingerprint([m("A", 2)], null, "40/review")).not.toBe(fingerprint([m("A", 2)], null, "50/review"));
   });
 });

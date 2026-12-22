@@ -38,6 +38,7 @@ test.beforeAll(async () => {
     select ${school}, v.name, v.email, u.password_hash, v.role::user_role, now(), now() from users u,
       (values ('Promo Admin', ${ADMIN}, 'school_admin'), ('Promo Teacher', ${TEACHER}, 'teacher'), ('Alpha Tester', ${PUPIL}, 'student')) as v(name, email, role) where u.email = 'admin@cedar.edu.pk'`;
   [{ id: year1 }] = await db<{ id: number }[]>`insert into academic_years (school_id, name, starts_on, ends_on, current_term, is_current) values (${school}, '2090–91', ${addDays(today, -330)}, ${addDays(today, 30)}, 'Term 1', true) returning id`;
+  await db`insert into passing_policies (school_id, academic_year_id, percent) values (${school}, ${year1}, 40)`;
   for (const [grade, names, cap] of [[1, ["A", "B"], 30], [2, ["A"], 2], [3, ["A", "B"], 30]] as const) {
     const [c] = await db<{ id: number }[]>`insert into classes (school_id, name, grade_level) values (${school}, ${`Grade ${grade}`}, ${grade}) returning id`;
     if (grade === 1) grade1 = c.id;
