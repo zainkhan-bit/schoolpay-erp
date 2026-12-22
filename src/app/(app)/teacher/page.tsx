@@ -24,7 +24,7 @@ export default async function TeacherHome() {
   const q0 = sql<{ id: number; marked: number; students: number }[]>`
     select se.id, (select count(*) from attendance a join students s on s.id = a.student_id where s.section_id = se.id and a.on_date = ${today})::int as marked,
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students
-    from sections se where se.class_teacher_id = ${t.employeeId}`;
+    from sections se join classes c on c.id = se.class_id where c.school_id = ${user.schoolId} and section_teacher_on(se.id, ${today}) = ${t.employeeId}`;
   const q1 = sql<{ id: number; name: string; missing: number }[]>`
     select e.id, e.name, (select count(*) from section_subjects ss join students s on s.section_id = ss.section_id and s.status = 'active'
       left join exam_marks m on m.exam_id = e.id and m.student_id = s.id and m.subject_id = ss.subject_id
@@ -81,8 +81,8 @@ export default async function TeacherHome() {
             <ul className="mt-3 divide-y divide-line">
               {sections.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-2 py-2 text-[12px]">
-                  <span><span className="font-bold text-ink">{s.label}</span> <span className="text-muted">· {s.subjects.map((x) => x.name).join(", ") || "Class teacher"} · {s.students}</span></span>
-                  {s.is_class_teacher && <Badge tone="blue">Class teacher</Badge>}
+                  <span><span className="font-bold text-ink">{s.label}</span> <span className="text-muted">· {s.subjects.map((x) => x.name).join(", ") || (s.covering ? "Cover" : "Class teacher")} · {s.students}</span></span>
+                  {s.covering ? <Badge tone="amber">Covering today</Badge> : s.is_class_teacher && <Badge tone="blue">Class teacher</Badge>}
                 </li>
               ))}
             </ul>

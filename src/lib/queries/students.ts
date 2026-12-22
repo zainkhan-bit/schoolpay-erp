@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "../db";
+import { todayISO } from "../format";
 import { dateIn, idParam, oneOf, param, readRange, type RangeFilter, type SearchParams } from "../school-filters";
 
 export const STUDENT_STATUSES = [["active", "Active"], ["inactive", "Inactive"], ["transferred", "Transferred"], ["graduated", "Graduated"]] as const;
@@ -110,7 +111,7 @@ export async function getStudent(schoolId: number, id: number) {
     from students s
     left join sections se on se.id = s.section_id
     left join classes c on c.id = se.class_id
-    left join employees ct on ct.id = se.class_teacher_id
+    left join employees ct on ct.id = standing_teacher_on(se.id, ${todayISO()})
     left join guardians g on g.id = s.guardian_id
     where s.school_id = ${schoolId} and s.id = ${id}`;
   return s ?? null;

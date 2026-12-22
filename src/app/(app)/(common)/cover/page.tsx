@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Notice } from "@/components/ui/form";
 import { RecordList, RecordRow, WIDE_ACTION } from "@/components/ui/list";
@@ -30,7 +30,7 @@ export default async function CoverPage({ searchParams }: { searchParams: Promis
   const days = Array.from({ length: 7 }, (_, i) => shift(today, i));
   return (
     <>
-      <PageHeader title="Cover & substitutes" subtitle="When a teacher is on leave or absent, choose who takes each of their lessons. The substitute is notified straight away." />
+      <PageHeader title="Cover & substitutes" subtitle="When a teacher is on leave or absent, choose who takes each of their lessons. The substitute is notified straight away." actions={<ButtonLink href="/cover/assignments" variant="secondary" size="sm">Teacher assignments</ButtonLink>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Something went wrong."}</Notice></div>}
       {sp.assigned && <div className="mb-4"><Notice>Substitute assigned and notified.</Notice></div>}
       {sp.removed && <div className="mb-4"><Notice>Cover removed and the teacher told.</Notice></div>}

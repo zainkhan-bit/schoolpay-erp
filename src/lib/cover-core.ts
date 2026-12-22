@@ -48,3 +48,6 @@ export function weekBounds(day: string): [string, string] {
 
 /** ISO weekday: 1 = Monday … 7 = Sunday. */
 export const isoDow = (day: string) => ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+
+/** Monday of the week in a link, or `fallback` when the link has none or a broken one. */
+export const weekParam = (v: unknown, fallback: string) => typeof v === "string" && /^20\d{2}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? weekBounds(v)[0] : fallback;

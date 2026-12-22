@@ -8,7 +8,7 @@ const direct = [
   "notification_templates", "passing_policies", "passing_policy_changes", "payment_gateways", "payment_intents", "payments", "payroll_runs", "promotion_cases", "promotion_events",
   "platform_invoices", "qr_sessions", "refunds", "result_holds", "role_permissions", "routes", "school_settings",
   "staff_attendance", "student_leave", "student_transfers", "student_enrollments", "students", "subjects", "subscriptions",
-  "subscription_events", "support_tickets", "trip_incidents", "trips", "user_identities", "users", "vehicles",
+  "subscription_events", "support_tickets", "teacher_assignments", "trip_incidents", "trips", "user_identities", "users", "vehicles",
 ];
 
 export const schoolBackupScope: Readonly<Record<string, string>> = {

@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { sql } from "../db";
+import { todayISO } from "../format";
 
 export type TeacherCtx = { employeeId: number; name: string; subject: string };
 
@@ -13,16 +14,18 @@ export const getTeacher = cache(async (userId: number): Promise<TeacherCtx> => {
   return { employeeId: t.id, name: t.name, subject: t.subject ?? "Teacher" };
 });
 
-export type MySection = { id: number; label: string; class_id: number; students: number; is_class_teacher: boolean; subjects: { id: number; name: string }[] };
+export type MySection = { id: number; label: string; class_id: number; students: number; is_class_teacher: boolean; /** Only here to cover today. */ covering: boolean; subjects: { id: number; name: string }[] };
 
 export async function mySections(schoolId: number, employeeId: number): Promise<MySection[]> {
-  const rows = await sql<{ id: number; label: string; class_id: number; students: number; is_class_teacher: boolean; subjects: { id: number; name: string }[] | null }[]>`
+  const today = todayISO();
+  const rows = await sql<{ id: number; label: string; class_id: number; students: number; is_class_teacher: boolean; covering: boolean; subjects: { id: number; name: string }[] | null }[]>`
     select se.id, c.name || se.name as label, c.id as class_id,
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students,
-      se.class_teacher_id = ${employeeId} as is_class_teacher,
+      coalesce(${employeeId} in (section_teacher_on(se.id, ${today}), standing_teacher_on(se.id, ${today})), false) as is_class_teacher,
+      not teaches_section(${employeeId}, se.id, ${today}) as covering,
       (select json_agg(json_build_object('id', su.id, 'name', su.name) order by su.name) from section_subjects ss join subjects su on su.id = ss.subject_id where ss.section_id = se.id and ss.teacher_id = ${employeeId}) as subjects
     from sections se join classes c on c.id = se.class_id
-    where c.school_id = ${schoolId} and (se.class_teacher_id = ${employeeId} or exists (select 1 from section_subjects ss where ss.section_id = se.id and ss.teacher_id = ${employeeId}))
+    where c.school_id = ${schoolId} and acts_for_section(${employeeId}, se.id, ${today})
     order by c.grade_level, se.name`;
   return rows.map((r) => ({ ...r, subjects: r.subjects ?? [] }));
 }

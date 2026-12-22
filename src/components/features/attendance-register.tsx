@@ -11,7 +11,7 @@ import { RegisterForm } from "./register-form";
 export async function AttendanceRegister({ schoolId, sectionId, onDate, today, picker, reportHref }: {
   schoolId: number; sectionId: number; onDate: string; today: string; picker: React.ReactNode; reportHref: string;
 }) {
-  const [info, rows, schoolPct] = await Promise.all([getSectionInfo(schoolId, sectionId), getRegister(sectionId, onDate), getSchoolAttendancePct(schoolId, onDate)]);
+  const [info, rows, schoolPct] = await Promise.all([getSectionInfo(schoolId, sectionId, onDate), getRegister(sectionId, onDate), getSchoolAttendancePct(schoolId, onDate)]);
   if (!info) return null;
   const c = { present: 0, absent: 0, late: 0, leave: 0 };
   rows.forEach((r) => { if (r.status && r.status in c) c[r.status as keyof typeof c]++; });
@@ -25,7 +25,7 @@ export async function AttendanceRegister({ schoolId, sectionId, onDate, today, p
       <Card className="flex flex-wrap items-center gap-4 p-5">
         <div className="min-w-[220px] flex-1">
           <p className="text-[20px] font-bold text-ink">{info.label}</p>
-          <p className="mt-1 text-[12px] text-muted">Class teacher: {info.class_teacher ?? "—"} · {info.students} students</p>
+          <p className="mt-1 text-[12px] text-muted">Class teacher: {info.class_teacher ?? "—"}{info.regular_teacher && info.regular_teacher !== info.class_teacher ? ` (for ${info.regular_teacher})` : ""} · {info.students} students</p>
         </div>
         <Badge>{dateLabel}</Badge>
         {picker}

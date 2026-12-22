@@ -1,5 +1,5 @@
 import { sql } from "@/lib/db";
-import { pct } from "@/lib/format";
+import { pct, todayISO } from "@/lib/format";
 import { gradeFor, type GradeBand } from "@/lib/grading";
 import { examPolicy, judgeResults } from "@/lib/passing";
 import { getReportCard, type Exam } from "@/lib/queries/exams";
@@ -10,7 +10,7 @@ export async function ReportCard({ exam, studentId, scale, position, classSize }
     sql<{ school_id: number; full_name: string; admission_no: string; roll_no: number | null; label: string; guardian: string | null; school: string; teacher: string | null }[]>`
       select s.school_id, s.full_name, s.admission_no, r.roll_no, c.name || ' ' || se.name as label, g.name as guardian, sc.name as school, e.name as teacher
       from exam_roster r join students s on s.id = r.student_id join sections se on se.id = r.section_id join classes c on c.id = se.class_id join schools sc on sc.id = s.school_id
-      left join guardians g on g.id = s.guardian_id left join employees e on e.id = se.class_teacher_id where r.exam_id = ${exam.id} and s.id = ${studentId}`,
+      left join guardians g on g.id = s.guardian_id left join employees e on e.id = coalesce(standing_teacher_on(se.id, ${exam.ends_on}), standing_teacher_on(se.id, ${todayISO()})) where r.exam_id = ${exam.id} and s.id = ${studentId}`,
     getReportCard(exam.id, studentId),
   ]);
   const done = subjects.filter((x) => x.marks != null);

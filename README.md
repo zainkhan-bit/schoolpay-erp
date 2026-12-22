@@ -102,6 +102,7 @@ Apply the database migrations with `npm run db:migrate`. Configure SMTP and set 
 - **Filters** on fee records (`/accountant/fees`), students, transfers (`/admin/transfers`) and reports: calendar date presets, custom dates, academic year, class, section and status. Exports match the filtered list.
 - **Promotions** (`/admin/promotions`, school admin): publishing the exam marked as the year's final exam promotes students who passed and lists everyone who needs a decision. Add the next academic year before publishing so places can be held.
 - Rules, defaults and data model: [docs/PROMOTION_AND_FILTERS.md](docs/PROMOTION_AND_FILTERS.md).
+- Passing percentage, one student's placement and teacher assignments: [docs/PASSING_PLACEMENT_TEACHERS.md](docs/PASSING_PLACEMENT_TEACHERS.md).
 
 ## Academic calendar and teacher cover
 

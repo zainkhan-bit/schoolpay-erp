@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
+import { setSectionTeacher } from "@/lib/assignments";
 import { sql } from "@/lib/db";
 
 export async function createClassSection(form: FormData) {
@@ -45,7 +46,8 @@ export async function updateSection(sectionId: number, form: FormData) {
   }
   const addSubject = Number(form.get("add_subject"));
   if (addSubject && !(await sql`select 1 from subjects where id = ${addSubject} and school_id = ${user.schoolId}`).length) return;
-  await sql`update sections set room = ${String(form.get("room") ?? "")}, capacity = ${Number(form.get("capacity")) || 35}, class_teacher_id = ${teacher} where id = ${sectionId}`;
+  await sql`update sections set room = ${String(form.get("room") ?? "")}, capacity = ${Number(form.get("capacity")) || 35} where id = ${sectionId}`;
+  if (form.has("class_teacher_id")) await setSectionTeacher(user.schoolId, user.id, sectionId, teacher);
   // subject allocations: fields like subj_<subjectId> = teacherId ('' removes teacher, 'remove' drops subject)
   for (const [k, v] of form.entries()) {
     if (!k.startsWith("subj_")) continue;

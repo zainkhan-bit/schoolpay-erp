@@ -76,3 +76,16 @@ export async function freeTeachers(schoolId: number, day: number, period: number
       and not exists (select 1 from cover_assignments ca join timetable_slots t2 on t2.id = ca.slot_id where ca.cover_teacher_id = e.id and ca.on_date = current_date and t2.period = ${period})
     order by load, e.name`;
 }
+
+export type WeekCover = { day: number; period: number; section: string; subject: string; cover: string; regular: string | null; /** Taken by the teacher whose timetable is shown. */ mine: boolean };
+/** Cover booked in the week that starts on `monday`, for a section's or a teacher's timetable. */
+export async function getWeekCover(schoolId: number, monday: string, who: { sectionId: number } | { teacherId: number }) {
+  const teacher = "teacherId" in who ? who.teacherId : 0;
+  return sql<WeekCover[]>`
+    select ts.day_of_week as day, ts.period, c.name || se.name as section, coalesce(su.name, 'Lesson') as subject, ce.name as cover, re.name as regular, ca.cover_teacher_id = ${teacher} as mine
+    from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id join sections se on se.id = ts.section_id join classes c on c.id = se.class_id
+    join employees ce on ce.id = ca.cover_teacher_id left join employees re on re.id = ts.teacher_id left join subjects su on su.id = ts.subject_id
+    where ca.school_id = ${schoolId} and ca.on_date between ${monday}::date and ${monday}::date + 5
+      and ${"teacherId" in who ? sql`(ca.cover_teacher_id = ${teacher} or ts.teacher_id = ${teacher})` : sql`ts.section_id = ${who.sectionId}`}
+    order by mine, ts.day_of_week, ts.period`;
+}

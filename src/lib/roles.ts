@@ -101,6 +101,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Timetable", href: "/admin/timetable" },
           { label: "Academic calendar", href: "/calendar" },
           { label: "Cover & substitutes", href: "/cover" },
+          { label: "Teacher assignments", href: "/cover/assignments" },
           { label: "Attendance", href: "/admin/attendance" },
           { label: "Documents", href: "/admin/documents" },
         ],
@@ -380,6 +381,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "School Operations",
         items: [
           { label: "Cover & substitutes", href: "/cover" },
+          { label: "Teacher assignments", href: "/cover/assignments" },
           { label: "Academic calendar", href: "/calendar" },
         ],
       },

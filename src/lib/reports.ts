@@ -9,7 +9,7 @@ export type ReportDef = { key: string; title: string; detail: string; roles: str
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 const assigned = (f: ReportFilters, subjectSpecific = false) => f.teacherId ? sql`and exists (
   select 1 from employees t where t.user_id = ${f.teacherId} and t.school_id = c.school_id and (
-    ${subjectSpecific ? sql`false` : sql`se.class_teacher_id = t.id`}
+    ${subjectSpecific ? sql`false` : sql`se.id in (select x.id from sections x join classes xc on xc.id = x.class_id join employees xt on xt.user_id = ${f.teacherId} and xt.school_id = xc.school_id where acts_for_section(xt.id, x.id, ${f.today}))`}
     or exists (select 1 from section_subjects ss where ss.section_id = se.id and ss.teacher_id = t.id
       ${subjectSpecific ? sql`and ss.subject_id = m.subject_id` : sql``})
   ))` : sql``;

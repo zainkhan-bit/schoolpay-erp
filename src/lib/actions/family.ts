@@ -23,7 +23,7 @@ export async function requestLeave(studentId: number, form: FormData) {
   const [l] = await sql<{ id: number }[]>`insert into student_leave (school_id, student_id, from_date, to_date, reason, requested_by) values (${user.schoolId}, ${studentId}, ${d.data.from_date}, ${d.data.to_date}, ${d.data.reason}, ${user.id}) returning id`;
   await sql`insert into notifications (user_id, title, body, link)
     select e.user_id, 'Leave request', (select full_name from students where id = ${studentId}) || ': ' || ${d.data.from_date} || ' to ' || ${d.data.to_date}, '/teacher/attendance'
-    from students s join sections se on se.id = s.section_id join employees e on e.id = se.class_teacher_id where s.id = ${studentId} and e.user_id is not null`;
+    from students s join sections se on se.id = s.section_id join employees e on e.id = section_teacher_on(se.id, ${todayISO()}) where s.id = ${studentId} and e.user_id is not null`;
   await audit(user, "leave.requested", "student", studentId, { id: l.id });
   redirect(`${back}&requested=1#leave`);
 }
@@ -34,7 +34,7 @@ export async function decideLeave(id: number, decision: "approved" | "rejected")
     select l.student_id, l.from_date::text, l.to_date::text, l.requested_by, s.section_id from student_leave l join students s on s.id = l.student_id where l.id = ${id} and l.school_id = ${user.schoolId} and l.status = 'pending'`;
   if (!l) redirect("/teacher/attendance");
   if (user.role === "teacher") {
-    const [ok] = await sql`select 1 from sections se join employees e on e.id = se.class_teacher_id where se.id = ${l.section_id} and e.user_id = ${user.id}`;
+    const [ok] = await sql`select 1 from sections se join employees e on e.id in (section_teacher_on(se.id, ${todayISO()}), standing_teacher_on(se.id, ${todayISO()})) where se.id = ${l.section_id} and e.user_id = ${user.id}`;
     if (!ok) redirect("/teacher/attendance?error=leave");
   }
   await sql`update student_leave set status = ${decision}, decided_by = ${user.id} where id = ${id}`;

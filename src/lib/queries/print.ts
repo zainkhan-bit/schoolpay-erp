@@ -1,4 +1,5 @@
 import { sql } from "../db";
+import { todayISO } from "../format";
 import { sectionOn } from "../school-filters";
 import type { SessionUser } from "../auth";
 
@@ -22,8 +23,7 @@ export async function printableSections(user: SessionUser & { schoolId: number }
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students
     from sections se join classes c on c.id = se.class_id
     where c.school_id = ${user.schoolId}
-      ${user.role === "teacher" ? sql`and exists (select 1 from employees e where e.user_id = ${user.id} and (se.class_teacher_id = e.id
-          or exists (select 1 from section_subjects ss where ss.section_id = se.id and ss.teacher_id = e.id)))` : sql``}
+      ${user.role === "teacher" ? sql`and exists (select 1 from employees e where e.user_id = ${user.id} and acts_for_section(e.id, se.id, ${todayISO()}))` : sql``}
     order by c.grade_level nulls last, c.name, se.name`;
 }
 
@@ -91,7 +91,7 @@ export async function sectionResults(examId: number, sectionId: number) {
       where m.exam_id = ${examId} and s.section_id = ${sectionId} and s.on_roll group by su.id order by su.name`,
     sql<{ label: string; teacher: string | null }[]>`
       select c.name || ' ' || se.name as label, e.name as teacher from sections se join classes c on c.id = se.class_id
-      left join employees e on e.id = se.class_teacher_id where se.id = ${sectionId}`,
+      left join employees e on e.id = coalesce(standing_teacher_on(se.id, (select ends_on from exams where id = ${examId})), standing_teacher_on(se.id, ${todayISO()})) where se.id = ${sectionId}`,
   ]);
   return { students, marks, subjects, label: meta?.label ?? "", teacher: meta?.teacher ?? null };
 }

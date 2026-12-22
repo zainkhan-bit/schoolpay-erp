@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "./db";
+import { todayISO } from "./format";
 import type { SessionUser } from "./auth";
 
 export type Contact = { id: number; name: string; role: string; detail: string };
@@ -17,7 +18,7 @@ export async function contactsFor(user: SessionUser): Promise<Contact[]> {
       from users u join employees e on e.user_id = u.id
       left join section_subjects ss on ss.teacher_id = e.id and ss.section_id in (select section_id from kids)
       left join subjects sub on sub.id = ss.subject_id
-      left join sections se on se.class_teacher_id = e.id and se.id in (select section_id from kids)
+      left join sections se on se.id in (select section_id from kids) and e.id in (section_teacher_on(se.id, ${todayISO()}), standing_teacher_on(se.id, ${todayISO()}))
       where u.school_id = ${user.schoolId} and u.status = 'active' and (ss.id is not null or se.id is not null)
       group by u.id
       union all
