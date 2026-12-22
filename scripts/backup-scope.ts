@@ -4,7 +4,7 @@ const direct = [
   "audit_log", "biometric_devices", "books", "book_loans", "calendar_events", "campuses", "cash_book",
   "cash_handovers", "classes", "complaints", "concessions", "coordinator_grants", "course_content",
   "cover_assignments", "device_events", "document_templates", "documents", "employees", "exams", "exam_mark_history",
-  "enrollment_events", "expenses", "fee_structures", "finance_events", "identity_counters", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
+  "enrollment_events", "enrollment_sections", "expenses", "fee_structures", "finance_events", "identity_counters", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
   "notification_templates", "passing_policies", "passing_policy_changes", "payment_gateways", "payment_intents", "payments", "payroll_runs", "promotion_cases", "promotion_events",
   "platform_invoices", "qr_sessions", "refunds", "result_holds", "role_permissions", "routes", "school_settings",
   "staff_attendance", "student_leave", "student_transfers", "student_enrollments", "students", "subjects", "subscriptions",

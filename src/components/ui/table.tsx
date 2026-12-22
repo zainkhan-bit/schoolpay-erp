@@ -24,7 +24,7 @@ export function DataTable<T>({
 }) {
   const align = (a?: string) => (a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left");
   return (
-    <div className="-mx-1 overflow-x-auto px-1">
+    <div className="-mx-1 overflow-x-auto px-1" {...(caption ? { tabIndex: 0, role: "region", "aria-label": caption } : {})}>
       <table className="w-full min-w-[560px] border-collapse text-[12px]">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>

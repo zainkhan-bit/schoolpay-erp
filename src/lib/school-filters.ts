@@ -70,10 +70,14 @@ export const timeIn = (col: Fragment, f: Limits) => f.none ? sql`and false`
   : sql`${f.from ? sql`and ${col} >= ${dayStart(f.from, f.timezone)}` : sql``} ${f.to ? sql`and ${col} < ${dayStart(f.to, f.timezone, 1)}` : sql``}`;
 
 /**
- * Section a student was in on a date, from the yearly enrollments. Dates before the first tracked enrollment use that
+ * Section a student was in on a date, from the dated sections of their enrollments. Dates before the first tracked enrollment use that
  * first one; students without any use their current section.
  */
 export const sectionOn = (student: Fragment, on: Fragment, current: Fragment) => sql`coalesce((
-  select en.section_id from student_enrollments en
-  where en.student_id = ${student} and en.status not in ('upcoming','cancelled') and en.started_on is not null
-  order by (en.started_on <= ${on}) desc, case when en.started_on <= ${on} then en.started_on end desc nulls last, en.started_on limit 1), ${current})`;
+  select en.section_id from enrollment_sections en where en.student_id = ${student}
+  order by (en.starts_on <= ${on}) desc, case when en.starts_on <= ${on} then en.starts_on end desc nulls last, en.starts_on limit 1), ${current})`;
+
+/** Condition: active student `s` belonged to the section on that date. For today this is the live class list. */
+export const onRollOn = (sectionId: number, on: string) => sql`(s.status = 'active'
+  and (s.section_id = ${sectionId} or s.id in (select x.student_id from enrollment_sections x where x.section_id = ${sectionId}))
+  and ${sectionOn(sql`s.id`, sql`${on}::date`, sql`s.section_id`)} = ${sectionId})`;

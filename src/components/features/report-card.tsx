@@ -7,8 +7,8 @@ import { getReportCard, type Exam } from "@/lib/queries/exams";
 /** One student's report card for an exam: subjects, grades, class average, attendance and position. */
 export async function ReportCard({ exam, studentId, scale, position, classSize }: { exam: Exam; studentId: number; scale: GradeBand[]; position?: number; classSize?: number }) {
   const [[s], { subjects, att }] = await Promise.all([
-    sql<{ school_id: number; section_id: number; full_name: string; admission_no: string; roll_no: number | null; label: string; guardian: string | null; school: string; teacher: string | null }[]>`
-      select s.school_id, r.section_id, s.full_name, s.admission_no, r.roll_no, c.name || ' ' || se.name as label, g.name as guardian, sc.name as school, e.name as teacher
+    sql<{ school_id: number; full_name: string; admission_no: string; roll_no: number | null; label: string; guardian: string | null; school: string; teacher: string | null }[]>`
+      select s.school_id, s.full_name, s.admission_no, r.roll_no, c.name || ' ' || se.name as label, g.name as guardian, sc.name as school, e.name as teacher
       from exam_roster r join students s on s.id = r.student_id join sections se on se.id = r.section_id join classes c on c.id = se.class_id join schools sc on sc.id = s.school_id
       left join guardians g on g.id = s.guardian_id left join employees e on e.id = se.class_teacher_id where r.exam_id = ${exam.id} and s.id = ${studentId}`,
     getReportCard(exam.id, studentId),
@@ -20,7 +20,7 @@ export async function ReportCard({ exam, studentId, scale, position, classSize }
   const g = gradeFor(overall, scale);
   // the outcome is shown once it is official, judged by the percentage the exam was published with
   const policy = exam.status === "published" ? await examPolicy(s.school_id, exam) : null;
-  const verdict = policy && policy.percent !== null ? (await judgeResults(sql, { examId: exam.id, students: [{ id: studentId, section_id: s.section_id }], scale, policy })).get(studentId)!.decision.outcome : null;
+  const verdict = policy && policy.percent !== null ? (await judgeResults(sql, { examId: exam.id, studentIds: [studentId], scale, policy })).get(studentId)!.decision.outcome : null;
   const RESULT: Record<string, string> = { pass: "Pass", fail: "Not passed", review: "Under review", pending: "Pending" };
   return (
     <article className="mx-auto max-w-[760px] rounded-16 border border-line bg-paper p-8 shadow-card print:shadow-none">

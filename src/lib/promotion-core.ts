@@ -90,6 +90,9 @@ export function nextSection(from: { grade: number; name: string }, sections: Sec
 
 export const fullReason = (s: SectionInfo) => `${s.class_name}${s.name} is full (${s.taken} of ${s.capacity} places taken)`;
 
+/** Does putting the student in a class of this grade go against their result? */
+export const overridesResult = (outcome: string, fromGrade: number, grade: number) => (grade > fromGrade ? outcome !== "pass" : outcome === "pass");
+
 /** After a correction, does a settled case still match its result? Returns the reason to review it, or null. */
 export function conflictWithResult(settled: { state: CaseState; forced: boolean; outcome: Outcome }, now: Decision): string | null {
   if (settled.forced && now.outcome === settled.outcome) return null; // the override already covers this

@@ -228,13 +228,15 @@ test("force promotion needs an administrator, a destination and a reason, and is
   await bare();
   await submit.click();
   await expect(page.getByText("Choose the class and section to promote into.")).toBeVisible();
-  await page.getByLabel("Promote into").selectOption(String(section["2A"]));
+  await page.locator("#to").selectOption(String(section["2A"]));
   await page.getByLabel("Reason (required)").fill("short");
   let sent: { url: string; headers: Record<string, string>; body: Buffer | null } | undefined;
   page.on("request", (r) => { if (r.method() === "POST" && r.headers()["next-action"]) sent = { url: r.url(), headers: r.headers(), body: r.postDataBuffer() }; });
   await submit.click();
   await expect(page.getByText("Give a reason of at least 10 characters")).toBeVisible();
-  await page.getByLabel("Promote into").selectOption(String(section["1B"]));
+  // the form only offers higher classes, so put this year's class in by hand
+  await page.locator("#to").evaluate((el: HTMLSelectElement, id) => { el.add(new Option("1B", String(id))); }, section["1B"]);
+  await page.locator("#to").selectOption(String(section["1B"]));
   await page.getByLabel("Reason (required)").fill("Approved by the principal after a parent meeting");
   await submit.click();
   await expect(page.getByText("Choose a class above Grade 1.")).toBeVisible();
@@ -257,7 +259,7 @@ test("force promotion needs an administrator, a destination and a reason, and is
   await expect(outsider.locator("body")).not.toContainText("Bravo Tester");
   await outsider.context().close();
 
-  await page.getByLabel("Promote into").selectOption(String(section["2A"]));
+  await page.locator("#to").selectOption(String(section["2A"]));
   await submit.click();
   await expect(page.getByText("Reason given")).toBeVisible();
   await expect(page.locator("main")).toContainText("Approved byPromo Admin");
@@ -330,7 +332,9 @@ test("starting the year moves students, and a correction keeps what the new clas
   await db`insert into exam_marks (exam_id, student_id, subject_id, marks) values (${test1.id}, ${student.Alpha}, ${subject.English}, 44)`;
 
   await open(page, "Alpha");
-  await page.getByLabel("What should happen").selectOption(String(section["1A"]));
+  await page.getByLabel("What should happen").selectOption("move");
+  await page.getByLabel("Class", { exact: true }).selectOption("Grade 1");
+  await page.locator("#to").selectOption(String(section["1A"]));
   await expect(page.locator("main")).toContainText("1 attendance days, 1 invoices (PKR 5,000 billed, PKR 2,000 paid), 1 exam marks");
   await page.getByLabel("Reason (required)").fill("Recheck lowered the Mathematics mark");
   await page.getByRole("button", { name: "Save correction" }).click();

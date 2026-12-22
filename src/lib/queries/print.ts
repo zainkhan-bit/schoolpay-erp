@@ -1,4 +1,5 @@
 import { sql } from "../db";
+import { sectionOn } from "../school-filters";
 import type { SessionUser } from "../auth";
 
 /** Every bulk print loads a whole class (or school) in a fixed number of queries, never one query per student. */
@@ -98,17 +99,22 @@ export async function sectionResults(examId: number, sectionId: number) {
 // ── Sheets ─────────────────────────────────────────────────────────────
 export type ListStudent = { id: number; roll_no: number | null; full_name: string; admission_no: string; gender: string; date_of_birth: string | null; guardian: string | null; phone: string | null };
 
-export async function classList(sectionId: number) {
+/** The class list today or, for a month, everyone who was in the section on any day of it. */
+export async function classList(sectionId: number, month?: string) {
+  const first = month && `${month}-01`;
   return sql<ListStudent[]>`
     select s.id, s.roll_no, s.full_name, s.admission_no, s.gender, s.date_of_birth::text, g.name as guardian, g.phone
-    from students s left join guardians g on g.id = s.guardian_id where s.section_id = ${sectionId} and s.status = 'active'
+    from students s left join guardians g on g.id = s.guardian_id where s.status = 'active' and ${first ? sql`exists (
+      select 1 from generate_series(${first}::date, least((${first}::date + interval '1 month - 1 day')::date, greatest(current_date, ${first}::date)), interval '1 day') d where ${sectionOn(sql`s.id`, sql`d::date`, sql`s.section_id`)} = ${sectionId})
+      and (s.section_id = ${sectionId} or s.id in (select x.student_id from enrollment_sections x where x.section_id = ${sectionId}))` : sql`s.section_id = ${sectionId}`}
     order by s.roll_no nulls last, s.full_name`;
 }
 
 export async function attendanceMonth(sectionId: number, month: string) {
   return sql<{ student_id: number; day: number; status: string }[]>`
     select a.student_id, extract(day from a.on_date)::int as day, a.status from attendance a join students s on s.id = a.student_id
-    where s.section_id = ${sectionId} and s.status = 'active' and a.on_date >= ${month + "-01"}::date and a.on_date < (${month + "-01"}::date + interval '1 month')`;
+    where s.status = 'active' and ${sectionOn(sql`s.id`, sql`a.on_date`, sql`s.section_id`)} = ${sectionId}
+      and (s.section_id = ${sectionId} or s.id in (select x.student_id from enrollment_sections x where x.section_id = ${sectionId})) and a.on_date >= ${month + "-01"}::date and a.on_date < (${month + "-01"}::date + interval '1 month')`;
 }
 
 export type DateSheetRow = { class_id: number; class_name: string; subject: string; on_date: string; starts_at: string; duration_min: number; room: string };

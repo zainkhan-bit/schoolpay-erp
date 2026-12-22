@@ -83,9 +83,9 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
     account(s.user_id),
     account(s.guardian_user_id),
     studentEnrollments(schoolId, studentId),
-    sql<{ event: string; created_at: string; school: string; from_label: string | null; to_label: string | null; from_status: string | null; to_status: string | null }[]>`
-      select e.event, e.created_at::text, sc.name as school, fc.name || fs.name as from_label, tc.name || ts.name as to_label, e.from_status, e.to_status
-      from enrollment_events e join students st on st.id = e.student_id join schools sc on sc.id = e.school_id
+    sql<{ event: string; created_at: string; school: string; from_label: string | null; to_label: string | null; from_status: string | null; to_status: string | null; effective_on: string | null; reason: string; actor: string | null }[]>`
+      select e.event, e.created_at::text, e.effective_on::text, case when e.school_id = ${schoolId} then e.reason else '' end as reason, case when e.school_id = ${schoolId} then u.name end as actor, sc.name as school, fc.name || fs.name as from_label, tc.name || ts.name as to_label, e.from_status, e.to_status
+      from enrollment_events e join students st on st.id = e.student_id join schools sc on sc.id = e.school_id left join users u on u.id = e.actor_id
       left join sections fs on fs.id = e.from_section_id left join classes fc on fc.id = fs.class_id
       left join sections ts on ts.id = e.to_section_id left join classes tc on tc.id = ts.class_id
       where st.learner_id = (select learner_id from students where id = ${studentId})
@@ -150,9 +150,10 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
                 <span className="font-semibold">{EVENT[h.event] ?? h.event}</span>
                 {(h.event === "section_changed" || h.event === "promoted") && h.from_label && h.to_label ? ` · ${h.from_label} → ${h.to_label}` : h.to_label ? ` · ${h.to_label}` : ""}
                 {h.event === "status_changed" ? ` · ${h.from_status} → ${h.to_status}` : ""}
+                {h.reason && <span className="block text-muted">{h.reason}</span>}
                 {h.event === "transferred_in" || h.event === "admitted" ? ` · ${h.school}` : ""}
               </span>
-              <span className="text-muted">{date(h.created_at)}</span>
+              <span className="text-right text-muted">{date(h.effective_on ?? h.created_at)}{h.actor && <span className="block">{h.actor}</span>}</span>
             </li>
           ))}
         </ol>

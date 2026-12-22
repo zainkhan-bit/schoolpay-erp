@@ -68,6 +68,7 @@ export default async function StudentProfilePage({ params, searchParams }: PageP
         </div>
         <div className="flex flex-col gap-2">
           {!s.retention_applied_at && <ButtonLink href={`/admin/students/${s.id}/edit`} variant="secondary">Edit profile</ButtonLink>}
+          {s.status === "active" && <ButtonLink href={`/admin/students/${s.id}/section`} variant="ghost">Change section</ButtonLink>}
           <ButtonLink href={`/admin/documents?student=${s.id}`} variant="ghost">Issue document</ButtonLink>
           {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/transfer`} variant="ghost">Transfer or withdraw</ButtonLink>}
           {!s.archived_at && <ButtonLink href={`/admin/students/${s.id}/archive`} variant="ghost" className="text-[#a23b22]">Archive record</ButtonLink>}

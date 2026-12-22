@@ -1,8 +1,9 @@
 import "server-only";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
+import { lockPlacements, placementContext } from "./placement";
 import { examPolicy, judgeResults, policyKey, type PassPolicy } from "./passing";
-import { conflictWithResult, fingerprint, fullReason, nextSection, type CaseState, type Decision, type Outcome, type SectionInfo } from "./promotion-core";
+import { conflictWithResult, fingerprint, fullReason, nextSection, overridesResult, type CaseState, type Decision, type Outcome, type SectionInfo } from "./promotion-core";
 import { getScale } from "./queries/exams";
 import { schoolClock } from "./school-filters";
 
@@ -11,7 +12,7 @@ import { schoolClock } from "./school-filters";
  * database allows one enrollment per student per year, so repeated or simultaneous runs can't place a student twice.
  */
 type Tx = TransactionSql;
-const lock = (tx: Tx, schoolId: number) => tx`select pg_advisory_xact_lock(hashtext('schoolpay.promotion'), ${schoolId})`;
+const lock = lockPlacements;
 
 export type Year = { id: number; name: string; starts_on: string; ends_on: string; is_current: boolean };
 export type FinalExam = { id: number; name: string; status: string };
@@ -59,8 +60,9 @@ export type Placement = { studentId: number; sectionId: number };
  * Give students a place in the destination year. If that year is already running the student moves at once; otherwise
  * the place waits as 'upcoming' until the year starts. Roll numbers continue after those already in the section.
  */
-async function place(tx: Tx, o: { schoolId: number; from: Year; to: Year; today: string; source: "promotion" | "repeat" | "correction"; list: Placement[] }) {
+async function place(tx: Tx, o: { schoolId: number; actorId: number | null; reason?: string; from: Year; to: Year; today: string; source: "promotion" | "repeat" | "correction"; list: Placement[] }) {
   if (!o.list.length) return new Map<number, number>();
+  await placementContext(tx, { actorId: o.actorId, effectiveOn: o.today, reason: o.reason ?? "" });
   const rows = await tx<{ id: number; student_id: number }[]>`
     with want as (
       select w.student_id, w.section_id, f.id as from_id,
@@ -116,7 +118,7 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
       select id, student_id, from_section_id, outcome, state, reason_code, reason, fingerprint, forced, flag, to_enrollment_id, to_section_id from promotion_cases where from_year_id = ${from.id} and student_id = any(${ids}::int[])`;
     const sections = await sectionsIn(tx, ctx.schoolId, to?.id ?? null);
     const here = sections.find((s) => s.id === sectionId)!;
-    const judged = await judgeResults(tx, { examId, students: pupils, scale: ctx.scale, policy });
+    const judged = await judgeResults(tx, { examId, studentIds: ids, scale: ctx.scale, policy });
     const rule = policyKey(policy);
     const caseOf = new Map(cases.map((c) => [c.student_id, c]));
 
@@ -179,7 +181,7 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
     }
     if (!results.length) return 0;
 
-    const placed = to ? await place(tx, { schoolId: ctx.schoolId, from, to, today: ctx.today, source: "promotion", list: placements }) : new Map<number, number>();
+    const placed = to ? await place(tx, { schoolId: ctx.schoolId, actorId: ctx.actorId, from, to, today: ctx.today, source: "promotion", list: placements }) : new Map<number, number>();
     const saved = await tx<{ id: number; student_id: number }[]>`
       insert into promotion_cases as pc (school_id, student_id, from_year_id, from_section_id, exam_id, outcome, percent, grade, failed_subjects, fingerprint, state, reason_code, reason,
         to_year_id, to_section_id, to_enrollment_id, flag, flag_reason, decided_at, pass_percent, pass_source)
@@ -327,7 +329,7 @@ export async function placePassed({ schoolId, actorId, caseIds, sectionId }: Dec
     if (c.state !== "blocked") throw new Refusal("Only a student who passed and was blocked can be placed this way.");
     const { to, section } = await destination(tx, schoolId, c, sectionId);
     if (section.grade <= c.from_grade) throw new Refusal(`Choose a class above ${c.from_class}.`);
-    const placed = await place(tx, { schoolId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "promotion", list: [{ studentId: c.student_id, sectionId }] });
+    const placed = await place(tx, { schoolId, actorId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "promotion", list: [{ studentId: c.student_id, sectionId }] });
     await settle(tx, { schoolId, actorId, c, state: "promoted", event: "promoted", code: "passed", reason: c.percent === null ? "Passed" : `Passed with ${c.percent.toFixed(1)}%`, decision: "", to, section, enrollmentId: placed.get(c.student_id), details: { chosen_by_staff: true } });
     return `Promoted to ${label(section)} for ${to.name}.`;
   });
@@ -341,7 +343,7 @@ export async function confirmRepeat({ schoolId, actorId, caseIds, sectionId, not
     if (c.state !== "failed" && c.state !== "review") throw new Refusal("Only a student who did not pass, or whose result needs a decision, can repeat the class.");
     const { to, section } = await destination(tx, schoolId, c, sectionId ?? c.from_section_id!);
     if (section.grade !== c.from_grade) throw new Refusal(`Choose a section of ${c.from_class}.`);
-    const placed = await place(tx, { schoolId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "repeat", list: [{ studentId: c.student_id, sectionId: section.id }] });
+    const placed = await place(tx, { schoolId, actorId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "repeat", list: [{ studentId: c.student_id, sectionId: section.id }] });
     await settle(tx, { schoolId, actorId, c, state: "repeating", event: "repeat_confirmed", code: c.reason_code, reason: c.reason, decision: note, to, section, enrollmentId: placed.get(c.student_id) });
     return `Will repeat in ${label(section)} for ${to.name}.`;
   });
@@ -378,11 +380,22 @@ export async function forcePromote({ schoolId, actorId, caseIds, to: target, rea
     }
     const { to, section } = await destination(tx, schoolId, c, target);
     if (section.grade <= c.from_grade) throw new Refusal(`Choose a class above ${c.from_class}.`);
-    const placed = await place(tx, { schoolId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "promotion", list: [{ studentId: c.student_id, sectionId: section.id }] });
+    const placed = await place(tx, { schoolId, actorId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "promotion", list: [{ studentId: c.student_id, sectionId: section.id }] });
     await settle(tx, { ...decision, state: "promoted", to, section, enrollmentId: placed.get(c.student_id) });
     return `Force promoted to ${label(section)} for ${to.name}.`;
   });
 }
+
+/** The class the rules point to for a student's result: the next class after a pass, the same section otherwise. */
+export function recommended(c: { outcome: string; from_grade: number | null; from_section_id: number | null }, sections: SectionInfo[]): SectionInfo | null {
+  const here = sections.find((s) => s.id === c.from_section_id);
+  if (!here || (c.outcome !== "pass" && c.outcome !== "fail")) return null;
+  if (c.outcome === "fail") return here;
+  const next = nextSection(here, sections);
+  return "section" in next ? next.section : null;
+}
+/** Identifies where a case stands, so an edit based on an older view is refused. */
+export const placementKey = (c: { state: string; to_section_id: number | null }) => `${c.state}:${c.to_section_id ?? ""}`;
 
 // ── Corrections ────────────────────────────────────────────────────────
 export type Impact = { started_on: string | null; attendance: number; invoices: number; invoiced: number; paid: number; marks: number; homework: number };
@@ -408,14 +421,20 @@ export const hasImpact = (i: Impact) => i.attendance + i.invoices + i.marks + i.
  * Put right a decision that no longer fits: keep it, move the student to another class, or take back a place that
  * hasn't started. Attendance, invoices and marks already recorded are counted first and never removed.
  */
-export async function correctCase({ schoolId, actorId, caseId, action, reason, acknowledged }: {
+export async function correctCase({ schoolId, actorId, caseId, action, reason, acknowledged, override, seen }: {
   schoolId: number; actorId: number; caseId: number; action: "keep" | "undo" | { sectionId: number }; reason: string; acknowledged: boolean;
+  /** Staff agreed to go against the result. */
+  override?: boolean;
+  /** The placement shown when the page was opened, to notice that someone else changed it since. */
+  seen?: string;
 }): Promise<Outcomes[number]> {
   const { today } = await schoolClock(schoolId);
   const [done] = await each(schoolId, [caseId], async (tx, c) => {
     if (reason.trim().length < 10) throw new Refusal("Give a reason of at least 10 characters.");
     if (!settledMessage(c)) throw new Refusal("There is no promotion to correct for this student.");
     const event = { case_id: c.id, student_id: c.student_id, from_state: c.state, reason: reason.trim() };
+    if (typeof action === "object" && c.state !== "graduated" && action.sectionId === c.to_section_id) throw new Refusal("The student is already in that section. Choose “Keep” instead.");
+    if (seen !== undefined && seen !== placementKey(c)) throw new Refusal("Someone else changed this placement after you opened it. Reload the page and check before saving.");
     if (action === "keep") {
       await tx`update promotion_cases set flag = null, flag_reason = '', decided_by = ${actorId}, decided_at = now(), decision_reason = ${reason.trim()} where id = ${c.id}`;
       await log(tx, schoolId, actorId, [{ ...event, event: "kept", to_state: c.state, details: { flag: c.flag } }]);
@@ -439,14 +458,14 @@ export async function correctCase({ schoolId, actorId, caseId, action, reason, a
     if (hasImpact(impact) && !acknowledged) throw new Refusal("Records already exist in the current class. Read them and tick the box to confirm.");
     const { to, section } = await destination(tx, schoolId, c, action.sectionId, true);
     if (section.grade < c.from_grade) throw new Refusal(`Choose ${c.from_class} or a class above it.`);
-    if (section.id === c.to_section_id && c.state !== "graduated") throw new Refusal("The student is already in that section. Choose “Keep” instead.");
-    const placed = await place(tx, { schoolId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "correction", list: [{ studentId: c.student_id, sectionId: section.id }] });
     const state: CaseState = section.grade === c.from_grade ? "repeating" : "promoted";
-    // moving up without a passing result is an override too, so it is recorded as one
-    const forced = state === "promoted" && c.outcome !== "pass";
+    // moving up without a passing result, or repeating despite one, goes against the result and is recorded as an override
+    const forced = overridesResult(c.outcome, c.from_grade, section.grade);
+    if (forced && !override) throw new Refusal("This placement goes against the result. Tick the box to use Force promotion for it.");
+    const placed = await place(tx, { schoolId, actorId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "correction", reason: reason.trim(), list: [{ studentId: c.student_id, sectionId: section.id }] });
     const [was] = await tx<{ label: string }[]>`select cl.name || se.name as label from sections se join classes cl on cl.id = se.class_id where se.id = ${c.to_section_id}`;
     await settle(tx, { schoolId, actorId, c, state, event: "corrected", code: "corrected", reason: `Corrected by staff to ${label(section)}`, decision: reason.trim(), forced, rule: forced ? `Result: ${c.outcome}${c.percent === null ? "" : ` (${c.percent.toFixed(1)}%)`}` : "", to, section,
-      enrollmentId: placed.get(c.student_id), details: { from_class: was?.label ?? null, records_kept: impact } });
+      enrollmentId: placed.get(c.student_id), details: { from_class: was?.label ?? null, recommended: ((r) => (r ? label(r) : null))(recommended(c, await sectionsIn(tx, schoolId, to.id))), records_kept: impact } });
     return `${state === "repeating" ? "Will repeat" : "Moved to"} ${state === "repeating" ? "in " : ""}${label(section)} for ${to.name}.`;
   });
   return done;
@@ -461,6 +480,7 @@ export type YearStart = { ok: true; moved: number; carried: number } | { ok: fal
  */
 export async function startAcademicYear(tx: Tx, schoolId: number, yearId: number, today: string): Promise<YearStart> {
   await lock(tx, schoolId);
+  await placementContext(tx, { actorId: null, effectiveOn: today, reason: "" });
   const [next] = await tx<Year[]>`select id, name, starts_on::text, ends_on::text, is_current from academic_years where id = ${yearId} and school_id = ${schoolId}`;
   if (!next) return { ok: false, error: "missing" };
   if (next.is_current) return { ok: true, moved: 0, carried: 0 };

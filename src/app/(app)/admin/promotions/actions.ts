@@ -66,12 +66,12 @@ export async function bulkPromotion(_prev: BulkState, form: FormData): Promise<B
 export async function correctPromotion(caseId: number, _prev: BulkState, form: FormData): Promise<BulkState> {
   const user = await admin();
   const choice = String(form.get("choice") ?? "");
-  const action = choice === "keep" || choice === "undo" ? choice : Number(choice) > 0 ? { sectionId: Number(choice) } : null;
-  if (!action) return { error: "Choose what should happen." };
+  const action = choice === "keep" || choice === "undo" ? choice : choice === "move" && Number(form.get("to")) > 0 ? { sectionId: Number(form.get("to")) } : null;
+  if (!action) return { error: choice === "move" ? "Choose the class and section." : "Choose what should happen." };
   const reason = String(form.get("reason") ?? "").trim().slice(0, 500);
-  const r = await correctCase({ schoolId: user.schoolId, actorId: user.id, caseId, action, reason, acknowledged: form.get("ack") === "on" });
+  const r = await correctCase({ schoolId: user.schoolId, actorId: user.id, caseId, action, reason, acknowledged: form.get("ack") === "on", override: form.get("override") === "on", seen: String(form.get("seen") ?? "") });
   if (!r.ok) return { error: r.message };
-  await audit(user, "promotion.corrected", "promotion_case", caseId, { choice, reason }, "warning");
+  await audit(user, "promotion.corrected", "promotion_case", caseId, { choice, reason, ...(typeof action === "object" ? action : {}) }, "warning");
   refresh();
   return { title: r.message, outcomes: [] };
 }

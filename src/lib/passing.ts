@@ -43,10 +43,13 @@ export async function examPolicy(schoolId: number, exam: PolicyExam, q: Db = sql
 
 export type StudentResult = { marks: Mark[]; hold: Hold | null; expected: string[]; decision: Decision };
 
-/** Results of an exam's students in the given sections. The preview, publication and promotion all go through here. */
-export async function judgeResults(q: Db, o: { examId: number; students: { id: number; section_id: number }[]; scale: GradeBand[]; policy: PassPolicy }) {
-  const ids = o.students.map((s) => s.id);
-  const sections = [...new Set(o.students.map((s) => s.section_id))];
+/** Results of some of an exam's students. The preview, publication and promotion all go through here. */
+export async function judgeResults(q: Db, o: { examId: number; studentIds: number[]; scale: GradeBand[]; policy: PassPolicy }) {
+  const ids = o.studentIds;
+  // the section each student sat the exam in, which decides the subjects they are expected to have
+  const roster = await q<{ student_id: number; section_id: number | null }[]>`select student_id, section_id from exam_roster where exam_id = ${o.examId} and student_id = any(${ids}::int[])`;
+  const sections = [...new Set(roster.map((r) => r.section_id).filter((id) => id !== null))];
+  const sectionOf = new Map(roster.map((r) => [r.student_id, r.section_id]));
   const [marks, expected, holds] = await Promise.all([
     q<{ student_id: number; subject: string; marks: number | null; max: number }[]>`
       select m.student_id, su.name as subject, m.marks, m.max_marks as max from exam_marks m join subjects su on su.id = m.subject_id where m.exam_id = ${o.examId} and m.student_id = any(${ids}::int[])`,
@@ -59,19 +62,19 @@ export async function judgeResults(q: Db, o: { examId: number; students: { id: n
   for (const m of marks) byStudent.set(m.student_id, [...(byStudent.get(m.student_id) ?? []), { subject: m.subject, marks: m.marks, max: m.max }]);
   for (const e of expected) bySection.set(e.section_id, [...(bySection.get(e.section_id) ?? []), e.subject]);
   const holdOf = new Map(holds.map((h) => [h.student_id, { kind: h.kind, reason: h.reason }]));
-  return new Map<number, StudentResult>(o.students.map((s) => {
-    const own = byStudent.get(s.id) ?? [], hold = holdOf.get(s.id) ?? null, subjects = bySection.get(s.section_id) ?? [];
-    return [s.id, { marks: own, hold, expected: subjects, decision: decide({ marks: own, expected: subjects, hold, scale: o.scale, pass: o.policy.percent, subjectRule: o.policy.subjectRule }) }];
+  return new Map<number, StudentResult>(ids.map((id) => {
+    const own = byStudent.get(id) ?? [], hold = holdOf.get(id) ?? null, subjects = bySection.get(sectionOf.get(id) ?? 0) ?? [];
+    return [id, { marks: own, hold, expected: subjects, decision: decide({ marks: own, expected: subjects, hold, scale: o.scale, pass: o.policy.percent, subjectRule: o.policy.subjectRule }) }];
   }));
 }
 
 export type ResultPreview = { pass: number; fail: number; review: number; pending: number; total: number };
 /** How many students would pass, fail or wait if the exam were published now. */
 export async function previewExam(schoolId: number, exam: PolicyExam & { id: number }, scale: GradeBand[], policy: PassPolicy): Promise<ResultPreview> {
-  const students = await sql<{ id: number; section_id: number }[]>`
-    select r.student_id as id, r.section_id from exam_roster r join students s on s.id = r.student_id where r.exam_id = ${exam.id} and r.school_id = ${schoolId} and r.on_roll and s.status = 'active' and r.section_id is not null`;
+  const students = await sql<{ id: number }[]>`
+    select r.student_id as id from exam_roster r join students s on s.id = r.student_id where r.exam_id = ${exam.id} and r.school_id = ${schoolId} and r.on_roll and s.status = 'active' and r.section_id is not null`;
   const out: ResultPreview = { pass: 0, fail: 0, review: 0, pending: 0, total: students.length };
-  for (const r of (await judgeResults(sql, { examId: exam.id, students, scale, policy })).values()) if (r.decision.outcome !== "left") out[r.decision.outcome]++;
+  for (const r of (await judgeResults(sql, { examId: exam.id, studentIds: students.map((s) => s.id), scale, policy })).values()) if (r.decision.outcome !== "left") out[r.decision.outcome]++;
   return out;
 }
 

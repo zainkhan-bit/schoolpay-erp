@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { audit, requireSchoolUser } from "../auth";
 import { can, permissionScope } from "../permissions";
 import { sql } from "../db";
+import { onRollOn } from "../school-filters";
 
 export type RegisterState = { ok?: string; error?: string } | undefined;
 
@@ -25,7 +26,7 @@ export async function saveRegister(sectionId: number, onDate: string, _: Registe
         or exists (select 1 from section_subjects ss where ss.section_id = ${sectionId} and ss.teacher_id = e.id))`;
     if (!ok) return { error: "You don't teach this section." };
   }
-  const students = await sql<{ id: number }[]>`select id from students where section_id = ${sectionId} and status = 'active'`;
+  const students = await sql<{ id: number }[]>`select s.id from students s where ${onRollOn(sectionId, onDate)}`;
   const rows: { student_id: number; status: string; baseline: string | null }[] = [];
   for (const s of students) {
     const st = String(form.get(`s_${s.id}`) ?? "");

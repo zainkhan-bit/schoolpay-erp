@@ -22,7 +22,7 @@ export default async function PrintAttendance({ searchParams }: { searchParams: 
   const dow = (d: number) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const data = await Promise.all(picked.map(async (s) => {
-    const [rows, marks] = await Promise.all([classList(s.id), blank ? Promise.resolve([]) : attendanceMonth(s.id, month)]);
+    const [rows, marks] = await Promise.all([classList(s.id, month), blank ? Promise.resolve([]) : attendanceMonth(s.id, month)]);
     const map = new Map(marks.map((x) => [`${x.student_id}:${x.day}`, x.status]));
     return { s, rows, map };
   }));

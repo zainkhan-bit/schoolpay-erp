@@ -100,7 +100,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
         <div className="space-y-6">
           <Card className="p-5">
             <CardHeader title="Decide for selected students" subtitle="Each student is handled on their own, so one problem doesn’t stop the rest" />
-            <div className="mt-4"><PromotionActions sections={destinations.map((d) => ({ id: d.id, label: `${d.class_name}${d.name}`, grade: d.grade, free: d.capacity - d.taken }))} canComplete /></div>
+            <div className="mt-4"><PromotionActions sections={destinations.map((d) => ({ id: d.id, label: `${d.class_name}${d.name}`, name: d.name, class_name: d.class_name, grade: d.grade, free: d.capacity - d.taken }))} canComplete /></div>
           </Card>
           {s.next && (
             <Card className="p-5">

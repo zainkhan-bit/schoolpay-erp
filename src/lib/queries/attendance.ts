@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "../db";
+import { onRollOn, sectionOn } from "../school-filters";
 
 export async function getSectionInfo(schoolId: number, sectionId: number) {
   const [s] = await sql<{ id: number; label: string; class_teacher: string | null; class_teacher_id: number | null; students: number }[]>`
@@ -16,7 +17,7 @@ export async function getRegister(sectionId: number, onDate: string) {
   return sql<RegisterRow[]>`
     select s.id as student_id, s.roll_no, s.full_name, s.admission_no, a.status, a.marked_at, a.source, coalesce(a.note, '') as note
     from students s left join attendance a on a.student_id = s.id and a.on_date = ${onDate}
-    where s.section_id = ${sectionId} and s.status = 'active'
+    where ${onRollOn(sectionId, onDate)}
     order by s.roll_no nulls last, s.full_name`;
 }
 
@@ -36,7 +37,7 @@ export async function getSectionsOverview(schoolId: number, onDate: string) {
       count(a.id) filter (where a.status = 'absent')::int as absent
     from sections se join classes c on c.id = se.class_id
     left join employees e on e.id = se.class_teacher_id
-    left join students s on s.section_id = se.id and s.status = 'active'
+    left join (select s.id, ${sectionOn(sql`s.id`, sql`${onDate}::date`, sql`s.section_id`)} as section_id from students s where s.school_id = ${schoolId} and s.status = 'active') s on s.section_id = se.id
     left join attendance a on a.student_id = s.id and a.on_date = ${onDate}
     where c.school_id = ${schoolId}
     group by se.id, c.grade_level, c.name, se.name, e.name
