@@ -111,6 +111,8 @@ export const roleConfig: Record<Role, RoleConfig> = {
         items: [
           { label: "Fees & accounts", href: "/admin/fees" },
           { label: "Fee records", href: "/accountant/fees" },
+          { label: "Reconciliation", href: "/accountant/reconciliation" },
+          { label: "Payment gateways", href: "/accountant/gateways" },
           { label: "Staff & payroll", href: "/admin/payroll" },
         ],
       },
@@ -350,6 +352,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Homework", href: "/student/homework" },
           { label: "Timetable", href: "/student/timetable" },
           { label: "Results", href: "/student/results" },
+          { label: "Fees & receipts", href: "/student/fees" },
           { label: "Learning resources", href: "/student/resources" },
           { label: "Documents & notices", href: "/student/documents" },
           { label: "Academic calendar", href: "/calendar" },

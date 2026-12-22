@@ -94,21 +94,19 @@ left join lateral (select sum(p.amount) as total from payments p where p.school_
 where d.n <= 5
 on conflict (school_id, cashier_id, on_date) do nothing;
 
--- Online payments: intents, wallet orders, webhook events (Parent › Pay online, Accountant › Reconciliation)
-insert into payment_intents (id, school_id, invoice_id, amount, gateway, status, created_by, created_at, provider_ref)
-select 'pi_demo_' || v.n, r.school, i.id, i.amount - i.discount + i.fine - i.paid, v.gateway, v.status, r.parent, now() - interval '1 hour' * v.ago, v.ref
+-- Online payments: attempts, an exception, webhook events (Parent › Pay online, Accountant › Reconciliation)
+insert into payment_intents (id, school_id, invoice_id, amount, gateway, status, created_by, created_at, provider_ref, reference, provider_message)
+select 'pi_demo_' || v.n, r.school, i.id, i.amount - i.discount + i.fine - i.paid, v.gateway, v.status, r.parent, now() - interval '1 hour' * v.ago, v.ref, 'SP' || upper(substr(md5('pi_demo_' || v.n), 1, 18)), v.message
 from demo_ref r
-cross join lateral (values (1, 'JazzCash', 'processing', 2, 'JC-T2612-88410'), (2, 'Easypaisa', 'failed', 30, 'EP-99120044'),
-  (3, 'JazzCash', 'expired', 80, null), (4, 'Easypaisa', 'processing', 5, 'EP-99120871')) as v(n, gateway, status, ago, ref)
+cross join lateral (values (1, 'JazzCash', 'processing', 2, 'JC-T2612-88410', ''), (2, 'Easypaisa', 'failed', 30, 'EP-99120044', 'Insufficient balance'),
+  (3, 'JazzCash', 'expired', 80, null, ''), (4, 'Easypaisa', 'review', 5, 'EP-99120871', '')) as v(n, gateway, status, ago, ref, message)
 cross join lateral (select * from invoices where school_id = r.school and status in ('unpaid', 'overdue') and amount - discount + fine - paid > 0
   order by id offset v.n - 1 limit 1) i
 on conflict (id) do nothing;
 
-insert into live_wallet_orders (intent_id, school_id, invoice_id, reference, status, checked_at, provider_reference)
-select p.id, p.school_id, p.invoice_id, 'WO-' || upper(substr(md5(p.id), 1, 10)), case when p.id = 'pi_demo_4' then 'review' else 'pending' end,
-  now() - interval '10 minutes', p.provider_ref
-from payment_intents p where p.id in ('pi_demo_1', 'pi_demo_4')
-on conflict do nothing;
+insert into payment_exceptions (school_id, intent_id, kind, amount, provider, reference, detail)
+select p.school_id, p.id, 'amount_mismatch', p.amount - 500, p.gateway, p.reference, 'The provider confirmed PKR 500 less than was asked for.'
+from payment_intents p where p.id = 'pi_demo_4' and not exists (select 1 from payment_exceptions e where e.intent_id = p.id);
 
 insert into payment_webhook_events (provider, event_id, intent_id, signature_ok, outcome, payload, received_at, processed_at)
 select v.provider, v.event_id, v.intent_id, v.ok, v.outcome, v.payload::jsonb, now() - interval '1 minute' * v.ago, now() - interval '1 minute' * v.ago

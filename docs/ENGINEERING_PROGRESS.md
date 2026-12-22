@@ -20,7 +20,7 @@ Branch: `claude/project-thread-1y3f2i` (builds on PR #10 "Email and WhatsApp ale
 - [x] E2E `e2e/saas.spec.ts` (9 tests) pass; full regression suite — see PR description for the latest run.
 
 ### Not done (and why)
-- Real gateway adapters — need merchant credentials and provider sandbox access.
+- Real gateway run — the JazzCash adapter is built and tested against a local simulator; it needs sandbox and merchant credentials (ONLINE_PAYMENTS.md).
 - Per-tenant RLS for the app role — larger refactor of every query path; documented in the roadmap.
 - Object storage for uploads, DNS verification of custom domains, mailbox provisioning — external services.
 - Migrations 0016–0019 are **not applied to the live Supabase database** (needs the owner's go-ahead; the live site must not

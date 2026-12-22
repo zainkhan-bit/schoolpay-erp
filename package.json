@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "payments:simulator": "node --env-file-if-exists=.env.local scripts/jazzcash-simulator.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

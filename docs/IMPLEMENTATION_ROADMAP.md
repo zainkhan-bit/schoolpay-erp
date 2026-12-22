@@ -7,8 +7,8 @@
 4. Error monitoring (Sentry) with request ids and PII scrubbing.
 
 ## Then (before public launch)
-5. **Real payment gateways**: JazzCash / Easypaisa / Stripe adapters that translate each provider's callback into the
-   signed SchoolPay webhook (or verify the provider's own signature directly), plus a daily reconciliation pull.
+5. **Real payment gateways**: JazzCash hosted checkout and Easypaisa are built (ONLINE_PAYMENTS.md). Left: a run against JazzCash's
+   own sandbox and a merchant agreement per school.
 6. **Per-tenant RLS for the app role**: run each request's queries in a transaction with `set_config('app.school_id')`,
    add `using (school_id = current_setting('app.school_id')::int)` policies, and drop `bypassrls` from `schoolpay_app`.
 7. **Object storage** for admission files and documents (private bucket, signed URLs), with `max_storage_mb` enforcement.

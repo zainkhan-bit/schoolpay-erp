@@ -43,6 +43,11 @@ export function payableInvoice(invoice: { status: string; balance: number }) {
   return invoice.balance > 0 && OPEN_INVOICE_STATUSES.some((status) => status === invoice.status);
 }
 
+/** Amounts a family may pay online for a balance: the whole of it, or any part from the school's minimum upwards. */
+export function payableRange(balance: number, rules: { onlinePartial: boolean; onlineMinimum: number }) {
+  return { min: rules.onlinePartial ? Math.min(Math.max(1, rules.onlineMinimum), balance) : balance, max: balance };
+}
+
 export function displayInvoiceStatus(invoice: { status: string; balance: number; due_on: string }, schoolDate: string) {
   return payableInvoice(invoice) && invoice.due_on < schoolDate ? "overdue" : invoice.status;
 }

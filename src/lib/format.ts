@@ -9,6 +9,12 @@ export function pkr(amount: number | null | undefined, opts: { compact?: boolean
   return `PKR ${Math.round(n).toLocaleString("en-PK")}`;
 }
 
+/** For receipts, checkout and reconciliation, where a rounded amount would be wrong: paisa are shown when there are any. */
+export function pkrExact(amount: number | null | undefined) {
+  const n = Math.round(Number(amount ?? 0) * 100) / 100;
+  return `PKR ${n.toLocaleString("en-PK", Number.isInteger(n) ? {} : { minimumFractionDigits: 2 })}`;
+}
+
 export function num(n: number | null | undefined) {
   return Number(n ?? 0).toLocaleString("en-PK");
 }

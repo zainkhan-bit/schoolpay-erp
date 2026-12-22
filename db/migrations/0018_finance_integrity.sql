@@ -72,7 +72,8 @@ create table if not exists payment_requests (
 );
 
 alter table payment_intents drop constraint if exists payment_intents_status_check;
-alter table payment_intents add constraint payment_intents_status_check check (status in ('created','processing','succeeded','failed','cancelled','expired'));
+-- 'review' is used from 0037 on; it is listed here because every migration file runs again on each db:migrate.
+alter table payment_intents add constraint payment_intents_status_check check (status in ('created','processing','succeeded','failed','cancelled','expired','review'));
 alter table payment_intents add column if not exists provider_ref text;
 alter table payment_intents add column if not exists settled_via text check (settled_via in ('simulator','webhook','reconciliation'));
 create unique index if not exists payment_intents_provider_ref_key on payment_intents(gateway, provider_ref) where provider_ref is not null;

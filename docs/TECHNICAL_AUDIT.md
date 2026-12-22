@@ -31,7 +31,7 @@ Legend: ☑ fixed in this branch · ☐ open (see roadmap) · P0 critical securi
 | P1-9 | `users.email` unique but case-sensitive; login lower-cases. | ☑ Unique index on `lower(email)`. |
 | P1-10 | Platform billing numbered invoices from `max(id)`, inconsistent with checkout numbering. | ☑ Unified numbering in the lifecycle job. |
 | P1-11 | Yearly price computed two different ways (×12×0.9 vs ×10). | ☑ `price_yearly` on plans, one `periodPrice()`. |
-| P1-12 | Gateway "Test connection" is a simulation (merchant ids starting with `fail` fail). | ☐ Needs real provider credentials; clearly labelled demo. |
+| P1-12 | Gateway "Test connection" was a simulation. | ☑ JazzCash and Easypaisa are asked with the school's own account; only demo gateways still simulate it. |
 
 ## P2 — performance, maintainability, operations
 

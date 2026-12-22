@@ -51,8 +51,8 @@ export const rangeParams = (f: RangeFilter, fallback = "all"): Params => ({
  * Shared filter bar: search box, dropdowns and date range, then the filters in force with a way to drop each one or all
  * of them. Everything is a URL parameter, so filters apply on the server before paging and links can be shared.
  */
-export function FilterBar({ path, search, filter, rangeLabel, children, chips, params, total, noun, note }: {
-  path: string; search?: { value?: string; label: string; placeholder: string }; filter?: RangeFilter; rangeLabel?: string; children?: ReactNode;
+export function FilterBar({ path, search, filter, rangeLabel, children, chips, params, total, noun, note, clearHref = path }: {
+  path: string; /** where "Clear all" goes, when that isn't the bare path */ clearHref?: string; search?: { value?: string; label: string; placeholder: string }; filter?: RangeFilter; rangeLabel?: string; children?: ReactNode;
   chips: (FilterChip | false | undefined | "" | 0)[]; params: Params; total: number; noun: [string, string]; note?: ReactNode;
 }) {
   const active = chips.filter(Boolean) as FilterChip[];
@@ -78,7 +78,7 @@ export function FilterBar({ path, search, filter, rangeLabel, children, chips, p
             {c.label} <span aria-hidden>×</span>
           </Link>
         ))}
-        {active.length > 0 && <Link href={path} scroll={false} replace className="font-bold text-muted hover:text-brand">Clear all</Link>}
+        {active.length > 0 && <Link href={clearHref} scroll={false} replace className="font-bold text-muted hover:text-brand">Clear all</Link>}
       </div>
     </>
   );
