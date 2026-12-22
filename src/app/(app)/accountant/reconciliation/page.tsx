@@ -1,105 +1,196 @@
 import type { Metadata } from "next";
-import { BuilderLayout } from "@/components/features/builder";
+import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
-import { Badge } from "@/components/ui/badge";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Badge, StatusBadge, type Tone } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { FormField, Input, Notice, Select } from "@/components/ui/form";
+import { FilterBar, filterHref, FilterSelect, rangeChip, rangeParams } from "@/components/ui/filter-bar";
+import { Input, Label, Notice, Select } from "@/components/ui/form";
+import { Pager } from "@/components/ui/pager";
+import { StatCard, StatGrid } from "@/components/ui/stat";
+import { SubmitButton } from "@/components/ui/submit";
+import { DataTable, type Column } from "@/components/ui/table";
+import { Tabs } from "@/components/ui/tabs";
 import { decideRefund, reconcilePayments } from "@/lib/actions/finance";
+import { recheckByStaff, resolveByStaff } from "@/lib/actions/online-payments";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dateTime, pkr } from "@/lib/format";
-import { listOnline, parseRecon } from "./query";
+import { ago, date, dateTime, pkrExact as pkr } from "@/lib/format";
+import { EXCEPTIONS, RESOLUTIONS, type Resolution } from "@/lib/online-payments";
+import { can } from "@/lib/permissions";
+import { ATTEMPT_STATES, BASES, CHANNELS, PAYMENT_STATES, readRecon, reconAttempts, reconCounts, reconExceptions, reconPayments, VIEWS, type AttemptRow, type ExceptionRow, type ReconRow } from "@/lib/queries/reconciliation";
+import { pageParam } from "@/lib/school-filters";
 
 export const metadata: Metadata = { title: "Payment reconciliation · School Pay" };
+const PATH = "/accountant/reconciliation", SIZE = 50;
+
+const ERR: Record<string, string> = {
+  select: "Select at least one transaction.", own_refund: "You requested this refund, so another accountant or the administrator must approve it.",
+  busy: "Too many checks in a short time. Wait a few minutes.", unreachable: "The provider could not be reached or its answer could not be trusted, so nothing was changed.",
+  reason: "Give a reason of at least 5 characters.", action: "Choose what to do with this exception.", done: "Someone already dealt with that exception.",
+  refunding: "A refund for this money is still open. Finish or reject the refund first.", nothing_due: "This student has no other open invoice to put the money towards. Refund it instead.",
+  no_receipt: "There is no completed receipt to reverse.",
+};
+const REFUND: Record<string, string> = { approved: "Refund approved and posted.", confirmed: "The provider confirmed the refund and it was posted.", rejected: "Refund rejected.", manual: "Refund approved. Make it in the provider’s portal and record its reference on the Refunds page.",
+  failed: "The provider did not make the refund. See the Refunds page.", unknown: "The provider did not answer clearly. Check the refund on the Refunds page before sending it again." };
+const STATUS: Record<string, { tone: Tone; label: string }> = {
+  created: { tone: "gray", label: "Not started" }, processing: { tone: "amber", label: "Awaiting confirmation" }, review: { tone: "coral", label: "Under review" }, succeeded: { tone: "mint", label: "Paid" },
+  failed: { tone: "coral", label: "Failed" }, cancelled: { tone: "gray", label: "Cancelled" }, expired: { tone: "gray", label: "Expired" },
+};
+const ACTION: Record<Resolution, string> = { apply: "Use for the student’s other open invoices", refund: "Refund it to the payer", post: "Accept it and post the confirmed amount", reverse: "Reverse the receipt and reopen the invoice", close: "Close without changing the books" };
+const channel = (m: string) => CHANNELS[m] ?? (m || "—");
 
 export default async function Reconciliation({ searchParams }: PageProps<"/accountant/reconciliation">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const sp = await searchParams;
-  const f = parseRecon(sp);
-  const q0 = listOnline(user.schoolId, f);
-  const q1 = sql<{ provider: string }[]>`select provider from payment_gateways where school_id = ${user.schoolId} order by provider`;
-  const q2 = sql<{ matched: number; pending: number; unmatched: number }[]>`
-    select count(*) filter (where reconciled)::int as matched, count(*) filter (where not reconciled and status = 'completed')::int as pending, count(*) filter (where invoice_id is null and status = 'completed')::int as unmatched
-    from payments where school_id = ${user.schoolId} and method = 'online'`;
-  const q3 = sql<{ id: number; amount: number; reason: string; receipt_no: string; full_name: string; created_at: string }[]>`
-    select r.id, r.amount::float, r.reason, p.receipt_no, s.full_name, r.created_at::text from refunds r join payments p on p.id = r.payment_id join students s on s.id = p.student_id
-    where r.school_id = ${user.schoolId} and r.status = 'pending' order by r.created_at`;
-  const unresolved = sql<{ reference: string; provider_reference: string | null; status: string; gateway: string; amount: number; invoice_no: string; created_at: string }[]>`
-    select w.reference, w.provider_reference, w.status, p.gateway, p.amount::float, i.invoice_no, p.created_at::text
-    from live_wallet_orders w join payment_intents p on p.id = w.intent_id join invoices i on i.id = w.invoice_id
-    where w.school_id = ${user.schoolId} and w.status in ('pending', 'review')
-    order by w.status = 'review' desc, p.created_at desc limit 100`;
-  const [rows, providers, [c], refunds, walletOrders] = await Promise.all([q0, q1, q2, q3, unresolved]);
-  const qs = new URLSearchParams({ range: f.range, provider: f.provider, state: f.state, q: f.q }).toString();
-  const back = `/accountant/reconciliation?${qs}`;
-  const total = rows.filter((r) => !r.reconciled).reduce((a, r) => a + r.amount, 0);
+  const f = await readRecon(user.schoolId, sp), page = pageParam(sp);
+  const [counts, providers, handle] = await Promise.all([
+    reconCounts(user.schoolId), sql<{ provider: string }[]>`select provider from payment_gateways where school_id = ${user.schoolId} order by provider`, can(user, "fees.refund"),
+  ]);
+  const params = { view: f.view === "payments" ? undefined : f.view, basis: f.basis === "settled" ? "settled" : undefined, state: f.state, provider: f.provider, method: f.method, student: f.student, invoice: f.invoice, q: f.q, ...rangeParams(f.range, f.view === "exceptions" ? "all" : "this_month") };
+  const here = filterHref(PATH, { ...params, page: page > 1 ? page : undefined });
+  const states = f.view === "attempts" ? ATTEMPT_STATES : f.view === "exceptions" ? ([["resolved", "Resolved"]] as const) : PAYMENT_STATES;
+  const bar = (total: number, noun: [string, string], note?: string) => (
+    <FilterBar path={PATH} clearHref={f.view === "payments" ? PATH : `${PATH}?view=${f.view}`} filter={f.range} rangeLabel={f.view === "payments" ? BASES.find(([k]) => k === f.basis)![1] : f.view === "attempts" ? "Started" : "Raised"} params={params} total={total} noun={noun} note={note}
+      search={{ label: "Reference", value: f.q, placeholder: "Provider or payment reference" }}
+      chips={[rangeChip(f.range, f.basis === "settled" ? "Settled" : f.view === "payments" ? "Collected" : "Date"), f.q && { label: `Reference: ${f.q}`, keys: ["q"] }, f.student && { label: `Student: ${f.student}`, keys: ["student"] }, f.invoice && { label: `Invoice: ${f.invoice}`, keys: ["invoice"] },
+        f.state && { label: states.find(([k]) => k === f.state)?.[1] ?? f.state, keys: ["state"] }, f.provider && { label: f.provider, keys: ["provider"] }, f.method && { label: channel(f.method), keys: ["method"] }]}>
+      {f.view !== "payments" && <input type="hidden" name="view" value={f.view} />}
+      <div><Label htmlFor="student">Student</Label><Input id="student" name="student" defaultValue={f.student} data-applied={f.student ?? ""} placeholder="Name or admission no." maxLength={80} className="w-[170px]" /></div>
+      <div><Label htmlFor="invoice">Invoice</Label><Input id="invoice" name="invoice" defaultValue={f.invoice} data-applied={f.invoice ?? ""} placeholder="INV-…" maxLength={80} className="w-[140px]" /></div>
+      <FilterSelect label="Status" name="state" value={f.state} width="w-[180px]" options={[["", f.view === "exceptions" ? "Open" : "Any status"], ...states]} />
+      <FilterSelect label="Provider" name="provider" value={f.provider} options={[["", "Any provider"], ...providers.map((p) => [p.provider, p.provider] as const)]} />
+      {f.view !== "exceptions" && <FilterSelect label="Payment method" name="method" value={f.method} width="w-[170px]" options={[["", "Any method"], ...Object.entries(CHANNELS)]} />}
+      {f.view === "payments" && <FilterSelect label="Dates are" name="basis" value={f.basis === "settled" ? "settled" : ""} options={[["", "Collection dates"], ["settled", "Settlement dates"]]} />}
+    </FilterBar>
+  );
   return (
     <>
-      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<ButtonLink href="/accountant/reconciliation/import">Import bank statement</ButtonLink>} />
-      {sp.reconciled && <div className="mb-4"><Notice>{sp.reconciled} payment(s) marked as matched with the provider statement.</Notice></div>}
-      {sp.error === "select" && <div className="mb-4"><Notice tone="coral">Select at least one transaction.</Notice></div>}
-      {sp.error === "own_refund" && <div className="mb-4"><Notice tone="coral">You requested this refund, so another accountant or the administrator must approve it.</Notice></div>}
-      {sp.refund && <div className="mb-4"><Notice>Refund {sp.refund === "approved" ? "approved and posted" : "rejected"}.</Notice></div>}
-      {walletOrders.length > 0 && <Card className="mb-6 p-6">
-        <CardHeader title="Wallet payments awaiting confirmation" subtitle="Use the order reference to look up each payment in the provider portal." />
-        <ul className="mt-4 divide-y divide-line">
-          {walletOrders.map(order => <li key={order.reference} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-            <div><p className="font-bold">{order.gateway} · {order.reference}</p>
-              <p className="text-muted">{order.invoice_no} · {pkr(order.amount)} · {dateTime(order.created_at)}</p>
-              {order.provider_reference && <p className="text-muted">Provider reference {order.provider_reference}</p>}</div>
-            <Badge tone={order.status === "review" ? "coral" : "amber"}>{order.status === "review" ? "Needs review" : "Pending"}</Badge>
-          </li>)}
-        </ul>
-      </Card>}
-      <form method="get" action="/accountant/reconciliation" className="mb-6">
+      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<><ButtonLink href="/accountant/reconciliation/import" size="sm" variant="secondary">Import bank statement</ButtonLink>{(f.view === "payments" || f.view === "attempts") && <ButtonLink href={filterHref(`${PATH}/export`, params)} prefetch={false} size="sm" variant="secondary">Export statement</ButtonLink>}</>} />
+      <div className="mb-4 space-y-3 empty:hidden">
+        {sp.reconciled && <Notice>{sp.reconciled} payment(s) marked as matched with the provider statement.</Notice>}
+        {typeof sp.error === "string" && <Notice tone="coral">{ERR[sp.error] ?? "Something went wrong. Try again."}</Notice>}
+        {typeof sp.refund === "string" && REFUND[sp.refund] && <Notice tone={["failed", "unknown", "manual"].includes(sp.refund) ? "amber" : "mint"}>{REFUND[sp.refund]}</Notice>}
+        {typeof sp.rechecked === "string" && STATUS[sp.rechecked] && <Notice tone={sp.rechecked === "succeeded" ? "mint" : "amber"}>The provider was asked just now. Status: {STATUS[sp.rechecked].label.toLowerCase()}.</Notice>}
+        {typeof sp.done === "string" && <Notice>{sp.done.slice(0, 200)}</Notice>}
+      </div>
+      <div className="mb-6"><Tabs current={f.view} items={VIEWS.map(([value, label]) => ({ value, label, href: value === "payments" ? PATH : `${PATH}?view=${value}`, count: value === "exceptions" ? counts.exceptions : value === "refunds" ? counts.refunds : value === "attempts" ? counts.open_attempts : undefined }))} /></div>
+      {f.view === "payments" && <Payments />}
+      {f.view === "attempts" && <Attempts />}
+      {f.view === "exceptions" && <Exceptions />}
+      {f.view === "refunds" && <Refunds />}
+    </>
+  );
+
+  async function Payments() {
+    const { rows, totals: t } = await reconPayments(user.schoolId, f, page, SIZE);
+    const columns: Column<ReconRow>[] = [
+      { key: "x", header: <span className="sr-only">Select</span>, cell: (r) => <input type="checkbox" name="payment" value={r.id} disabled={r.reconciled || r.status !== "completed"} aria-label={`Select ${r.receipt_no}`} /> },
+      { key: "r", header: "Reference", cell: (r) => <><span className="font-bold break-all">{r.reference || r.receipt_no}</span><span className="block text-[11px] text-muted"><Link href={`/receipts/${r.receipt_no}`} className="hover:text-brand">{r.receipt_no}</Link>{r.order_ref && ` · ${r.order_ref}`}</span></> },
+      { key: "s", header: "Student", cell: (r) => <>{r.student}<span className="block text-[11px] text-muted">{r.invoice_no ?? "No invoice"}</span></> },
+      { key: "m", header: "Method", cell: (r) => <>{r.gateway ?? "Bank"}<span className="block text-[11px] text-muted">{channel(r.channel)}{r.mode === "demo" ? " · demo" : r.mode === "sandbox" ? " · sandbox" : ""}</span></> },
+      { key: "c", header: "Collected", align: "right", cell: (r) => <><span className="font-bold">{pkr(r.amount)}</span><span className="block text-[11px] text-muted">{date(r.received_at)}</span></> },
+      { key: "f", header: "Gateway fee", align: "right", cell: (r) => r.fee === null ? <span className="text-muted">—</span> : pkr(r.fee) },
+      { key: "n", header: "Net settled", align: "right", cell: (r) => r.net === null ? <span className="text-muted">—</span> : pkr(r.net) },
+      { key: "d", header: "Settlement", cell: (r) => r.settled_on ? <><Badge tone="mint">Settled</Badge><span className="block text-[11px] text-muted">{date(r.settled_on + "T12:00:00")}</span></> : r.attempt_id && r.mode !== "demo" ? <Badge tone="amber">Awaiting</Badge> : <span className="text-muted">Not reported</span> },
+      { key: "st", header: "Status", cell: (r) => <>{r.status !== "completed" ? <StatusBadge status={r.status} /> : <Badge tone={r.reconciled ? "mint" : r.invoice_no ? "amber" : "coral"}>{r.reconciled ? "Matched" : r.invoice_no ? "Not matched" : "No invoice"}</Badge>}{r.refunded > 0 && r.status === "completed" && <span className="block text-[11px] text-muted">{pkr(r.refunded)} refunded</span>}</> },
+    ];
+    return (
+      <>
+        <div className="mb-6"><StatGrid>
+          <StatCard label="Collected" value={pkr(t.collected)} note={t.refunded ? `${pkr(t.refunded)} refunded since` : `${t.count} transaction${t.count === 1 ? "" : "s"}`} />
+          <StatCard label="Gateway fees" value={t.fee_known ? pkr(t.fee) : "—"} note={t.fee_known ? `Known for ${t.fee_known} payment${t.fee_known === 1 ? "" : "s"}` : "Import the provider’s settlement report"} tone="amber" />
+          <StatCard label="Net settled" value={t.fee_known ? pkr(t.net) : "—"} note={`${pkr(t.unsettled)} awaiting settlement`} tone="blue" />
+          <StatCard label="Not matched" value={pkr(t.unmatched_value)} note={counts.held > 0 ? `${pkr(counts.held)} held as excess` : `${t.unmatched} to match`} tone={t.unmatched ? "coral" : "brand"} />
+        </StatGrid></div>
         <Card className="p-6">
-          <CardHeader title="Filters" />
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <FormField label="Date range" name="range"><Select id="range" name="range" defaultValue={f.range}><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option></Select></FormField>
-            <FormField label="Provider" name="provider"><Select id="provider" name="provider" defaultValue={f.provider}><option value="all">All</option>{providers.map((p) => <option key={p.provider}>{p.provider}</option>)}</Select></FormField>
-            <FormField label="Transaction status" name="state"><Select id="state" name="state" defaultValue={f.state}><option value="pending">Pending</option><option value="matched">Matched</option><option value="all">All</option></Select></FormField>
-            <FormField label="Search" name="q"><Input id="q" name="q" defaultValue={f.q} placeholder="Transaction reference" /></FormField>
-            <div className="flex items-end"><Button variant="secondary" className="w-full">Apply</Button></div>
-          </div>
+          <CardHeader title="Transactions" subtitle="Money families paid online or through the bank" />
+          {bar(t.count, ["transaction", "transactions"], f.basis === "settled" ? "Showing payments by the day the provider paid the school." : "Showing payments by the day the family paid. The settlement column shows when the provider paid the school.")}
+          <form action={reconcilePayments} className="mt-4">
+            <input type="hidden" name="back" value={here} />
+            <DataTable caption="Transactions" rows={rows} rowKey={(r) => r.id} columns={columns} empty="No transactions match these filters." />
+            {rows.some((r) => !r.reconciled && r.status === "completed") && <div className="mt-4"><SubmitButton pendingText="Matching…">Reconcile selected</SubmitButton></div>}
+          </form>
+          <Pager page={page} pageSize={SIZE} total={t.count} params={params} path={PATH} />
         </Card>
-      </form>
-      <form action={reconcilePayments}>
-        <input type="hidden" name="back" value={back} />
-        <BuilderLayout
-          summary={[["Showing", rows.length], ["Unmatched value", pkr(total)], ["Refunds waiting", refunds.length]]}
-          steps={[{ label: "Matched payments", done: c.pending === 0 }, { label: "Unmatched transactions", done: c.unmatched === 0 }, { label: "Refund review", done: refunds.length === 0 }, { label: "Export statement", done: false }]}
-          actions={<><ButtonLink href={`/accountant/reconciliation/export?${qs}`} prefetch={false} variant="secondary">Export statement</ButtonLink><Button>Reconcile selected</Button></>}
-        >
-          <Card className="p-6">
-            <CardHeader title="Transactions" subtitle={`${c.matched} matched · ${c.pending} pending overall`} />
-            <ul className="mt-4 divide-y divide-line">
-              {rows.length === 0 && <li className="py-3 text-[13px] text-muted">No transactions match these filters.</li>}
-              {rows.map((r) => (
-                <li key={r.id} className="grid grid-cols-[24px_1.2fr_1fr_110px_90px] items-center gap-3 py-3 text-[12px]">
-                  <input type="checkbox" name="payment" value={r.id} disabled={r.reconciled || r.status !== "completed"} aria-label={`Select ${r.receipt_no}`} />
-                  <span><span className="block font-bold text-ink">{r.reference || r.receipt_no}</span><span className="text-muted">{r.gateway ?? "Bank"} · {dateTime(r.received_at)}</span></span>
-                  <span className="text-muted">{r.full_name} · {r.invoice_no ?? "No invoice"}</span>
-                  <span className="text-right font-bold">{pkr(r.amount)}</span>
-                  <Badge tone={r.reconciled ? "mint" : r.status !== "completed" ? "coral" : r.invoice_no ? "amber" : "coral"}>{r.reconciled ? "Matched" : r.status !== "completed" ? r.status : r.invoice_no ? "Pending" : "Unmatched"}</Badge>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </BuilderLayout>
-      </form>
-      <Card className="mt-6 p-6" id="refunds">
-        <CardHeader title="Refund review" subtitle="Approved refunds are posted to the bank account and reopen the invoice" />
+      </>
+    );
+  }
+
+  async function Attempts() {
+    const rows = await reconAttempts(user.schoolId, f, page, SIZE), total = rows[0]?.count ?? 0;
+    const columns: Column<AttemptRow>[] = [
+      { key: "r", header: "Payment reference", cell: (r) => <><span className="font-bold break-all">{r.reference}</span><span className="block text-[11px] text-muted">{r.provider_ref && r.provider_ref !== r.reference ? `Provider ${r.provider_ref} · ` : ""}{dateTime(r.created_at)}</span></> },
+      { key: "s", header: "Student", cell: (r) => <>{r.student}<span className="block text-[11px] text-muted">{r.invoice_no}</span></> },
+      { key: "m", header: "Method", cell: (r) => <>{r.gateway}<span className="block text-[11px] text-muted">{r.mode === "demo" ? "Demo" : `${channel(r.method)}${r.mode === "sandbox" ? " · sandbox" : ""}`}</span></> },
+      { key: "a", header: "Amount", align: "right", cell: (r) => <><span className="font-bold">{pkr(r.amount)}</span>{r.confirmed_amount !== null && r.confirmed_amount !== r.amount && <span className="block text-[11px] text-coral-ink">{pkr(r.confirmed_amount)} confirmed</span>}</> },
+      { key: "st", header: "Status", cell: (r) => <><Badge tone={(STATUS[r.status] ?? STATUS.created).tone}>{(STATUS[r.status] ?? STATUS.created).label}</Badge>{r.provider_says_paid && <span className="block text-[11px] font-bold text-coral-ink">Provider reported it paid; awaiting posting</span>}
+        {r.receipt_no ? <Link href={`/receipts/${r.receipt_no}`} className="block text-[11px] text-brand">{r.receipt_no}</Link> : r.provider_message && <span className="block max-w-[220px] text-[11px] text-muted">{r.provider_message}{r.provider_code ? ` (${r.provider_code})` : ""}</span>}</> },
+      { key: "k", header: "Last checked", cell: (r) => r.mode === "demo" ? <span className="text-muted">—</span> : <>{r.checked_at ? ago(r.checked_at) : "Never"}{r.next_check_at && r.status !== "succeeded" && <span className="block text-[11px] text-muted">Next {dateTime(r.next_check_at)}</span>}</> },
+      { key: "x", header: "Action", align: "right", cell: (r) => handle && r.mode !== "demo" && r.status !== "created" ? <form action={recheckByStaff.bind(null, r.id, here)}><SubmitButton size="sm" variant="secondary" pendingText="Checking…">Check with provider</SubmitButton></form> : null },
+    ];
+    return (
+      <Card className="p-6">
+        <CardHeader title="Payment attempts" subtitle="Every online checkout, paid or not. Only confirmed ones become receipts." />
+        {bar(total, ["attempt", "attempts"])}
+        <div className="mt-4"><DataTable caption="Payment attempts" rows={rows} rowKey={(r) => r.id} columns={columns} empty="No payment attempts match these filters." /></div>
+        <Pager page={page} pageSize={SIZE} total={total} params={params} path={PATH} />
+      </Card>
+    );
+  }
+
+  async function Exceptions() {
+    const rows = await reconExceptions(user.schoolId, f, page, SIZE), total = rows[0]?.count ?? 0;
+    const options = (r: ExceptionRow) => RESOLUTIONS[r.kind].filter((a) => (a !== "apply" || r.other_due > 0) && (a !== "reverse" || r.receipt_no));
+    return (
+      <Card className="p-6">
+        <CardHeader title="Exceptions" subtitle="Confirmed money that could not simply be posted, and reports that change a posted payment" />
+        {bar(total, ["exception", "exceptions"])}
         <ul className="mt-4 divide-y divide-line">
-          {refunds.length === 0 && <li className="py-3 text-[13px] text-muted">No refunds waiting.</li>}
-          {refunds.map((r) => (
+          {rows.length === 0 && <li className="py-6 text-center text-[13px] text-muted">{f.state === "resolved" ? "No resolved exceptions match these filters." : "Nothing needs review."}</li>}
+          {rows.map((r) => (
+            <li key={r.id} className="grid gap-4 py-4 text-[13px] lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+              <div>
+                <p className="font-bold text-ink">{EXCEPTIONS[r.kind]}{r.amount !== null && ` · ${pkr(r.amount)}`}</p>
+                <p className="mt-1 text-muted">{r.detail}</p>
+                <p className="mt-1 text-[12px] text-muted">{[r.provider, r.reference, r.student, r.invoice_no, r.receipt_no].filter(Boolean).join(" · ")} · {dateTime(r.created_at)}</p>
+              </div>
+              {r.status === "resolved" ? <p className="text-[12px] text-muted"><Badge tone="mint">Resolved</Badge> {r.resolution.replace(":", ": ").replace(/,/g, ", ")}. {r.reason}{r.resolver ? ` (${r.resolver}, ${dateTime(r.resolved_at!)})` : ""}</p>
+                : r.refund_status ? <p className="text-[12px] text-muted"><Badge tone="amber">Refund {r.refund_status}</Badge> <Link href="/accountant/refunds" className="font-bold text-brand">Open refunds</Link></p>
+                : !handle ? <p className="text-[12px] text-muted">You need the refund permission to resolve this.</p> : (
+                  <form action={resolveByStaff.bind(null, r.id)} className="grid gap-2">
+                    <Select name="action" aria-label={`What to do with exception ${r.reference}`} required defaultValue=""><option value="" disabled>Choose what to do</option>{options(r).map((a) => <option key={a} value={a}>{ACTION[a]}</option>)}</Select>
+                    <div className="flex gap-2"><Input name="reason" aria-label={`Reason for ${r.reference}`} placeholder="Reason (kept in the audit log)" minLength={5} maxLength={300} required /><SubmitButton>Resolve</SubmitButton></div>
+                  </form>
+                )}
+            </li>
+          ))}
+        </ul>
+        <Pager page={page} pageSize={SIZE} total={total} params={params} path={PATH} />
+      </Card>
+    );
+  }
+
+  async function Refunds() {
+    const rows = await sql<{ id: number; amount: number; reason: string; status: string; label: string; student: string | null; created_at: string }[]>`
+      select r.id, r.amount, r.reason, r.status, coalesce(p.receipt_no, 'Held money ' || e.reference) as label, s.full_name as student, r.created_at::text from refunds r left join payments p on p.id = r.payment_id
+      left join payment_exceptions e on e.id = r.exception_id left join payment_intents a on a.id = e.intent_id left join invoices i on i.id = a.invoice_id left join students s on s.id = coalesce(p.student_id, i.student_id)
+      where r.school_id = ${user.schoolId} and r.status in ('pending','approved') order by r.created_at`;
+    return (
+      <Card className="p-6" id="refunds">
+        <CardHeader title="Refund review" subtitle="Refunds of online payments are booked when the provider confirms them" action={<ButtonLink href="/accountant/refunds" size="sm" variant="secondary">All refunds</ButtonLink>} />
+        <ul className="mt-4 divide-y divide-line">
+          {rows.length === 0 && <li className="py-3 text-[13px] text-muted">No refunds waiting.</li>}
+          {rows.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-[13px]">
-              <div><p className="font-bold text-ink">{pkr(r.amount)} · {r.full_name}</p><p className="text-[12px] text-muted">{r.receipt_no} · {r.reason}</p></div>
-              <div className="flex gap-2"><form action={decideRefund.bind(null, r.id, "approved", "/accountant/reconciliation")}><Button size="sm">Approve</Button></form><form action={decideRefund.bind(null, r.id, "rejected", "/accountant/reconciliation")}><Button size="sm" variant="secondary">Reject</Button></form></div>
+              <div><p className="font-bold text-ink">{pkr(r.amount)} · {r.student ?? "Unknown student"}</p><p className="text-[12px] text-muted">{r.label} · {r.reason}</p></div>
+              {r.status === "approved" ? <ButtonLink href="/accountant/refunds" size="sm" variant="secondary">Finish refund</ButtonLink> : handle && (
+                <div className="flex gap-2"><form action={decideRefund.bind(null, r.id, "approved", PATH)}><SubmitButton size="sm" pendingText="Working…">Approve</SubmitButton></form><form action={decideRefund.bind(null, r.id, "rejected", PATH)}><SubmitButton size="sm" variant="secondary" pendingText="Working…">Reject</SubmitButton></form></div>
+              )}
             </li>
           ))}
         </ul>
       </Card>
-    </>
-  );
+    );
+  }
 }

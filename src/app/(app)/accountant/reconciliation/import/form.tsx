@@ -6,7 +6,7 @@ import { SubmitButton } from "@/components/ui/submit";
 import { reviewStatement } from "./actions";
 
 const results: Record<string, string> = { ready: "Ready to match", matched: "Already matched", ambiguous: "Multiple payments match", unmatched: "No exact match" };
-const errors: Record<string, string> = { file: "Choose a CSV file of up to 128 KB.", duplicate: "Remove duplicate reference and amount pairs.", rows: "Include 1 to 1,000 statement entries.", header: "Use the header reference,amount." };
+const errors: Record<string, string> = { file: "Choose a CSV file of up to 128 KB.", duplicate: "Remove duplicate reference and amount pairs.", rows: "Include 1 to 1,000 statement entries.", header: "Use the header reference,amount and, for a settlement report, fee and settled_on." };
 
 export function StatementForm({ locale }: { locale: string }) {
   const t = (label: string) => translate(locale, label);
@@ -17,7 +17,7 @@ export function StatementForm({ locale }: { locale: string }) {
       <SubmitButton>{t("Preview matches")}</SubmitButton>
     </form>
     <div aria-live="polite" className="mt-4">
-      {state.error && <p role="alert">{t(errors[state.error] ?? "Check that every row has a reference and a positive PKR amount with up to two decimal places.")}</p>}
+      {state.error && <p role="alert">{t(errors[state.error] ?? "Check that every row has a reference and a positive PKR amount with up to two decimal places, a fee below the amount and dates like 2026-01-31.")}</p>}
       {state.posted != null && <p>{locale === "ur" ? `${state.posted} ادائیگیوں کی مطابقت کی تصدیق ہو گئی۔` : `${state.posted} payments marked as matched.`}</p>}
     </div>
     {state.rows && <div className="mt-4 space-y-4">

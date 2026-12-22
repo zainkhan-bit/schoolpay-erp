@@ -13,7 +13,7 @@ import { sql } from "@/lib/db";
 import { longDate, pkr, time, todayISO } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Daily cash book · School Pay" };
-const ERR: Record<string, string> = { counted: "Enter the cash counted.", note: "Explain the difference between expected and counted cash.", reason: "Give a reason for the reversal.", description: "Describe the entry.", amount: "Enter an amount.", entry_date: "Entries can't be dated in the future." };
+const ERR: Record<string, string> = { counted: "Enter the cash counted.", note: "Explain the difference between expected and counted cash.", reason: "Give a reason for the reversal.", description: "Describe the entry.", amount: "Enter an amount.", entry_date: "Entries can't be dated in the future.", online: "This was paid online. Request a refund instead, so the money goes back through the provider." };
 
 export default async function CashBook({ searchParams }: PageProps<"/accountant/cash-book">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
@@ -50,7 +50,7 @@ export default async function CashBook({ searchParams }: PageProps<"/accountant/
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.closed && <div className="mb-4"><Notice>Handover recorded.</Notice></div>}
       {sp.added && <div className="mb-4"><Notice>Entry added to the cash book.</Notice></div>}
-      {typeof sp.reversed === "string" && <div className="mb-4"><Notice tone={sp.reversed ? "mint" : "amber"}>{sp.reversed ? `Receipt ${sp.reversed} reversed and the invoice reopened.` : "That receipt could not be reversed."}</Notice></div>}
+      {typeof sp.reversed === "string" && <div className="mb-4"><Notice tone={sp.reversed ? "mint" : "amber"}>{sp.reversed ? `Receipt ${sp.reversed} reversed and the invoice reopened.` : "That receipt could not be reversed. It may already be reversed, or a refund for it is still open."}</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Cash receipts" value={pkr(t.cash, { compact: true })} note={`${t.cash_n} receipts`} />
         <StatCard label="Bank / card" value={pkr(t.bank + t.online, { compact: true })} note={`${t.bank_n + t.online_n} receipts`} tone="blue" />

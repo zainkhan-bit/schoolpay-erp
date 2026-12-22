@@ -10,7 +10,7 @@ import { checkoutOptions, FAMILY, feesPath } from "@/lib/checkout";
 import { displayInvoiceStatus, OPEN_INVOICE_STATUSES, payableInvoice } from "@/lib/fees-core";
 import { getSetting } from "@/lib/settings";
 import { sql } from "@/lib/db";
-import { date, num, pkr, titleCase } from "@/lib/format";
+import { date, num, pkrExact as pkr, titleCase } from "@/lib/format";
 import { resolveChild } from "@/lib/queries/family";
 
 const ERRORS: Record<string, string> = {

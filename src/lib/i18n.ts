@@ -150,8 +150,8 @@ const UR: Record<string, string> = {
   "Choose a CSV file of up to 128 KB.": "زیادہ سے زیادہ ۱۲۸ کے بی کی سی ایس وی فائل منتخب کریں۔",
   "Remove duplicate reference and amount pairs.": "دہرائے گئے حوالہ اور رقم کے جوڑے ہٹا دیں۔",
   "Include 1 to 1,000 statement entries.": "اسٹیٹمنٹ میں ۱ سے ۱۰۰۰ اندراجات شامل کریں۔",
-  "Use the header reference,amount.": "کالموں کے نام reference,amount رکھیں۔",
-  "Check that every row has a reference and a positive PKR amount with up to two decimal places.": "ہر قطار میں حوالہ اور پاکستانی روپے کی مثبت رقم درج کریں۔ اعشاریہ کے بعد زیادہ سے زیادہ دو ہندسے لکھیں۔",
+  "Use the header reference,amount and, for a settlement report, fee and settled_on.": "کالموں کے نام reference,amount رکھیں، اور سیٹلمنٹ رپورٹ کے لیے fee اور settled_on بھی۔",
+  "Check that every row has a reference and a positive PKR amount with up to two decimal places, a fee below the amount and dates like 2026-01-31.": "ہر قطار میں حوالہ اور پاکستانی روپے کی مثبت رقم درج کریں۔ اعشاریہ کے بعد زیادہ سے زیادہ دو ہندسے لکھیں۔",
 
 };
 

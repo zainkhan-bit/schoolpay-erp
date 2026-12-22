@@ -1,6 +1,5 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -8,6 +7,8 @@ import { audit, requireSchoolUser } from "../auth";
 import { requirePermission } from "../permissions";
 import { sql } from "../db";
 import { applyLateFees } from "../finance";
+import { gatewayForAttempt } from "../gateways";
+import { postRefund, refundAttempt, reverseReceipt, sendRefund } from "../online-payments";
 import { getSetting, saveSetting } from "../settings";
 import { pkr, todayISO } from "../format";
 import { safePath } from "@/lib/safe-path";
@@ -47,14 +48,10 @@ export async function reversePayment(paymentId: number, form: FormData) {
   await requirePermission(user, "fees.refund");
   const reason = String(form.get("reason") ?? "").trim();
   if (reason.length < 5) redirect(`/accountant/cash-book?reverse=${paymentId}&error=reason`);
-  const done = await sql.begin(async (tx) => {
-    const [p] = await tx<{ id: number; invoice_id: number | null; amount: number; method: string; receipt_no: string }[]>`
-      update payments set status = 'reversed', reversal_reason = ${reason} where id = ${paymentId} and school_id = ${user.schoolId} and status = 'completed' returning id, invoice_id, amount::float, method, receipt_no`;
-    if (!p) return null;
-    if (p.invoice_id) await tx`update invoices set paid = greatest(paid - ${p.amount}, 0), status = case when status = 'void' then status when paid - ${p.amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end where id = ${p.invoice_id} and school_id = ${user.schoolId}`;
-    await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, current_date, ${`Reversal of ${p.receipt_no}`}, 'out', ${p.amount}, ${p.method === "cash" ? "cash" : "bank"}, 'reversal', ${p.id}, ${user.id})`;
-    return p;
-  });
+  // Money taken through a merchant account has to go back through it too, so those receipts are refunded instead.
+  const [online] = await sql`select 1 from payments p join payment_intents i on i.id = split_part(p.online_key, ':', 1) and i.mode <> 'demo' where p.id = ${paymentId} and p.school_id = ${user.schoolId}`;
+  if (online) redirect("/accountant/cash-book?error=online");
+  const done = await sql.begin((tx) => reverseReceipt(tx, paymentId, user.schoolId, reason, user.id));
   if (done) await audit(user, "payment.reverse", "payment", done.receipt_no, { reason, amount: done.amount }, "warning");
   revalidatePath("/accountant");
   redirect(`/accountant/cash-book?reversed=${done ? done.receipt_no : ""}`);
@@ -189,73 +186,57 @@ export async function requestRefund(form: FormData) {
     reason: z.string().trim().min(10).max(500),
   }).safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`/accountant/refunds?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
-  const receipt = d.data.receipt.split(" ")[0].toUpperCase();
-  const [p] = await sql<{ id: number; amount: number; status: string; refunded: number }[]>`
-    select p.id, p.amount::float, p.status, coalesce((select sum(amount) from refunds r where r.payment_id = p.id and r.status in ('pending','approved','paid')), 0)::float as refunded
-    from payments p where p.school_id = ${user.schoolId} and p.receipt_no = ${receipt}`;
-  if (!p) redirect("/accountant/refunds?error=receipt");
-  if (p.status !== "completed") redirect("/accountant/refunds?error=status");
-  if (d.data.amount > p.amount - p.refunded) redirect(`/accountant/refunds?error=amount&max=${p.amount - p.refunded}`);
-  const [r] = await sql<{ id: number }[]>`insert into refunds (school_id, payment_id, amount, reason, status, requested_by) values (${user.schoolId}, ${p.id}, ${d.data.amount}, ${d.data.reason}, 'pending', ${user.id}) returning id`;
+  const receipt = d.data.receipt.split(" ")[0].toUpperCase(), amount = Math.round(d.data.amount * 100) / 100;
+  // Locking the payment makes two requests at once see each other, so together they can't ask for more than was paid.
+  const r = await sql.begin(async (tx) => {
+    const [p] = await tx<{ id: number; amount: number; status: string }[]>`select id, amount, status from payments where school_id = ${user.schoolId} and receipt_no = ${receipt} for update`;
+    if (!p) return { error: "receipt" };
+    if (p.status !== "completed") return { error: "status" };
+    const [{ refunded }] = await tx<{ refunded: number }[]>`select coalesce(sum(amount), 0) as refunded from refunds where payment_id = ${p.id} and status in ('pending','approved','paid')`;
+    const left = Math.round((p.amount - refunded) * 100) / 100;
+    if (amount > left) return { error: `amount&max=${left}` };
+    const [made] = await tx<{ id: number }[]>`insert into refunds (school_id, payment_id, amount, reason, status, requested_by) values (${user.schoolId}, ${p.id}, ${amount}, ${d.data.reason}, 'pending', ${user.id}) returning id`;
+    return { id: made.id };
+  });
+  if ("error" in r) redirect(`/accountant/refunds?error=${r.error}`);
   await sql`insert into notifications (user_id, title, body, link) select id, 'Refund needs approval', ${`${receipt}: ${d.data.reason}`}, '/accountant/refunds' from users where school_id = ${user.schoolId} and role = 'school_admin' and status = 'active'`;
-  await audit(user, "refund.requested", "refund", r.id, { receipt, amount: d.data.amount }, "warning");
+  await audit(user, "refund.requested", "refund", r.id, { receipt, amount }, "warning");
   redirect(`/accountant/refunds?requested=${r.id}`);
 }
 
+/**
+ * Approving a counter or demo payment's refund books it at once. A payment that came through a merchant account is booked only
+ * when the provider has confirmed the refund, or staff have entered the proof from the provider's portal.
+ */
 export async function decideRefund(id: number, decision: "approved" | "rejected", back: string) {
   const user = await fin();
   await requirePermission(user, "fees.refund");
-  const target = back === "/accountant/refunds" ? back : "/accountant/reconciliation";
+  const target = back === "/accountant/refunds" ? back : "/accountant/reconciliation?view=refunds";
+  const to = (query: string) => `${target}${target.includes("?") ? "&" : "?"}${query}`;
   if (user.role !== "school_admin") {
     const [own] = await sql`select 1 from refunds where id = ${id} and requested_by = ${user.id}`;
-    if (own) redirect(`${target}?error=own_refund`);
+    if (own) redirect(to("error=own_refund"));
   }
   const r = await sql.begin(async (tx) => {
-    const [rf] = await tx<{ payment_id: number; amount: number }[]>`update refunds set status = ${decision === "approved" ? "paid" : "rejected"}, decided_by = ${user.id}
-      where id = ${id} and school_id = ${user.schoolId} and status = 'pending' returning payment_id, amount::float`;
-    if (!rf || decision === "rejected") return rf;
-    // A partial refund keeps the payment "completed" (its remaining amount still counts); only a full refund marks it refunded.
-    const [p] = await tx<{ invoice_id: number | null; method: string; receipt_no: string }[]>`
-      update payments set status = case when (select coalesce(sum(amount), 0) from refunds where payment_id = ${rf.payment_id} and status = 'paid') >= amount - 0.005 then 'refunded' else status end
-      where id = ${rf.payment_id} and school_id = ${user.schoolId} returning invoice_id, method, receipt_no`;
-    if (p?.invoice_id) await tx`update invoices set paid = greatest(paid - ${rf.amount}, 0),
-      status = case when status = 'void' then status when paid - ${rf.amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end
-      where id = ${p.invoice_id} and school_id = ${user.schoolId}`;
-    await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, current_date, ${`Refund of ${p?.receipt_no ?? ""}`}, 'out', ${rf.amount}, 'bank', 'refund', ${id}, ${user.id})`;
-    return rf;
+    const [rf] = await tx<{ amount: number }[]>`select amount from refunds where id = ${id} and school_id = ${user.schoolId} and status = 'pending' for update`;
+    if (!rf) return null;
+    if (decision === "rejected") {
+      await tx`update refunds set status = 'rejected', decided_by = ${user.id} where id = ${id}`;
+      return { amount: rf.amount, state: "rejected" };
+    }
+    const attempt = await refundAttempt(tx, id);
+    if (!attempt) {
+      await postRefund(tx, id, user.schoolId, { userId: user.id, decided: true });
+      return { amount: rf.amount, state: "approved" };
+    }
+    const state = gatewayForAttempt(attempt).gateway?.refunds === "api" ? "sending" : "manual";
+    await tx`update refunds set status = 'approved', decided_by = ${user.id}, provider_status = ${state}, sent_at = now() where id = ${id}`;
+    return { amount: rf.amount, state };
   });
-  if (r) await audit(user, `refund.${decision}`, "refund", id, { amount: r.amount }, "warning");
-  redirect(`${target}?refund=${decision}`);
-}
-
-// ── Gateways ────────────────────────────────────────────────────────────
-export async function saveGateway(form: FormData) {
-  const user = await fin();
-  const d = z.object({ provider: z.enum(["JazzCash", "Easypaisa", "Stripe", "1LINK / bank transfer"]), merchant_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,40}$/), mode: z.enum(["test", "live"]), secret: z.string().trim().max(200).optional().default("") })
-    .safeParse(Object.fromEntries(form));
-  if (!d.success) redirect(`/accountant/gateways?error=${String(d.error.issues[0]?.path[0] ?? "form")}&provider=${encodeURIComponent(String(form.get("provider") ?? ""))}`);
-  const [cur] = await sql<{ secret_hint: string }[]>`select secret_hint from payment_gateways where school_id = ${user.schoolId} and provider = ${d.data.provider}`;
-  if (!d.data.secret && !cur?.secret_hint) redirect(`/accountant/gateways?error=secret&provider=${encodeURIComponent(d.data.provider)}`);
-  // The secret itself is never stored: in production it lives in the server's secret store. We keep a fingerprint to detect changes.
-  const hint = d.data.secret ? `••••${d.data.secret.slice(-4)} · ${createHash("sha256").update(d.data.secret).digest("hex").slice(0, 8)}` : cur!.secret_hint;
-  const enabled = form.get("enabled") === "on";
-  await sql`insert into payment_gateways (school_id, provider, mode, merchant_id, enabled, status, secret_hint, updated_at)
-    values (${user.schoolId}, ${d.data.provider}, ${d.data.mode}, ${d.data.merchant_id}, ${enabled}, 'not_connected', ${hint}, now())
-    on conflict (school_id, provider) do update set mode = excluded.mode, merchant_id = excluded.merchant_id, enabled = excluded.enabled, secret_hint = excluded.secret_hint, updated_at = now(),
-      status = case when payment_gateways.merchant_id = excluded.merchant_id and payment_gateways.secret_hint = excluded.secret_hint and payment_gateways.mode = excluded.mode then payment_gateways.status else 'not_connected' end`;
-  await audit(user, "gateway.saved", "payment_gateway", d.data.provider, { mode: d.data.mode, enabled }, d.data.mode === "live" ? "warning" : "info");
-  redirect(`/accountant/gateways?saved=1&provider=${encodeURIComponent(d.data.provider)}`);
-}
-
-/** Connection test. Without real provider credentials this simulates the handshake: merchant IDs starting with "fail" are rejected. */
-export async function testGateway(provider: string) {
-  const user = await fin();
-  const [g] = await sql<{ merchant_id: string; secret_hint: string }[]>`select merchant_id, secret_hint from payment_gateways where school_id = ${user.schoolId} and provider = ${provider}`;
-  if (!g) redirect("/accountant/gateways");
-  const ok = Boolean(g.secret_hint) && !/^fail/i.test(g.merchant_id);
-  await sql`update payment_gateways set status = ${ok ? "connected" : "error"}, webhook_verified = ${ok}, last_tested_at = now() where school_id = ${user.schoolId} and provider = ${provider}`;
-  await audit(user, ok ? "gateway.test_passed" : "gateway.test_failed", "payment_gateway", provider, {}, ok ? "info" : "warning");
-  redirect(`/accountant/gateways?provider=${encodeURIComponent(provider)}&${ok ? "tested=1" : "error=test"}`);
+  if (!r) redirect(target);
+  await audit(user, `refund.${decision}`, "refund", id, { amount: r.amount }, "warning");
+  const state = r.state === "sending" ? await sendRefund(id, user.schoolId, user.id) : r.state;
+  redirect(to(`refund=${state}`));
 }
 
 // ── Fee structure & concessions ─────────────────────────────────────────

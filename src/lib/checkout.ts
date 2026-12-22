@@ -2,7 +2,7 @@ import "server-only";
 import type { SessionUser } from "./auth";
 import { sql } from "./db";
 import { demoCheckoutEnabled } from "./fees-core";
-import { gatewayFor, type PaymentGateway } from "./gateways";
+import { gatewayFor, REAL_PROVIDERS, type PaymentGateway } from "./gateways";
 import { demoGateway } from "./gateways/demo";
 
 /** Checkout belongs to the student's own family: the linked guardian or the student. */
@@ -13,14 +13,14 @@ export type CheckoutOption = { value: string; label: string; gateway: PaymentGat
 
 /**
  * What a family can pay with at this school. A channel is offered only when the school switched the provider on, its last
- * connection test passed, and the merchant agreement on the server lists that channel. Schools without any merchant
+ * connection test passed with the account now on the server, and the merchant agreement on the server lists that channel. Schools without any merchant
  * account get the demo page, where demo checkout is allowed.
  */
 export async function checkoutOptions(schoolId: number): Promise<{ demo: boolean; options: CheckoutOption[] }> {
-  const rows = await sql<{ provider: string; mode: string }[]>`select provider, mode from payment_gateways where school_id = ${schoolId} and enabled and status = 'connected' order by id`;
+  const rows = await sql<{ provider: string; mode: string; merchant_id: string }[]>`select provider, mode, merchant_id from payment_gateways where school_id = ${schoolId} and enabled and status = 'connected' order by id`;
   const real = rows.flatMap((r) => {
     const { gateway } = gatewayFor(schoolId, r.provider);
-    return gateway ? [{ gateway, matches: (r.mode === "live") === (gateway.mode === "live") }] : [];
+    return gateway ? [{ gateway, matches: (r.mode === "live") === (gateway.mode === "live") && r.merchant_id === gateway.merchant }] : [];
   });
   if (real.length) {
     return {
@@ -28,7 +28,8 @@ export async function checkoutOptions(schoolId: number): Promise<{ demo: boolean
       options: real.filter((r) => r.matches).flatMap(({ gateway }) => gateway.methods.map((m) => ({ value: `${gateway.provider}|${m.code}`, label: m.label, gateway, method: m.code }))),
     };
   }
-  if (!demoCheckoutEnabled()) return { demo: false, options: [] };
+  // A school with a merchant account on the server never falls back to pretend payments, even before its test has passed.
+  if (!demoCheckoutEnabled() || REAL_PROVIDERS.some((p) => gatewayFor(schoolId, p).gateway)) return { demo: false, options: [] };
   return { demo: true, options: rows.map((r) => ({ value: r.provider, label: r.provider, gateway: demoGateway(r.provider), method: "" })) };
 }
 

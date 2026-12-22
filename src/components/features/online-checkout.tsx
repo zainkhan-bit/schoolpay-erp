@@ -12,7 +12,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { checkoutOptions, FAMILY, feesPath, payerAttempt, payerInvoice } from "@/lib/checkout";
 import { sql } from "@/lib/db";
 import { demoCheckoutEnabled, payableInvoice, payableRange } from "@/lib/fees-core";
-import { date, dateTime, pkr } from "@/lib/format";
+import { date, dateTime, pkrExact as pkr } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
 
 /** The family checkout, shared by the parent and student portals. */
@@ -46,9 +46,9 @@ export async function CheckoutPage({ invoice, sp }: Props) {
     <>
       <PageHeader title="Online payment checkout" subtitle={`Pay a school fee securely · ${inv.student}`} />
       <div className="mb-4 space-y-3 empty:hidden">
-        {demo && <Notice tone="blue">Demo checkout. No funds will be transferred.</Notice>}
+        {demo && options.length > 0 && <Notice tone="blue">Demo checkout. No funds will be transferred.</Notice>}
         {options.some((o) => o.gateway.mode === "sandbox") && <Notice tone="blue">Sandbox checkout. This school is testing online payments and no real money moves.</Notice>}
-        {!demo && options.length === 0 && <Notice tone="amber">Online payment is not set up at this school yet. Please pay at the accounts office.</Notice>}
+        {options.length === 0 && <Notice tone="amber">Online payment is not set up at this school yet. Please pay at the accounts office.</Notice>}
         {sp.failed && <Notice tone="coral">The provider declined the payment. Nothing was charged. Try again or choose another method.</Notice>}
         {sp.cancelled && <Notice tone="amber">The payment was cancelled. You can start again whenever you are ready.</Notice>}
         {errors[one(sp.error)] && <Notice tone="coral">{errors[one(sp.error)]}</Notice>}

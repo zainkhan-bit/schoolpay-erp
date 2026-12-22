@@ -2,7 +2,7 @@ import "server-only";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { allocatePayment, payableInvoice } from "./fees-core";
-import { pkr } from "./format";
+import { pkrExact as pkr } from "./format";
 import { fromMinorUnits, GatewayError, gatewayForAttempt, maskPayload, toMinorUnits, type ProviderReport, type RefundResult } from "./gateways";
 
 /**

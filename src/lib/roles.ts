@@ -111,6 +111,8 @@ export const roleConfig: Record<Role, RoleConfig> = {
         items: [
           { label: "Fees & accounts", href: "/admin/fees" },
           { label: "Fee records", href: "/accountant/fees" },
+          { label: "Reconciliation", href: "/accountant/reconciliation" },
+          { label: "Payment gateways", href: "/accountant/gateways" },
           { label: "Staff & payroll", href: "/admin/payroll" },
         ],
       },

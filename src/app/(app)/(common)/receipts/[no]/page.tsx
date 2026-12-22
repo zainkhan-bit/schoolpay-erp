@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/form";
 import { StatusBadge } from "@/components/ui/badge";
 import { canViewStudentFees } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
-import { dateTime, pkr, titleCase } from "@/lib/format";
+import { dateTime, pkrExact as pkr, titleCase } from "@/lib/format";
 import { getCounterReceipts, getReceipt } from "@/lib/queries/fees";
 import { roleConfig } from "@/lib/roles";
 

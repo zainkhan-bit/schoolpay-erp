@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { feesPath } from "@/lib/checkout";
 import { sql } from "@/lib/db";
 import { payableInvoice } from "@/lib/fees-core";
-import { date, pkr } from "@/lib/format";
+import { date, pkrExact as pkr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Fee challan · School Pay" };
 
