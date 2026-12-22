@@ -1,6 +1,6 @@
 import "server-only";
 import type { TransactionSql } from "postgres";
-import { assignmentDays, describeDays, isCoverage, KIND_LABEL, overlaps, planLessons, type Clash, type CoverRow, type Kind, type Lesson, type LessonSlot } from "./assignments-core";
+import { assignmentDays, countCoverage, describeDays, isCoverage, KIND_LABEL, lessonStatus, overlaps, planLessons, type Clash, type CoverRow, type Kind, type Coverage, type Lesson, type LessonSlot, type PeriodStatus } from "./assignments-core";
 import { addDays } from "./date-range";
 import { sql } from "./db";
 import { schoolClock } from "./school-filters";
@@ -70,7 +70,7 @@ export type Preview = {
 };
 export type SaveResult = { ok: true; id: number; message: string; replayed?: boolean } | { ok: false; error?: string; preview?: Preview };
 
-const takesLessons = (a: AssignmentInput) => isCoverage(a.kind) || a.teaches;
+export const takesLessons = (a: { kind: Kind; teaches: boolean }) => isCoverage(a.kind) || a.teaches;
 
 async function check(q: Db, schoolId: number, a: AssignmentInput, today: string): Promise<string | null> {
   const iso = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
@@ -239,6 +239,63 @@ export function listAssignments(schoolId: number, o: { today: string; view?: Ass
     ${o.sectionId ? sql`and (a.section_id = ${o.sectionId} or (a.section_id is null and a.class_id = (select class_id from sections where id = ${o.sectionId})) or (a.section_id is null and a.class_id is null and exists (select 1 from timetable_slots ts where ts.section_id = ${o.sectionId} and ts.teacher_id = a.replaces_id)))` : sql``}
     ${o.employeeId ? sql`and (a.employee_id = ${o.employeeId} or a.replaces_id = ${o.employeeId})` : sql``}`, sql`order by ${o.view === "current" ? sql`a.kind in ('full_day','substitute') desc, coalesce(c.grade_level, sc.grade_level), se.name nulls first,` : sql``} a.starts_on desc, a.id desc limit ${o.limit ?? 300}`);
 }
+
+export const getAssignment = async (schoolId: number, id: number) => (await rows(sql, schoolId, sql`and a.id = ${id}`))[0] ?? null;
+
+type Dated = AssignmentRow & { ends_on: string };
+/**
+ * Every planned lesson of these assignments between two days, with who takes it as things stand now. It is worked out
+ * from the timetable, the calendar, leave and booked cover each time, so it can't fall behind any of them.
+ */
+export async function lessonsBetween(schoolId: number, list: AssignmentRow[], from: string, to: string, timezone: string): Promise<Map<number, { days: string[]; holidays: ReadonlySet<string>; periods: PeriodStatus[] }>> {
+  const live = list.filter((a): a is Dated => takesLessons(a) && !a.cancelled && a.ends_on !== null && a.starts_on <= to && a.ends_on >= from);
+  if (!live.length || from > to) return new Map();
+  const [holidays, week, covers, away] = await Promise.all([
+    holidaysIn(sql, schoolId, from, to, timezone),
+    sql<(LessonSlot & { class_id: number })[]>`
+      select ts.id as slot_id, se.id as section_id, se.class_id, c.name || se.name as section, coalesce(su.name, 'Lesson') as subject, ts.day_of_week as dow, ts.period, to_char(ts.starts_at, 'HH24:MI') as starts_at, ts.teacher_id, e.name as teacher
+      from timetable_slots ts join sections se on se.id = ts.section_id join classes c on c.id = se.class_id left join subjects su on su.id = ts.subject_id left join employees e on e.id = ts.teacher_id
+      where c.school_id = ${schoolId} and (ts.subject_id is not null or ts.teacher_id is not null)`,
+    sql<CoverRow[]>`
+      select ca.slot_id, c.name || se.name as section, ts.period, ca.on_date::text, ca.cover_teacher_id as cover_id, e.name as cover
+      from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id join sections se on se.id = ts.section_id join classes c on c.id = se.class_id join employees e on e.id = ca.cover_teacher_id
+      where ca.school_id = ${schoolId} and ca.on_date between ${from} and ${to}`,
+    sql<{ k: string; reason: string }[]>`
+      select d::date::text || ':' || l.employee_id as k, 'on approved leave' as reason from leave_requests l join employees e on e.id = l.employee_id
+        cross join lateral generate_series(greatest(l.from_date, ${from}::date), least(l.to_date, ${to}::date), interval '1 day') d where e.school_id = ${schoolId} and l.status = 'approved' and l.from_date <= ${to} and l.to_date >= ${from}
+      union select sa.on_date::text || ':' || sa.employee_id, 'marked ' || sa.status from staff_attendance sa join employees e on e.id = sa.employee_id where e.school_id = ${schoolId} and sa.on_date between ${from} and ${to} and sa.status in ('absent','leave')`,
+  ]);
+  const awayOn = new Map(away.map((r) => [r.k, r.reason]));
+  return new Map(live.map((a) => {
+    const days = assignmentDays(a.starts_on > from ? a.starts_on : from, a.ends_on < to ? a.ends_on : to, a.weekdays, holidays);
+    const scope = week.filter((s) => (a.section_id ? s.section_id === a.section_id : a.class_id ? s.class_id === a.class_id : true) && (!a.replaces_id || s.teacher_id === a.replaces_id));
+    return [a.id, { days, holidays, periods: lessonStatus({ teacher: { id: a.employee_id, name: a.teacher }, days, scope, week, covers, away: awayOn, skips: a.skips }) }];
+  }));
+}
+
+/** From today on, how much of each assignment has a teacher. Roles without lessons and finished assignments are left out. */
+export async function coverageCounts(schoolId: number, list: AssignmentRow[]): Promise<Map<number, Coverage>> {
+  const { today, timezone } = await schoolClock(schoolId);
+  const last = list.reduce((m, a) => (a.ends_on && a.ends_on > m ? a.ends_on : m), today);
+  return new Map([...(await lessonsBetween(schoolId, list, today, last, timezone))].map(([id, l]) => [id, countCoverage(l.periods)]));
+}
+
+export type AssignedPeriod = PeriodStatus & { assignment: { id: number; employee_id: number; teacher: string; replaces_id: number | null } };
+/** Planned lessons of every running assignment in a range. A lesson in two of them is listed once. */
+export async function assignedPeriods(schoolId: number, from: string, to: string): Promise<AssignedPeriod[]> {
+  const { timezone } = await schoolClock(schoolId);
+  const list = await rows(sql, schoolId, sql`and a.cancelled_at is null and a.starts_on <= ${to} and a.ends_on >= ${from} and (a.kind in ('full_day','substitute') or a.teaches)`, sql`order by a.id`);
+  const found = await lessonsBetween(schoolId, list, from, to, timezone);
+  const out = new Map<string, AssignedPeriod>();
+  for (const a of list) for (const p of found.get(a.id)?.periods ?? []) out.set(`${p.date}:${p.slot_id}`, { ...p, assignment: { id: a.id, employee_id: a.employee_id, teacher: a.teacher, replaces_id: a.replaces_id } });
+  return [...out.values()];
+}
+
+/** Lessons an assignment really had on past days, kept after it ended. */
+export const recordedLessons = (schoolId: number, id: number, from: string, to: string) => sql<{ date: string; period: number; starts_at: string; section: string; subject: string; who: string }[]>`
+  select ca.on_date::text as date, ts.period, to_char(ts.starts_at, 'HH24:MI') as starts_at, c.name || se.name as section, coalesce(su.name, 'Lesson') as subject, e.name as who
+  from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id join sections se on se.id = ts.section_id join classes c on c.id = se.class_id join employees e on e.id = ca.cover_teacher_id left join subjects su on su.id = ts.subject_id
+  where ca.school_id = ${schoolId} and ca.assignment_id = ${id} and ca.on_date between ${from} and ${to} order by ca.on_date, ts.period`;
 
 export type DayRow = { date: string; section_id: number; section: string; standing: string | null; responsible: string | null; temporary: boolean; covered: string | null };
 /** Who is (or was) responsible for sections on each day of a range, with any cover booked per period. */

@@ -85,7 +85,7 @@ export async function getWeekCover(schoolId: number, monday: string, who: { sect
     select ts.day_of_week as day, ts.period, c.name || se.name as section, coalesce(su.name, 'Lesson') as subject, ce.name as cover, re.name as regular, ca.cover_teacher_id = ${teacher} as mine
     from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id join sections se on se.id = ts.section_id join classes c on c.id = se.class_id
     join employees ce on ce.id = ca.cover_teacher_id left join employees re on re.id = ts.teacher_id left join subjects su on su.id = ts.subject_id
-    where ca.school_id = ${schoolId} and ca.on_date between ${monday}::date and ${monday}::date + 5
+    where ca.school_id = ${schoolId} and ca.on_date between ${monday}::date and ${monday}::date + 5 and ca.cover_teacher_id is distinct from ts.teacher_id
       and ${"teacherId" in who ? sql`(ca.cover_teacher_id = ${teacher} or ts.teacher_id = ${teacher})` : sql`ts.section_id = ${who.sectionId}`}
     order by mine, ts.day_of_week, ts.period`;
 }

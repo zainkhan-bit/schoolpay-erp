@@ -26,7 +26,6 @@ test.beforeAll(async () => {
   }
   await s.addStudent("Alpha", "1A", 1);
 });
-test.afterAll(async () => { await db.end(); });
 
 type Fill = { kind: string; cls?: string; section?: string; teacher: string; replaces?: string; from: string; to?: string; days?: string[]; teaches?: boolean };
 async function fill(page: Page, f: Fill) {

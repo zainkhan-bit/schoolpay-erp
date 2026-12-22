@@ -1,6 +1,6 @@
 /** Pure substitute-teacher logic, shared by the cover planner and covered by unit tests. */
 
-export type CoverPeriod = { slotId: number; period: number; subjectId: number | null; absentTeacherId: number; coverTeacherId: number | null };
+export type CoverPeriod = { slotId: number; period: number; subjectId: number | null; absentTeacherId: number | null; coverTeacherId: number | null };
 export type CoverTeacher = {
   id: number;
   name: string;
@@ -11,7 +11,7 @@ export type CoverTeacher = {
   /** Cover lessons already given this week, to share the load fairly. */
   coversThisWeek: number;
 };
-export type Suggestion = { id: number; name: string; sameSubject: boolean; periodsToday: number; coversThisWeek: number };
+export type Suggestion = { id: number; name: string; sameSubject: boolean; periodsToday: number; coversThisWeek: number; /** the lesson's own teacher, who is in school */ regular?: boolean };
 
 /** Free teachers for one period, best first: same subject, then fewest covers this week, then lightest day. */
 export function suggestFor(period: CoverPeriod, teachers: CoverTeacher[], absent: Set<number>): Suggestion[] {

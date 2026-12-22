@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SCALE } from "../grading";
-import { conflictWithResult, decide, fingerprint, meets, nextSection, passMark, showPercent, type Mark, type SectionInfo } from "../promotion-core";
+import { conflictWithResult, decide, fingerprint, marksNeeded, meets, nextSection, passMark, sameMarks, showPercent, type Mark, type SectionInfo } from "../promotion-core";
 
 const m = (subject: string, marks: number | null, max = 100): Mark => ({ subject, marks, max });
 const run = (marks: Mark[], extra: Partial<Parameters<typeof decide>[0]> = {}) => decide({ marks, expected: marks.map((x) => x.subject), scale: DEFAULT_SCALE, pass: 40, subjectRule: "review", ...extra });
@@ -9,6 +9,29 @@ describe("pass mark", () => {
   it("is the lowest grade that isn't a fail", () => expect(passMark(DEFAULT_SCALE)).toBe(40));
   it("follows the school's own scale", () => expect(passMark([{ grade: "P", min: 33, remark: "Pass" }, { grade: "U", min: 0, remark: "Failed" }])).toBe(33));
   it("is unknown without a failing grade", () => expect(passMark([{ grade: "A", min: 50, remark: "Good" }, { grade: "B", min: 0, remark: "OK" }])).toBeNull());
+});
+
+describe("published without a recorded threshold", () => {
+  it("is left to staff instead of being judged", () => {
+    expect(run([m("Maths", 95)], { pass: null, unrecorded: true })).toMatchObject({ outcome: "review", code: "threshold_unavailable", percent: 95 });
+    expect(run([m("Maths", 95)], { pass: null })).toMatchObject({ outcome: "pending", code: "no_pass_rule" });
+    expect(run([m("Maths", null)], { pass: null, unrecorded: true }).code).toBe("no_result");
+  });
+  it("tells a changed mark from a changed rule", () => {
+    const a = fingerprint([m("Maths", 45)], null, "40/review");
+    expect(sameMarks(a, fingerprint([m("Maths", 45)], null, "null/review"))).toBe(true);
+    expect(sameMarks(a, fingerprint([m("Maths", 46)], null, "40/review"))).toBe(false);
+    expect(sameMarks(a, fingerprint([m("Maths", 45)], { kind: "withheld", reason: "Fees" }, "40/review"))).toBe(false);
+    expect(sameMarks("", a)).toBe(false);
+  });
+});
+
+describe("marks needed", () => {
+  it.each([[50, 100, 50], [50, 75, 37.5], [33.33, 50, 16.7], [40, 25, 10], [57, 100, 57]])("%s%% of %s marks is %s", (pass, max, need) => {
+    expect(marksNeeded(pass, max)).toBe(need);
+    expect(meets(need, max, pass)).toBe(true);
+    expect(meets(need - 0.1, max, pass)).toBe(false);
+  });
 });
 
 describe("outcome", () => {

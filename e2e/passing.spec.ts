@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { signIn, trackErrors } from "./helpers";
 import { db, promotionCase, testSchool, type TestSchool } from "./test-school";
 
@@ -7,11 +7,13 @@ import { db, promotionCase, testSchool, type TestSchool } from "./test-school";
 test.describe.configure({ mode: "serial" });
 const CLASSES = [[1, ["A"], 30], [2, ["A"], 30]] as const satisfies Parameters<typeof testSchool>[1];
 let forty: TestSchool, fifty: TestSchool;
+const teacher: Record<string, string> = {};
 
 test.beforeAll(async () => {
   forty = await testSchool("pass40", CLASSES, { nextYear: true });
   fifty = await testSchool("pass50", CLASSES, { nextYear: true });
-  for (const s of [forty, fifty]) {
+  for (const [k, s] of Object.entries({ forty, fifty })) {
+    teacher[k] = (await s.teacher("Maths Teacher", "1A")).email;
     await s.addStudent("Exact40", "1A", 1, [40, 40]);
     await s.addStudent("Mid45", "1A", 2, [45, 45]);
     await s.addStudent("Exact50", "1A", 3, [50, 50]);
@@ -20,7 +22,6 @@ test.beforeAll(async () => {
     await s.addStudent("Missing", "1A", 6, [90, null]);
   }
 });
-test.afterAll(async () => { await db.end(); });
 
 const setPercent = async (page: Page, percent: string) => {
   await page.goto("/admin/exams/grading");
@@ -33,7 +34,19 @@ const counts = async (page: Page) => Object.fromEntries((await page.getByRole("r
 const publish = async (page: Page) => { await page.getByLabel("Publish with missing marks").check(); await page.getByRole("button", { name: "Finalize & publish results" }).click(); };
 const outcomes = async (s: TestSchool) => Object.fromEntries(await Promise.all(Object.entries(s.student).map(async ([n, id]) => [n, (await promotionCase(id)).outcome])));
 
-test("a school without a percentage is told to set one and can't publish the final exam", async ({ page }) => {
+/** The threshold line in the teacher's gradebook, for the given exam. */
+const gradebook = async (browser: Browser, email: string, exam: number) => {
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const page = await ctx.newPage();
+  await signIn(page, email);
+  await page.goto(`/teacher/gradebook?exam=${exam}`);
+  const text = await page.getByText(/^Maximum marks:/).innerText();
+  await ctx.close();
+  return text;
+};
+
+test("a school without a percentage is told to set one and can't publish the final exam", async ({ page, browser }) => {
+  expect(await gradebook(browser, teacher.forty, forty.exam)).toBe("Maximum marks: 100 · Setup needed. Passing threshold not set. Ask the school office to set the passing percentage for this academic year.");
   await signIn(page, forty.admin.email);
   await page.goto(`/admin/promotions?year=${forty.year1}`);
   await expect(page.getByText("No passing percentage is set for 2090–91, so nobody can be promoted.")).toBeVisible();
@@ -52,11 +65,14 @@ test("40% and 50% schools: the preview matches what publication decides", async 
     await signIn(p, s.admin.email);
     await setPercent(p, percent);
     await p.goto(examPage(s));
-    await expect(p.getByRole("region", { name: "Pass and fail preview" })).toContainText(`Pass at ${percent}% or above, set for the academic year`);
+    await expect(p.getByRole("region", { name: "Pass and fail preview" })).toContainText(`Passing threshold: ${percent}%, set for the academic year`);
     expect(await counts(p)).toEqual(want);
+    const line = `Maximum marks: 100 · Passing threshold: ${percent}% (${percent} of 100 marks), set for the academic year.`;
+    expect(await gradebook(browser, s === forty ? teacher.forty : teacher.fifty, s.exam)).toBe(line);
     await publish(p);
     await expect(p.getByText("Results published.")).toBeVisible();
     expect(await counts(p)).toEqual(want);
+    expect(await gradebook(browser, s === forty ? teacher.forty : teacher.fifty, s.exam)).toBe(line);
   }
   expect(await outcomes(forty)).toEqual({ Exact40: "pass", Mid45: "pass", Exact50: "pass", Under50: "pass", Under40: "fail", Missing: "pending" });
   expect(await outcomes(fifty)).toEqual({ Exact40: "fail", Mid45: "fail", Exact50: "pass", Under50: "fail", Under40: "fail", Missing: "pending" });
@@ -67,13 +83,14 @@ test("40% and 50% schools: the preview matches what publication decides", async 
   expect(errors).toEqual([]);
 });
 
-test("changing the percentage later leaves published results alone, even after a correction", async ({ page }) => {
+test("changing the percentage later leaves published results alone, even after a correction", async ({ page, browser }) => {
   await signIn(page, forty.admin.email);
   await setPercent(page, "50");
+  expect(await gradebook(browser, teacher.forty, forty.exam)).toContain("Passing threshold: 40% (40 of 100 marks)");
   await page.getByText("History of changes").click();
   await expect(page.getByText("40% to 50% · Office Admin")).toBeVisible();
   await page.goto(examPage(forty));
-  await expect(page.getByRole("region", { name: "Pass and fail preview" })).toContainText("Pass at 40% or above");
+  await expect(page.getByRole("region", { name: "Pass and fail preview" })).toContainText("Passing threshold: 40%");
   await page.goto(`/admin/promotions?year=${forty.year1}`);
   await page.getByRole("button", { name: "Check promotions" }).click();
   await page.waitForURL(/checked=1/);
@@ -88,7 +105,7 @@ test("changing the percentage later leaves published results alone, even after a
   await page.goto(`/admin/promotions/${(await promotionCase(forty.student.Mid45)).id}`);
   await expect(page.getByText("Judged with a passing percentage of 40%, set for the academic year.")).toBeVisible();
   await page.goto(`/report-cards/${forty.exam}/${forty.student.Mid45}`);
-  await expect(page.getByText("Pass at", { exact: true }).locator("..")).toContainText("40%");
+  await expect(page.getByText("Passing threshold", { exact: true }).locator("..")).toContainText("40%");
   await expect(page.getByText("Result", { exact: true }).locator("..")).toContainText("Pass");
 });
 
@@ -97,7 +114,7 @@ test("withdrawing and publishing again uses the new percentage and flags who it 
   await page.goto(examPage(forty));
   await page.getByRole("button", { name: "Withdraw results" }).click();
   await expect(page.getByText("If published now")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Pass and fail preview" })).toContainText("Pass at 50% or above");
+  await expect(page.getByRole("region", { name: "Pass and fail preview" })).toContainText("Passing threshold: 50%");
   // the rule changes in another window between the preview and the click
   await db`update passing_policies set percent = 48 where academic_year_id = ${forty.year1}`;
   await publish(page);

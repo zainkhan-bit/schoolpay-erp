@@ -7,7 +7,7 @@ import { requirePermission, permissionScope } from "@/lib/permissions";
 import { audit, requireSchoolUser, type SessionUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { parseScale } from "@/lib/grading";
-import { currentPolicy, policyKey } from "@/lib/passing";
+import { currentPolicy, lacksThreshold, policyKey } from "@/lib/passing";
 import { evaluateYear, reevaluateExam } from "@/lib/promotion";
 
 export async function createExam(form: FormData) {
@@ -78,10 +78,15 @@ export async function publishExam(examId: number, form: FormData) {
   redirect(`/admin/exams?exam=${examId}&published=1${note}`);
 }
 
-export async function unpublishExam(examId: number) {
+export async function unpublishExam(examId: number, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
+  const reason = String(form.get("reason") ?? "").trim().slice(0, 500);
+  const [exam] = await sql<{ status: string; pass_percent: number | null }[]>`select status, pass_percent from exams where id = ${examId} and school_id = ${user.schoolId}`;
+  if (exam?.status !== "published") redirect(`/admin/exams?exam=${examId}`);
+  // publishing again judges it by today's rule, so replacing an unknown threshold needs a reason on record
+  if (lacksThreshold(exam) && reason.length < 10) redirect(`/admin/exams?exam=${examId}&error=reason`);
   await sql`update exams set status = 'marking', published_at = null where id = ${examId} and school_id = ${user.schoolId}`;
-  await audit(user, "exam.unpublished", "exam", examId, {}, "warning");
+  await audit(user, "exam.unpublished", "exam", examId, { passPercent: exam.pass_percent, ...(reason && { reason }) }, "warning");
   // nobody is moved back; students already promoted on this result are flagged for review
   promotionNote(await reevaluateExam(user.schoolId, examId, user.id));
   revalidatePath("/admin/exams");
@@ -159,7 +164,7 @@ export async function saveScale(form: FormData) {
   redirect("/admin/exams/grading?saved=1");
 }
 
-/** The passing percentage of one academic year. Results already published keep the percentage they were published with. */
+/** The passing percentage of one academic year. Published results are never judged again by it, also when their own percentage is unknown. */
 export async function savePassingPercent(form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
   const d = z.object({ year_id: z.coerce.number().int().positive(), percent: z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).transform(Number).pipe(z.number().min(1).max(100)) }).safeParse(Object.fromEntries(form));
@@ -170,9 +175,6 @@ export async function savePassingPercent(form: FormData) {
     on conflict (academic_year_id) do update set percent = excluded.percent, set_by = excluded.set_by, set_at = now()`;
   if (!r.count) redirect("/admin/exams/grading?error=percent#passing");
   await audit(user, "exam.passing_percentage_saved", "academic_year", yearId, { percent }, "warning");
-  // students of a final exam published before any percentage existed were waiting for this
-  const [waiting] = await sql<{ id: number }[]>`select id from exams where school_id = ${user.schoolId} and academic_year_id = ${yearId} and is_final and status = 'published' and pass_percent is null`;
-  if (waiting) promotionNote(await reevaluateExam(user.schoolId, waiting.id, user.id));
   revalidatePath("/admin/exams", "layout");
   redirect("/admin/exams/grading?saved=1#passing");
 }

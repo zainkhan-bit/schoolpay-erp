@@ -20,7 +20,9 @@ export async function ReportCard({ exam, studentId, scale, position, classSize }
   const g = gradeFor(overall, scale);
   // the outcome is shown once it is official, judged by the percentage the exam was published with
   const policy = exam.status === "published" ? await examPolicy(s.school_id, exam) : null;
-  const verdict = policy && policy.percent !== null ? (await judgeResults(sql, { examId: exam.id, studentIds: [studentId], scale, policy })).get(studentId)!.decision.outcome : null;
+  // without a record of that percentage nothing is worked out again: only an outcome already recorded is shown
+  const [saved] = policy?.missing === "original" ? await sql<{ outcome: string; flag: string | null }[]>`select outcome, flag from promotion_cases where exam_id = ${exam.id} and student_id = ${studentId} and outcome in ('pass','fail','pending')` : [];
+  const verdict = !policy ? null : policy.percent !== null ? (await judgeResults(sql, { examId: exam.id, studentIds: [studentId], scale, policy })).get(studentId)!.decision.outcome : saved ? (saved.flag ? "review" : saved.outcome) : null;
   const RESULT: Record<string, string> = { pass: "Pass", fail: "Not passed", review: "Under review", pending: "Pending" };
   return (
     <article className="mx-auto max-w-[760px] rounded-16 border border-line bg-paper p-8 shadow-card print:shadow-none">
@@ -29,7 +31,7 @@ export async function ReportCard({ exam, studentId, scale, position, classSize }
         <div className="text-right"><p className="text-[28px] font-bold text-ink">{g?.grade ?? "—"}</p><p className="text-[11px] text-muted">{overall != null ? `${overall.toFixed(1)}%` : "Incomplete"}</p></div>
       </header>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-[12px] sm:grid-cols-4">
-        {[["Student", s.full_name], ["Admission no.", s.admission_no], ["Class", s.label], ["Roll no.", s.roll_no ?? "—"], ["Guardian", s.guardian ?? "—"], ["Class teacher", s.teacher ?? "—"], ["Attendance", att.days ? pct(att.present, att.days) : "—"], ["Position", position ? `${position} of ${classSize}` : "—"], ...(verdict ? [["Result", RESULT[verdict] ?? "—"], ["Pass at", `${policy!.percent}%`]] : [])].map(([k, v]) => (
+        {[["Student", s.full_name], ["Admission no.", s.admission_no], ["Class", s.label], ["Roll no.", s.roll_no ?? "—"], ["Guardian", s.guardian ?? "—"], ["Class teacher", s.teacher ?? "—"], ["Attendance", att.days ? pct(att.present, att.days) : "—"], ["Position", position ? `${position} of ${classSize}` : "—"], ...(verdict ? [["Result", RESULT[verdict] ?? "—"]] : []), ...(policy ? [["Passing threshold", policy.percent === null ? "Original threshold unavailable" : `${policy.percent}%`]] : [])].map(([k, v]) => (
           <div key={String(k)}><dt className="text-[10px] font-bold text-muted uppercase">{k}</dt><dd className="font-bold text-ink">{v}</dd></div>
         ))}
       </dl>

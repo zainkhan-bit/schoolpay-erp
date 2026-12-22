@@ -6,7 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
-import { listAssignments, nice, responsibleOn, type AssignmentView } from "@/lib/assignments";
+import { coverageCounts, listAssignments, nice, responsibleOn, type AssignmentView } from "@/lib/assignments";
 import type { Kind } from "@/lib/assignments-core";
 import { requireCoverManager } from "@/lib/cover-access";
 import { sql } from "@/lib/db";
@@ -34,6 +34,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const kind: Kind = oneOf(sp, "kind", ["class_teacher", "section_teacher", "full_day", "substitute"] as const) ?? "section_teacher";
   const year = years.find((y) => y.is_current && y.ends_on >= today);
   const [rows, who] = await Promise.all([listAssignments(user.schoolId!, { today, view, classId }), responsibleOn(user.schoolId!, on, on, { classId })]);
+  const coverage = view === "ended" ? new Map() : await coverageCounts(user.schoolId!, rows);
   const url = (o: Record<string, string>) => `/cover/assignments?${new URLSearchParams({ view, on, ...(classId ? { class: String(classId) } : {}), ...o })}`;
   return (
     <>
@@ -61,7 +62,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
       <Card className="mt-6 p-5">
         <CardHeader title="Assignments" subtitle="Ended assignments stay here as history" />
         <div className="my-4"><Tabs current={view} items={[{ label: "Active", value: "current", href: url({ view: "current" }) }, { label: "Upcoming", value: "upcoming", href: url({ view: "upcoming" }) }, { label: "Ended", value: "ended", href: url({ view: "ended" }) }]} /></div>
-        <AssignmentList rows={rows} today={today} back={url({})} caption="Teacher assignments" empty={view === "current" ? "No active assignments." : view === "upcoming" ? "Nothing is planned ahead." : "No assignment has ended yet."} />
+        <AssignmentList rows={rows} today={today} coverage={coverage} back={url({})} caption="Teacher assignments" empty={view === "current" ? "No active assignments." : view === "upcoming" ? "Nothing is planned ahead." : "No assignment has ended yet."} />
       </Card>
     </>
   );

@@ -6,8 +6,8 @@ import { decide, passMark, type Decision, type Hold, type Mark, type SubjectRule
 
 type Db = TransactionSql | typeof sql;
 export type PassSource = "year_policy" | "grading_scale";
-/** The rule results are judged by. `percent` is null when the school has set neither a percentage nor a grading scale. */
-export type PassPolicy = { percent: number | null; source: PassSource | null; subjectRule: SubjectRule };
+/** The rule results are judged by. `percent` is null when the school set none (`setup`) or a published exam kept no record of it (`original`). */
+export type PassPolicy = { percent: number | null; source: PassSource | null; subjectRule: SubjectRule; missing?: "setup" | "original" };
 export const SOURCE_LABEL: Record<PassSource, string> = { year_policy: "set for the academic year", grading_scale: "from the school’s grading scale" };
 
 /** Identifies a policy: used to notice that it changed between the preview and publication. */
@@ -31,13 +31,15 @@ export async function currentPolicy(schoolId: number, yearId: number | null, q: 
   ]);
   if (row.percent !== null) return { percent: row.percent, source: "year_policy", subjectRule };
   const percent = row.scale ? passMark(row.scale) : null;
-  return { percent, source: percent === null ? null : "grading_scale", subjectRule };
+  return percent === null ? { percent, source: null, subjectRule, missing: "setup" } : { percent, source: "grading_scale", subjectRule };
 }
 
 type PolicyExam = { status: string; year_id: number | null; pass_percent: number | null; pass_source: PassSource | null; pass_subject_rule: SubjectRule | null };
-/** A published exam keeps the policy it was published with; any other exam uses the one in force. */
+/** Published without a record of its threshold. Its results are never judged by today's setting. */
+export const lacksThreshold = (e: { status: string; pass_percent: number | null }) => e.status === "published" && e.pass_percent === null;
+/** A published exam keeps the policy it was published with, even when that is unknown; any other exam uses the one in force. */
 export async function examPolicy(schoolId: number, exam: PolicyExam, q: Db = sql): Promise<PassPolicy> {
-  if (exam.status === "published" && exam.pass_percent !== null) return { percent: exam.pass_percent, source: exam.pass_source, subjectRule: exam.pass_subject_rule ?? "review" };
+  if (exam.status === "published") return { percent: exam.pass_percent, source: exam.pass_source, subjectRule: exam.pass_subject_rule ?? "review", ...(exam.pass_percent === null && { missing: "original" as const }) };
   return currentPolicy(schoolId, exam.year_id, q);
 }
 
@@ -64,7 +66,7 @@ export async function judgeResults(q: Db, o: { examId: number; studentIds: numbe
   const holdOf = new Map(holds.map((h) => [h.student_id, { kind: h.kind, reason: h.reason }]));
   return new Map<number, StudentResult>(ids.map((id) => {
     const own = byStudent.get(id) ?? [], hold = holdOf.get(id) ?? null, subjects = bySection.get(sectionOf.get(id) ?? 0) ?? [];
-    return [id, { marks: own, hold, expected: subjects, decision: decide({ marks: own, expected: subjects, hold, scale: o.scale, pass: o.policy.percent, subjectRule: o.policy.subjectRule }) }];
+    return [id, { marks: own, hold, expected: subjects, decision: decide({ marks: own, expected: subjects, hold, scale: o.scale, pass: o.policy.percent, unrecorded: o.policy.missing === "original", subjectRule: o.policy.subjectRule }) }];
   }));
 }
 

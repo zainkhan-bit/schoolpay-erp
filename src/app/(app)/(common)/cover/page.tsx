@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CoverPicker } from "@/components/features/cover-picker";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -8,8 +9,9 @@ import { Notice } from "@/components/ui/form";
 import { RecordList, RecordRow, WIDE_ACTION } from "@/components/ui/list";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { SubmitButton } from "@/components/ui/submit";
-import { assignCoverTeacher, autoAssignCovers, removeCoverTeacher } from "@/lib/actions/cover";
+import { autoAssignCovers, removeCoverTeacher } from "@/lib/actions/cover";
 import { requireCoverManager } from "@/lib/cover-access";
+import { weekBounds } from "@/lib/cover-core";
 import { longDate, todayISO } from "@/lib/format";
 import { loadCoverPlan } from "@/lib/queries/cover";
 import { ConfirmButton } from "@/components/ui/confirm-button";
@@ -52,7 +54,7 @@ export default async function CoverPage({ searchParams }: { searchParams: Promis
 
       <StatGrid>
         <StatCard label="Teachers away" value={plan.absent.length} note={longDate(day)} tone={plan.absent.length ? "amber" : "brand"} />
-        <StatCard label="Lessons affected" value={plan.periods.length} note="Periods they teach that day" tone="blue" />
+        <StatCard label="Lessons affected" value={plan.periods.length} note="Theirs, and those of teacher assignments" tone="blue" />
         <StatCard label="Covered" value={covered} note="Substitute assigned" />
         <StatCard label="Still open" value={open.length} note={open.length ? "Need a substitute" : "Nothing left to do"} tone={open.length ? "coral" : "brand"} />
       </StatGrid>
@@ -69,13 +71,13 @@ export default async function CoverPage({ searchParams }: { searchParams: Promis
               subtitle="Suggestions put teachers of the same subject first, then whoever has covered least this week"
               action={open.length ? <form action={autoAssignCovers.bind(null, day)}><SubmitButton size="sm" pendingText="Assigning…">Auto-assign all</SubmitButton></form> : null}
             />
-            <RecordList cols={WIDE_ACTION} head={["Period", "Lesson", "Status", "Substitute"]} empty="No teacher who teaches that day is away. No cover needed.">
+            <RecordList cols={WIDE_ACTION} head={["Period", "Lesson", "Status", "Substitute"]} empty="Nobody who teaches that day is away, and every assignment has its teacher. No cover needed.">
               {plan.periods.map((p) => (
                 <RecordRow
                   cols={WIDE_ACTION}
                   key={p.slotId}
                   item={`P${p.period} · ${p.startsAt}`}
-                  detail={<span>{p.section} · {p.subject}<span className="block text-muted">for {p.absentName}{p.note ? ` · ${p.note}` : ""}</span></span>}
+                  detail={<span>{p.section} · {p.subject}<span className="block text-muted">{p.absentName ? `for ${p.absentName}` : "no regular teacher"}{p.note ? ` · ${p.note}` : ""}</span>{p.assignment && <span className="block text-muted"><Link href={`/cover/assignments/${p.assignment.id}?week=${weekBounds(day)[0]}`} className="font-bold text-brand underline">{p.assignment.teacher}’s assignment</Link>{p.assignment.reason && !p.coverTeacherId ? `: ${p.assignment.reason}` : ""}</span>}</span>}
                   status={p.coverTeacherId ? <Badge>Covered</Badge> : p.suggestions.length ? <Badge tone="coral">Open</Badge> : <Badge tone="amber">No one free</Badge>}
                   action={p.coverTeacherId ? (
                     <div className="flex items-center justify-end gap-2">
@@ -83,17 +85,7 @@ export default async function CoverPage({ searchParams }: { searchParams: Promis
                       <form action={removeCoverTeacher.bind(null, day, p.slotId)}><ConfirmButton title={`Remove ${p.coverName} from this cover?`} body="The period will show as uncovered again." confirmLabel="Remove">Remove</ConfirmButton></form>
                     </div>
                   ) : p.suggestions.length ? (
-                    <form action={assignCoverTeacher.bind(null, day, p.slotId)} className="flex flex-col items-end gap-1">
-                      <div className="flex items-center gap-1">
-                        <select aria-label={`Substitute for period ${p.period}, ${p.section}`} name="teacher_id" className="h-8 max-w-[170px] rounded-8 border border-line bg-paper px-1 text-[11px]">
-                          {p.suggestions.map((t) => (
-                            <option key={t.id} value={t.id}>{t.name}{t.sameSubject ? " ★" : ""} · {t.coversThisWeek} this wk</option>
-                          ))}
-                        </select>
-                        <Button size="sm">Assign</Button>
-                      </div>
-                      <input name="note" aria-label="Note for the substitute" placeholder="Note (optional), e.g. worksheet on desk" className="h-7 w-[220px] rounded-8 border border-line bg-paper px-2 text-[11px]" />
-                    </form>
+                    <CoverPicker day={day} p={p} />
                   ) : <span className="text-[11px] text-muted">Every teacher is busy in this period</span>}
                 />
               ))}

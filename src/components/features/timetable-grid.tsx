@@ -7,7 +7,7 @@ const tones = ["bg-mint", "bg-blue-soft", "bg-amber-soft", "bg-coral-soft", "bg-
 
 /** Week grid (days × periods). `label` picks what each cell shows for class, teacher or room views. */
 export function TimetableGrid({
-  slots, label = "section", editHref, highlightDay, cover = [],
+  slots, label = "section", editHref, highlightDay, cover = [], open = [],
 }: {
   slots: Slot[];
   label?: "section" | "teacher" | "class";
@@ -15,9 +15,12 @@ export function TimetableGrid({
   highlightDay?: number;
   /** Lessons someone else takes in the week shown. */
   cover?: WeekCover[];
+  /** Lessons of a teacher assignment that nobody takes in the week shown. */
+  open?: { day: number; period: number; href: string }[];
 }) {
   const at = new Map(slots.map((s) => [`${s.day}:${s.period}`, s]));
   const notes = new Map(cover.map((c) => [`${c.day}:${c.period}`, c]));
+  const gaps = new Map(open.map((o) => [`${o.day}:${o.period}`, o]));
   return (
     <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Weekly timetable, scroll sideways for more days">
       <table className="w-full min-w-[720px] border-separate border-spacing-1 text-[11px]">
@@ -35,7 +38,7 @@ export function TimetableGrid({
               <th scope="row" className="text-left align-top text-[10px] font-bold text-muted">P{pi + 1}<br /><span className="font-normal">{t}</span></th>
               {DAYS.map((_, di) => {
                 const s = at.get(`${di + 1}:${pi + 1}`);
-                const c = notes.get(`${di + 1}:${pi + 1}`);
+                const c = notes.get(`${di + 1}:${pi + 1}`), gap = gaps.get(`${di + 1}:${pi + 1}`);
                 if (!s && !c?.mine) return <td key={di} className="rounded-8 bg-canvas/50" />;
                 // a lesson this teacher takes for someone else
                 if (!s || c?.mine) return (
@@ -54,12 +57,13 @@ export function TimetableGrid({
                     <span className="block truncate text-muted">{sub}</span>
                     {label !== "class" && <span className="block text-muted">{s.room}</span>}
                     {clash && <span className="block font-bold text-[#a23b22]">{s.teacher_clash ? "Teacher clash" : "Room clash"}</span>}
-                    {c && <span className="block font-bold text-[#8a5a12]">Covered by {c.cover}</span>}
+                    {c && !gap && <span className="block font-bold text-[#8a5a12]">Covered by {c.cover}</span>}
                   </>
                 );
                 return (
                   <td key={di} className={`h-16 rounded-8 p-2 align-top ${tone}`}>
                     {editHref ? <Link href={editHref(s)} className="block hover:underline">{body}</Link> : body}
+                    {gap && <Link href={gap.href} className="mt-1 inline-block rounded-8 bg-paper px-1 font-bold text-[#a23b22] underline">Needs a teacher<span className="sr-only">, {DAYS[di]} period {pi + 1}</span></Link>}
                   </td>
                 );
               })}

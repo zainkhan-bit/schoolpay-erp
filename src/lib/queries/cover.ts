@@ -1,4 +1,5 @@
 import "server-only";
+import { assignedPeriods } from "../assignments";
 import { sql } from "../db";
 import { isoDow, suggestFor, weekBounds, type CoverPeriod, type CoverTeacher, type Suggestion } from "../cover-core";
 
@@ -7,7 +8,11 @@ export type PlanPeriod = CoverPeriod & {
   startsAt: string;
   section: string;
   subject: string;
-  absentName: string;
+  absentName: string | null;
+  /** Whose booking is in the way: they are away or needed elsewhere. */
+  bookedId: number | null;
+  /** The teacher assignment this lesson belongs to, and why it has nobody. */
+  assignment: { id: number; employeeId: number; teacher: string; reason: string } | null;
   coverName: string | null;
   note: string;
   suggestions: Suggestion[];
@@ -17,11 +22,12 @@ export type PlanPeriod = CoverPeriod & {
 export async function loadCoverPlan(schoolId: number, day: string) {
   const dow = isoDow(day);
   const [week0, week1] = weekBounds(day);
-  const [holidayRows, absentRows] = await Promise.all([
+  const [holidayRows, assigned, absentRows] = await Promise.all([
     sql<{ title: string }[]>`
       select title from calendar_events where school_id = ${schoolId} and kind = 'holiday'
         and ${day}::date between (starts_at at time zone 'Asia/Karachi')::date and (coalesce(ends_at, starts_at) at time zone 'Asia/Karachi')::date
       limit 1`,
+    assignedPeriods(schoolId, day, day),
     sql<AbsentTeacher[]>`
       select e.id, e.name,
         coalesce(min(lr.kind) || ' leave', case when bool_or(sa.status = 'leave') then 'on leave' when bool_or(sa.status = 'absent') then 'marked absent' end, 'on leave') as reason
@@ -34,20 +40,22 @@ export async function loadCoverPlan(schoolId: number, day: string) {
       group by e.id, e.name order by e.name`,
   ]);
   const holiday = holidayRows[0]?.title ?? null;
-  if (dow === 7 || holiday || !absentRows.length) return { day, dow, holiday, absent: absentRows, periods: [] as PlanPeriod[], teachers: [] as CoverTeacher[] };
+  // lessons an assignment's own teacher takes need nothing; the others belong with the day's cover
+  const extra = new Map(assigned.filter((p) => p.status !== "assigned").map((p) => [p.slot_id, p]));
+  if (dow === 7 || holiday || (!absentRows.length && !extra.size)) return { day, dow, holiday, absent: absentRows, periods: [] as PlanPeriod[], teachers: [] as CoverTeacher[] };
 
   const absentIds = absentRows.map((a) => a.id);
   const [slots, pool, busyRows] = await Promise.all([
-    sql<{ slot_id: number; period: number; starts_at: string; subject_id: number | null; subject: string; section: string; teacher_id: number; teacher: string; cover_id: number | null; cover: string | null; note: string | null }[]>`
+    sql<{ slot_id: number; period: number; starts_at: string; subject_id: number | null; subject: string; section: string; teacher_id: number | null; teacher: string | null; cover_id: number | null; cover: string | null; note: string | null }[]>`
       select ts.id as slot_id, ts.period, to_char(ts.starts_at, 'HH24:MI') as starts_at, ts.subject_id, coalesce(sub.name, 'Lesson') as subject,
         c.name || ' ' || se.name as section, ts.teacher_id, e.name as teacher, ca.cover_teacher_id as cover_id, ce.name as cover, ca.note
       from timetable_slots ts
       join sections se on se.id = ts.section_id join classes c on c.id = se.class_id
-      join employees e on e.id = ts.teacher_id
+      left join employees e on e.id = ts.teacher_id
       left join subjects sub on sub.id = ts.subject_id
       left join cover_assignments ca on ca.slot_id = ts.id and ca.on_date = ${day}::date
       left join employees ce on ce.id = ca.cover_teacher_id
-      where c.school_id = ${schoolId} and ts.day_of_week = ${dow} and ts.teacher_id in ${sql(absentIds)}
+      where c.school_id = ${schoolId} and ts.day_of_week = ${dow} and (ts.teacher_id = any(${absentIds}::int[]) or ts.id = any(${[...extra.keys()]}::int[]))
       order by ts.period, c.grade_level, se.name`,
     sql<{ id: number; name: string; subjects: number[]; covers_week: number }[]>`
       select e.id, e.name,
@@ -55,7 +63,7 @@ export async function loadCoverPlan(schoolId: number, day: string) {
         (select count(*)::int from cover_assignments ca where ca.cover_teacher_id = e.id and ca.on_date between ${week0}::date and ${week1}::date) as covers_week
       from employees e
       where e.school_id = ${schoolId} and e.status = 'active'
-        and (exists (select 1 from timetable_slots t where t.teacher_id = e.id) or exists (select 1 from section_subjects ss where ss.teacher_id = e.id))`,
+        and (exists (select 1 from timetable_slots t where t.teacher_id = e.id) or exists (select 1 from section_subjects ss where ss.teacher_id = e.id) or exists (select 1 from teacher_assignments a where a.employee_id = e.id))`,
     sql<{ teacher_id: number; period: number }[]>`
       select ts.teacher_id, ts.period from timetable_slots ts join sections se on se.id = ts.section_id join classes c on c.id = se.class_id
       where c.school_id = ${schoolId} and ts.day_of_week = ${dow} and ts.teacher_id is not null
@@ -68,8 +76,16 @@ export async function loadCoverPlan(schoolId: number, day: string) {
   const teachers: CoverTeacher[] = pool.map((t) => ({ id: t.id, name: t.name, subjects: t.subjects.map(Number), busy: busy.get(t.id) ?? [], coversThisWeek: t.covers_week }));
   const absent = new Set(absentIds);
   const periods: PlanPeriod[] = slots.map((s) => {
-    const p: CoverPeriod = { slotId: s.slot_id, period: s.period, subjectId: s.subject_id, absentTeacherId: s.teacher_id, coverTeacherId: s.cover_id };
-    return { ...p, startsAt: s.starts_at, section: s.section, subject: s.subject, absentName: s.teacher, coverName: s.cover, note: s.note ?? "", suggestions: s.cover_id ? [] : suggestFor(p, teachers, absent) };
+    const a = extra.get(s.slot_id);
+    // cover booked for someone who is away, or needed elsewhere, doesn't count
+    const coverId = s.cover_id && !absent.has(s.cover_id) && a?.status !== "open" ? s.cover_id : null;
+    const p: CoverPeriod = { slotId: s.slot_id, period: s.period, subjectId: s.subject_id, absentTeacherId: s.teacher_id, coverTeacherId: coverId };
+    const suggestions = coverId ? [] : suggestFor(p, teachers, absent);
+    // the lesson's own teacher can keep it when they are in school, not stood in for, and not covering another class then
+    const regular = !coverId && a && s.teacher_id !== a.assignment.replaces_id && !absent.has(s.teacher_id ?? 0) && teachers.find((t) => t.id === s.teacher_id);
+    if (regular && regular.busy.filter((n) => n === s.period).length === 1 && !suggestions.some((x) => x.id === regular.id)) suggestions.unshift({ id: regular.id, name: regular.name, sameSubject: true, regular: true, periodsToday: regular.busy.length, coversThisWeek: regular.coversThisWeek });
+    return { ...p, startsAt: s.starts_at, section: s.section, subject: s.subject, absentName: s.teacher, bookedId: s.cover_id, coverName: coverId ? s.cover : null, note: s.note ?? "", suggestions,
+      assignment: a ? { id: a.assignment.id, employeeId: a.assignment.employee_id, teacher: a.assignment.teacher, reason: a.reason } : null };
   });
   return { day, dow, holiday, absent: absentRows, periods, teachers };
 }
