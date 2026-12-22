@@ -481,7 +481,7 @@ appDefs.forEach((a, i) => {
 insert("exams", [
   { id: 1, school_id: S, name: "First Term Examination", term: "Term 1", starts_on: daysAgo(60), ends_on: daysAgo(50), status: "published", published_at: tsAgo(40) },
   { id: 2, school_id: S, name: "Mid-Term Assessment", term: "Term 2", starts_on: daysAgo(12), ends_on: daysAgo(6), status: "marking" },
-  { id: 3, school_id: S, name: "Final Examination", term: "Term 3", starts_on: daysAhead(120), ends_on: daysAhead(132), status: "scheduled" },
+  { id: 3, school_id: S, name: "Final Examination", term: "Term 3", starts_on: daysAhead(120), ends_on: daysAhead(132), status: "scheduled", is_final: true },
 ]);
 out.push(`
 insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, entered_by)
@@ -879,6 +879,19 @@ update campuses set head_user_id = 3 where id = 2;
 update schools set board = 'BISE Lahore', setup_completed_at = now() - interval '200 days' where id = ${S};
 update students set campus_id = case when section_id in (select s.id from sections s join classes c on c.id = s.class_id where c.grade_level <= 5) then 2 else 1 end where school_id = ${S};
 update support_tickets set category = case id when 1 then 'payments' when 2 then 'feature' else 'reports' end;`);
+// last year's classes (one grade lower, same section letter), so the academic-year filter has a past year to show
+out.push(`insert into student_enrollments (school_id, student_id, academic_year_id, section_id, roll_no, status, source, started_on, ended_on)
+select s.school_id, s.id, y.id, p.id, s.roll_no, 'completed', 'admission', greatest(y.starts_on, s.joined_on), y.ends_on
+from students s join sections se on se.id = s.section_id join classes c on c.id = se.class_id
+join classes pc on pc.school_id = s.school_id and pc.grade_level = c.grade_level - 1 join sections p on p.class_id = pc.id and p.name = se.name
+join academic_years y on y.school_id = s.school_id and y.name = '2025–26'
+where s.school_id = ${S} and s.joined_on <= y.ends_on;
+update student_enrollments e set previous_enrollment_id = p.id, source = 'promotion' from student_enrollments p
+where p.student_id = e.student_id and p.academic_year_id < e.academic_year_id and e.school_id = ${S};
+insert into student_transfers (school_id, student_id, kind, from_campus_id, to_campus_id, effective_on, reason, dues, created_by, created_at)
+select ${S}, s.id, 'transfer', 2, 1, current_date - 95 + (row_number() over (order by s.id))::int * 20, 'Moved up from Junior Campus to Grade 6', 0, 2,
+  (current_date - 105 + (row_number() over (order by s.id))::int * 20) + time '10:00'
+from (select s.id from students s join sections se on se.id = s.section_id join classes c on c.id = se.class_id where s.school_id = ${S} and c.grade_level = 6 order by s.id desc limit 5) s;`);
 insert("coordinator_grants", [{ user_id: 12, school_id: S, campus_id: 1, students: true, staff: true, finance: false, credentials: false, updated_by: 2 }]);
 insert("support_replies", [
   { ticket_id: 1, user_id: 1, body: "Thanks Kashif. We have asked JazzCash for the settlement file and will update you within 24 hours.", created_at: tsAgo(0, 11) },

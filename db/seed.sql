@@ -726,10 +726,10 @@ insert into application_checks (application_id,label,result,done,sort) values
 (7,'Guardian CNIC','Pending',false,2),
 (7,'Duplicate check','Pending',false,3);
 
-insert into exams (id,school_id,name,term,starts_on,ends_on,status,published_at) values
-(1,1,'First Term Examination','Term 1',(current_date - 60),(current_date - 50),'published',((current_date - 40 + time '09:00') at time zone 'Asia/Karachi')),
-(2,1,'Mid-Term Assessment','Term 2',(current_date - 12),(current_date - 6),'marking',default),
-(3,1,'Final Examination','Term 3',(current_date + 120),(current_date + 132),'scheduled',default);
+insert into exams (id,school_id,name,term,starts_on,ends_on,status,published_at,is_final) values
+(1,1,'First Term Examination','Term 1',(current_date - 60),(current_date - 50),'published',((current_date - 40 + time '09:00') at time zone 'Asia/Karachi'),default),
+(2,1,'Mid-Term Assessment','Term 2',(current_date - 12),(current_date - 6),'marking',default,default),
+(3,1,'Final Examination','Term 3',(current_date + 120),(current_date + 132),'scheduled',default,true);
 
 
 insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, entered_by)
@@ -1654,6 +1654,19 @@ update campuses set head_user_id = 3 where id = 2;
 update schools set board = 'BISE Lahore', setup_completed_at = now() - interval '200 days' where id = 1;
 update students set campus_id = case when section_id in (select s.id from sections s join classes c on c.id = s.class_id where c.grade_level <= 5) then 2 else 1 end where school_id = 1;
 update support_tickets set category = case id when 1 then 'payments' when 2 then 'feature' else 'reports' end;
+
+insert into student_enrollments (school_id, student_id, academic_year_id, section_id, roll_no, status, source, started_on, ended_on)
+select s.school_id, s.id, y.id, p.id, s.roll_no, 'completed', 'admission', greatest(y.starts_on, s.joined_on), y.ends_on
+from students s join sections se on se.id = s.section_id join classes c on c.id = se.class_id
+join classes pc on pc.school_id = s.school_id and pc.grade_level = c.grade_level - 1 join sections p on p.class_id = pc.id and p.name = se.name
+join academic_years y on y.school_id = s.school_id and y.name = '2025–26'
+where s.school_id = 1 and s.joined_on <= y.ends_on;
+update student_enrollments e set previous_enrollment_id = p.id, source = 'promotion' from student_enrollments p
+where p.student_id = e.student_id and p.academic_year_id < e.academic_year_id and e.school_id = 1;
+insert into student_transfers (school_id, student_id, kind, from_campus_id, to_campus_id, effective_on, reason, dues, created_by, created_at)
+select 1, s.id, 'transfer', 2, 1, current_date - 95 + (row_number() over (order by s.id))::int * 20, 'Moved up from Junior Campus to Grade 6', 0, 2,
+  (current_date - 105 + (row_number() over (order by s.id))::int * 20) + time '10:00'
+from (select s.id from students s join sections se on se.id = s.section_id join classes c on c.id = se.class_id where s.school_id = 1 and c.grade_level = 6 order by s.id desc limit 5) s;
 
 insert into coordinator_grants (user_id,school_id,campus_id,students,staff,finance,credentials,updated_by) values
 (12,1,1,true,true,false,false,2);

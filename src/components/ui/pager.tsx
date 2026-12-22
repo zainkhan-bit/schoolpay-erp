@@ -1,10 +1,10 @@
 import Link from "next/link";
 
 /** Prev / next pager that keeps the other search params. */
-export function Pager({ page, pageSize, total, params, path }: { page: number; pageSize: number; total: number; params: Record<string, string | undefined>; path: string }) {
+export function Pager({ page, pageSize, total, params, path }: { page: number; pageSize: number; total: number; params: Record<string, string | number | undefined>; path: string }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const href = (p: number) => {
-    const sp = new URLSearchParams(Object.entries({ ...params, page: String(p) }).filter(([, v]) => v) as [string, string][]);
+    const sp = new URLSearchParams(Object.entries({ ...params, page: p }).filter(([, v]) => v).map(([k, v]) => [k, String(v)]));
     return `${path}?${sp}`;
   };
   const from = total ? (page - 1) * pageSize + 1 : 0;

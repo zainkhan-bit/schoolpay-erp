@@ -7,7 +7,7 @@ const direct = [
   "enrollment_events", "expenses", "fee_structures", "finance_events", "identity_counters", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
   "notification_templates", "payment_gateways", "payment_intents", "payments", "payroll_runs",
   "platform_invoices", "qr_sessions", "refunds", "role_permissions", "routes", "school_settings",
-  "staff_attendance", "student_leave", "student_transfers", "students", "subjects", "subscriptions",
+  "staff_attendance", "student_leave", "student_transfers", "student_enrollments", "students", "subjects", "subscriptions",
   "subscription_events", "support_tickets", "trip_incidents", "trips", "user_identities", "users", "vehicles",
 ];
 

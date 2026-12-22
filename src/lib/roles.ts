@@ -84,6 +84,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         items: [
           { label: "Students", href: "/admin/students" },
           { label: "Admissions", href: "/admin/admissions" },
+          { label: "Student transfers", href: "/admin/transfers" },
         ],
       },
       {
@@ -107,6 +108,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "Finance & Accounts",
         items: [
           { label: "Fees & accounts", href: "/admin/fees" },
+          { label: "Fee records", href: "/accountant/fees" },
           { label: "Staff & payroll", href: "/admin/payroll" },
         ],
       },
@@ -185,6 +187,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Receive payment", href: "/accountant/collect" },
           { label: "Cash book", href: "/accountant/cash-book" },
           { label: "Invoices", href: "/accountant/invoices" },
+          { label: "Fee records", href: "/accountant/fees" },
           { label: "Fee structure", href: "/accountant/fee-structure" },
           { label: "Concessions", href: "/accountant/concessions" },
           { label: "Print fee vouchers", href: "/print" },

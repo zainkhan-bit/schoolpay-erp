@@ -17,6 +17,7 @@ export default async function AdminFeesPage({ searchParams }: PageProps<"/admin/
         actions={
           <>
             <ButtonLink href="/accountant/invoices" variant="secondary" size="sm">Invoices</ButtonLink>
+            <ButtonLink href="/accountant/fees" variant="secondary" size="sm">Fee records</ButtonLink>
             <ButtonLink href="/accountant/fee-structure" variant="secondary" size="sm">Fee structure</ButtonLink>
             <ButtonLink href="/accountant/concessions" variant="secondary" size="sm">Concessions</ButtonLink>
             <ButtonLink href="/accountant" variant="secondary" size="sm">Finance dashboard</ButtonLink>

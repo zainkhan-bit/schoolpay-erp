@@ -1,44 +1,95 @@
 import "server-only";
 import { sql } from "../db";
+import { dateIn, idParam, oneOf, param, readRange, type RangeFilter, type SearchParams } from "../school-filters";
+
+export const STUDENT_STATUSES = [["active", "Active"], ["inactive", "Inactive"], ["transferred", "Transferred"], ["graduated", "Graduated"]] as const;
+/** Statuses an enrollment in one academic year can have. */
+export const ENROLLMENT_STATUSES = [["active", "Active"], ["upcoming", "Starts later"], ["completed", "Completed"], ["inactive", "Inactive"], ["transferred", "Transferred"], ["graduated", "Graduated"]] as const;
+export const STUDENT_DATES = [["admission", "Admission date"], ["enrollment", "Enrollment date"]] as const;
 
 export type StudentRow = {
   id: number; admission_no: string; full_name: string; roll_no: number | null; status: string; gender: string;
-  section_id: number | null; class_label: string; guardian_name: string | null; guardian_phone: string | null;
+  section_id: number | null; class_label: string; guardian_name: string | null; guardian_phone: string | null; admitted_on: string; enrolled_on: string | null;
+};
+export type StudentFilter = {
+  q?: string; sectionId?: number; classId?: number; gender?: string; overdue?: boolean;
+  /** A status, "all", or undefined for the default: active students, or everyone enrolled when a year is chosen. */
+  status?: string;
+  basis: (typeof STUDENT_DATES)[number][0]; range: RangeFilter; campusId?: number;
 };
 
-export async function listStudents(schoolId: number, opts: { q?: string; sectionId?: number; classId?: number; status?: string; gender?: string; overdue?: boolean; page?: number; pageSize?: number }) {
-  const pageSize = opts.pageSize ?? 12;
-  const page = Math.max(1, opts.page ?? 1);
-  const q = opts.q?.trim();
-  const where = sql`
-    s.school_id = ${schoolId}
-    ${opts.status ? sql`and s.status = ${opts.status}` : sql`and s.status = 'active'`}
-    ${opts.sectionId ? sql`and s.section_id = ${opts.sectionId}` : sql``}
-    ${opts.classId ? sql`and se.class_id = ${opts.classId}` : sql``}
-    ${opts.gender ? sql`and s.gender = ${opts.gender}` : sql``}
-    ${opts.overdue ? sql`and exists (select 1 from invoices i where i.student_id = s.id and i.status = 'overdue')` : sql``}
-    ${q ? sql`and (s.full_name ilike ${"%" + q + "%"} or s.admission_no ilike ${"%" + q + "%"} or s.learner_id = (select id from learners where uid = ${q.trim()}) or g.name ilike ${"%" + q + "%"} or g.phone ilike ${"%" + q + "%"})` : sql``}`;
-  const rows = await sql<(StudentRow & { total: number })[]>`
-    select s.id, s.admission_no, s.full_name, s.roll_no, s.status, s.gender, s.section_id,
-      coalesce(c.name || se.name, '—') as class_label, g.name as guardian_name, g.phone as guardian_phone,
-      count(*) over ()::int as total
-    from students s
-    left join sections se on se.id = s.section_id
-    left join classes c on c.id = se.class_id
-    left join guardians g on g.id = s.guardian_id
-    where ${where}
-    order by c.grade_level nulls last, se.name, s.roll_no nulls last, s.full_name
-    limit ${pageSize} offset ${(page - 1) * pageSize}`;
-  return { rows, total: rows[0]?.total ?? 0, page, pageSize };
+/** Reads the directory filters from the URL. Unknown classes, sections and statuses are ignored. */
+export async function readStudentFilter(schoolId: number, sp: SearchParams, scope: { campusId?: number } = {}) {
+  const [read, classes, sections] = await Promise.all([readRange(schoolId, sp), listClasses(schoolId), listSectionsWithClass(schoolId)]);
+  const classId = classes.find((c) => c.id === idParam(sp, "class"))?.id;
+  const sectionId = sections.find((s) => s.id === idParam(sp, "section") && (!classId || s.class_id === classId))?.id;
+  const filter: StudentFilter = {
+    q: param(sp, "q")?.slice(0, 80), classId, sectionId, gender: oneOf(sp, "gender", ["female", "male"]), overdue: param(sp, "fees") === "overdue",
+    status: oneOf(sp, "status", ["all", ...(read.year ? ENROLLMENT_STATUSES : STUDENT_STATUSES).map(([k]) => k)]),
+    basis: oneOf(sp, "basis", ["admission", "enrollment"]) ?? "admission", campusId: scope.campusId,
+    // the year picks the enrollment and the range is a separate condition, so "admitted last year, in this year's classes" works
+    range: { ...read, from: read.range.from, to: read.range.to, none: Boolean(read.range.error), error: read.range.error },
+  };
+  return { filter, classes, sections };
 }
 
-export async function getStudentSummary(schoolId: number) {
+/** Students matching a filter. With an academic year, class, roll number and status come from that year's enrollment. */
+function matching(schoolId: number, f: StudentFilter) {
+  const year = f.range.year;
+  const like = `%${(f.q ?? "").replace(/[\\%_]/g, "\\$&")}%`;
+  const status = year ? sql`en.status` : sql`s.status`;
+  const enrolledIn = sql`(select x.started_on from student_enrollments x where x.student_id = s.id and x.section_id = s.section_id and x.status not in ('upcoming','cancelled') order by x.started_on desc nulls last limit 1)`;
+  return sql`
+    select s.id, s.admission_no, s.full_name, ${year ? sql`en.roll_no` : sql`s.roll_no`} as roll_no, ${status} as status, s.gender, se.id as section_id,
+      coalesce(c.name || se.name, '—') as class_label, g.name as guardian_name, g.phone as guardian_phone, g.email as guardian_email, s.date_of_birth,
+      s.joined_on as admitted_on, ${year ? sql`en.started_on` : enrolledIn} as enrolled_on, c.grade_level, se.name as section_name
+    from students s
+    ${year ? sql`join student_enrollments en on en.student_id = s.id and en.academic_year_id = ${year.id} and en.status <> 'cancelled'` : sql``}
+    left join sections se on se.id = ${year ? sql`en.section_id` : sql`s.section_id`}
+    left join classes c on c.id = se.class_id
+    left join guardians g on g.id = s.guardian_id
+    where s.school_id = ${schoolId}
+      ${f.status === "all" || (!f.status && year) ? sql`` : sql`and ${status} = ${f.status ?? "active"}`}
+      ${f.campusId ? sql`and s.campus_id = ${f.campusId}` : sql``}
+      ${f.sectionId ? sql`and se.id = ${f.sectionId}` : sql``}
+      ${f.classId ? sql`and c.id = ${f.classId}` : sql``}
+      ${f.gender ? sql`and s.gender = ${f.gender}` : sql``}
+      ${f.overdue ? sql`and exists (select 1 from invoices i where i.student_id = s.id and i.status in ('unpaid','partial','overdue') and i.due_on < ${f.range.today}::date and i.amount - i.discount + i.fine > i.paid)` : sql``}
+      ${dateIn(f.basis === "admission" ? sql`s.joined_on` : year ? sql`en.started_on` : enrolledIn, f.range)}
+      ${f.q ? sql`and (s.full_name ilike ${like} or s.admission_no ilike ${like} or s.learner_id = (select id from learners where uid = ${f.q}) or g.name ilike ${like} or g.phone ilike ${like})` : sql``}`;
+}
+
+export async function listStudents(schoolId: number, f: StudentFilter, opts: { page?: number; pageSize?: number } = {}) {
+  const pageSize = opts.pageSize ?? 12;
+  const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from (${matching(schoolId, f)}) m`;
+  const page = Math.min(Math.max(1, opts.page ?? 1), Math.max(1, Math.ceil(total / pageSize)));
+  const rows = await sql<StudentRow[]>`
+    select id, admission_no, full_name, roll_no, status, gender, section_id, class_label, guardian_name, guardian_phone, admitted_on::text, enrolled_on::text
+    from (${matching(schoolId, f)}) m order by grade_level nulls last, section_name, roll_no nulls last, full_name, id
+    limit ${pageSize} offset ${(page - 1) * pageSize}`;
+  return { rows, total, page, pageSize };
+}
+
+export type StudentExportRow = StudentRow & { date_of_birth: string | null; guardian_email: string | null };
+/** Every student matching the filter, for the CSV. */
+export const exportStudents = (schoolId: number, f: StudentFilter) => sql<StudentExportRow[]>`
+  select id, admission_no, full_name, gender, date_of_birth::text, class_label, roll_no, status, section_id, guardian_name, guardian_phone, guardian_email, admitted_on::text, enrolled_on::text
+  from (${matching(schoolId, f)}) m order by grade_level nulls last, section_name, roll_no nulls last, full_name, id`;
+
+/** First day classes were recorded per academic year; earlier years have no class history. */
+export async function enrollmentTrackingStart(schoolId: number) {
+  const [r] = await sql<{ day: string | null }[]>`select min(started_on)::text as day from student_enrollments where school_id = ${schoolId}`;
+  return r?.day ?? null;
+}
+
+export async function getStudentSummary(schoolId: number, today: string) {
   const [r] = await sql<{ active: number; sections: number; absent_today: number; overdue: number }[]>`
     select
       (select count(*) from students where school_id = ${schoolId} and status = 'active')::int as active,
       (select count(*) from sections se join classes c on c.id = se.class_id where c.school_id = ${schoolId})::int as sections,
-      (select count(*) from attendance where school_id = ${schoolId} and on_date = current_date and status = 'absent')::int as absent_today,
-      (select count(distinct student_id) from invoices where school_id = ${schoolId} and status = 'overdue')::int as overdue`;
+      (select count(*) from attendance where school_id = ${schoolId} and on_date = ${today}::date and status = 'absent')::int as absent_today,
+      (select count(distinct i.student_id) from invoices i join students s on s.id = i.student_id and s.status = 'active' where i.school_id = ${schoolId}
+        and i.status in ('unpaid','partial','overdue') and i.due_on < ${today}::date and i.amount - i.discount + i.fine > i.paid)::int as overdue`;
   return r;
 }
 
