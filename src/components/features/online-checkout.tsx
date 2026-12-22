@@ -38,7 +38,7 @@ export async function CheckoutPage({ invoice, sp }: Props) {
   const errors: Record<string, string> = {
     amount: whole ? `The full balance of ${pkr(max)} has to be paid at once.` : `Enter an amount between ${pkr(min)} and ${pkr(max)}.`,
     gateway: "Choose one of the available payment methods.", wallet: "Enter the 11-digit mobile number of the wallet, starting with 03.",
-    pending: "Someone else is paying this invoice right now. Wait for that payment to finish before starting another.",
+    pending: "Someone else in the family has a payment open for this invoice. Wait until it finishes or they cancel it.",
     busy: "Too many payment attempts. Wait a few minutes and try again.", unavailable: "Online payment is not available right now. Please pay at the accounts office.",
   };
   const needsMobile = options.some((o) => o.gateway.needsMobile);

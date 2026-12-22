@@ -47,7 +47,7 @@ export default async function RefundsPage({ searchParams }: PageProps<"/accounta
       s.full_name as student, p.method, r.amount::float, r.reason, r.status, r.created_at::text, r.requested_by, u.name as by, d.name as decider
     from refunds r left join payments p on p.id = r.payment_id left join payment_exceptions e on e.id = r.exception_id
     left join payment_intents a on a.id = e.intent_id left join invoices i on i.id = a.invoice_id left join students s on s.id = coalesce(p.student_id, i.student_id) left join users u on u.id = r.requested_by left join users d on d.id = r.decided_by
-    where r.school_id = ${user.schoolId} order by (r.status in ('pending','approved')) desc, r.created_at desc limit 50`;
+    where r.school_id = ${user.schoolId} order by (r.status = 'pending' or (r.status = 'approved' and r.provider_status <> '')) desc, r.created_at desc limit 50`;
   const receipts = await sql<{ receipt_no: string; full_name: string; amount: number }[]>`
     select p.receipt_no, s.full_name, p.amount::float from payments p join students s on s.id = p.student_id where p.school_id = ${user.schoolId} and p.status = 'completed' order by p.received_at desc limit 200`;
   const pending = rows.filter((r) => r.status === "pending");
@@ -86,7 +86,7 @@ export default async function RefundsPage({ searchParams }: PageProps<"/accounta
           { key: "b", header: "Requested", cell: (r) => `${r.by ?? "—"} · ${ago(r.created_at)}` },
           { key: "st", header: "Status", cell: (r) => <span>{r.status === "approved" && STATE[r.provider_status] ? <Badge tone={STATE[r.provider_status].tone}>{STATE[r.provider_status].label}</Badge> : <StatusBadge status={r.status} label={r.decider && r.status !== "pending" ? `${r.status} by ${r.decider}` : undefined} />}
             {(r.provider_ref || r.provider_note) && <span className="mt-1 block max-w-[240px] text-[11px] text-muted">{[r.provider_ref && `Provider reference ${r.provider_ref}`, r.provider_note].filter(Boolean).join(". ")}</span>}</span> },
-          { key: "x", header: "Action", align: "right", cell: (r) => r.status === "approved" ? <Follow r={r} /> : r.status !== "pending" ? null : r.requested_by === user.id && user.role !== "school_admin" ? <span className="text-[11px] text-muted">Needs another approver</span> : (
+          { key: "x", header: "Action", align: "right", cell: (r) => r.status === "approved" && r.provider_status ? <Follow r={r} /> : r.status !== "pending" ? null : r.requested_by === user.id && user.role !== "school_admin" ? <span className="text-[11px] text-muted">Needs another approver</span> : (
             <div className="flex justify-end gap-2"><form action={decideRefund.bind(null, r.id, "approved", "/accountant/refunds")}><SubmitButton size="sm" pendingText="Working…">Approve</SubmitButton></form><form action={decideRefund.bind(null, r.id, "rejected", "/accountant/refunds")}><SubmitButton size="sm" variant="secondary" pendingText="Working…">Reject</SubmitButton></form></div>
           ) },
         ]} /></div>

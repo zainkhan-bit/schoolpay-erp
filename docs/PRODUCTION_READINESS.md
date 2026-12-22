@@ -9,7 +9,8 @@
 | `APP_URL` | recommended | Public base URL used in emailed links (falls back to the Vercel URL / request host) |
 | `CRON_SECRET` | yes (prod) | Bearer secret for `/api/cron/notifications` and `/api/cron/subscriptions` (Vercel Cron sends it) |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | for email | Sign-in codes, resets, invitations, activation links, alerts. Empty = demo mode |
-| `PAYMENTS_LIVE` | for real payments | `1` = only signed webhooks may mark online payments paid |
+| `PAYMENTS_LIVE` | for real payments | `1` = live merchant accounts may be used, and the demo checkout is off |
+| `PAYMENT_WALLET_MERCHANTS` | for real payments | merchant accounts per school, see ONLINE_PAYMENTS.md |
 | `PAYMENT_WEBHOOK_SECRET_JAZZCASH` / `_EASYPAISA` / `_STRIPE` / `_BANK` | per gateway | HMAC secret for `/api/payments/webhook/<provider>` |
 | `WHATSAPP_TOKEN` `WHATSAPP_PHONE_NUMBER_ID` (+ template vars) | for WhatsApp | Meta Cloud API |
 | `ANTHROPIC_API_KEY` | optional | AI assistant |

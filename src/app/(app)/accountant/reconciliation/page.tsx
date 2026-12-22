@@ -172,10 +172,10 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
   }
 
   async function Refunds() {
-    const rows = await sql<{ id: number; amount: number; reason: string; status: string; label: string; student: string | null; created_at: string }[]>`
-      select r.id, r.amount, r.reason, r.status, coalesce(p.receipt_no, 'Held money ' || e.reference) as label, s.full_name as student, r.created_at::text from refunds r left join payments p on p.id = r.payment_id
+    const rows = await sql<{ id: number; amount: number; reason: string; status: string; requested_by: number | null; label: string; student: string | null; created_at: string }[]>`
+      select r.id, r.amount, r.reason, r.status, r.requested_by, coalesce(p.receipt_no, 'Held money ' || e.reference) as label, s.full_name as student, r.created_at::text from refunds r left join payments p on p.id = r.payment_id
       left join payment_exceptions e on e.id = r.exception_id left join payment_intents a on a.id = e.intent_id left join invoices i on i.id = a.invoice_id left join students s on s.id = coalesce(p.student_id, i.student_id)
-      where r.school_id = ${user.schoolId} and r.status in ('pending','approved') order by r.created_at`;
+      where r.school_id = ${user.schoolId} and (r.status = 'pending' or (r.status = 'approved' and r.provider_status <> '')) order by r.created_at`;
     return (
       <Card className="p-6" id="refunds">
         <CardHeader title="Refund review" subtitle="Refunds of online payments are booked when the provider confirms them" action={<ButtonLink href="/accountant/refunds" size="sm" variant="secondary">All refunds</ButtonLink>} />
@@ -184,7 +184,7 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
           {rows.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-[13px]">
               <div><p className="font-bold text-ink">{pkr(r.amount)} · {r.student ?? "Unknown student"}</p><p className="text-[12px] text-muted">{r.label} · {r.reason}</p></div>
-              {r.status === "approved" ? <ButtonLink href="/accountant/refunds" size="sm" variant="secondary">Finish refund</ButtonLink> : handle && (
+              {r.status === "approved" ? <ButtonLink href="/accountant/refunds" size="sm" variant="secondary">Finish refund</ButtonLink> : r.requested_by === user.id && user.role !== "school_admin" ? <span className="text-[12px] text-muted">Needs another approver</span> : handle && (
                 <div className="flex gap-2"><form action={decideRefund.bind(null, r.id, "approved", PATH)}><SubmitButton size="sm" pendingText="Working…">Approve</SubmitButton></form><form action={decideRefund.bind(null, r.id, "rejected", PATH)}><SubmitButton size="sm" variant="secondary" pendingText="Working…">Reject</SubmitButton></form></div>
               )}
             </li>

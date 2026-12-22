@@ -149,7 +149,7 @@ Applicants without an account get admission decisions by email.
 - Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
 - My account shows signed-in devices, with "Sign out all other devices".
 - Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`: in development `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`, in production none unless set). The demo sign-in buttons on /login follow `SHOW_DEMO_ACCOUNTS` the same way, and `npm run db:seed` refuses to wipe a non-local database unless `ALLOW_DEMO_SEED=yes`. Every other account needs real email, an authenticator app or a backup code.
-- The built-in payment provider page is a simulator. JazzCash and Easypaisa wallet checkout uses server-side provider confirmation.
+- Families pay on JazzCash's hosted page; a payment is posted only after the server has confirmed it with the provider. The built-in demo page is for development.
 - Local test servers can set `RATE_LIMITS=off` so the test suite can sign in many times from the same machine.
 - Real email: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (and optionally `MAIL_FROM`, `APP_URL`). A Gmail account with an App password works.
 
@@ -170,11 +170,15 @@ After the period plus grace ends the school becomes read-only (nothing is delete
 A daily job (`/api/cron/subscriptions`, needs `CRON_SECRET`) issues renewal invoices, flags overdue ones, expires lapsed
 subscriptions and applies school late fees.
 
-## Payment webhooks
+## Online fee payments
 
-With `PAYMENTS_LIVE=1`, online fee payments are confirmed only by `POST /api/payments/webhook/<jazzcash|easypaisa|stripe|bank>`
-signed with `x-schoolpay-signature: t=<unix>,v1=<hex HMAC-SHA256("t.body", PAYMENT_WEBHOOK_SECRET_<PROVIDER>)>` and a JSON body
-`{ event_id, intent_id, status: "succeeded" | "failed", amount, provider_ref }`. See docs/ARCHITECTURE.md.
+JazzCash hosted checkout (card and wallet), with Easypaisa as a second provider and a demo page for development. Setup,
+environment variables, callback addresses, testing and the go-live checklist are in [docs/ONLINE_PAYMENTS.md](docs/ONLINE_PAYMENTS.md).
+`npm run payments:simulator` runs a local JazzCash stand-in; the `online-checkout`, `payment-confirmation` and `payment-office` browser tests need it.
+
+`POST /api/payments/webhook/<jazzcash|easypaisa|stripe|bank>` still accepts School Pay's own signed events
+(`x-schoolpay-signature: t=<unix>,v1=<hex HMAC-SHA256("t.body", PAYMENT_WEBHOOK_SECRET_<PROVIDER>)>`, body
+`{ event_id, intent_id, status, amount, provider_ref }`) for demo checkouts. It can't settle an attempt on a real merchant account.
 
 ## Team
 - M. Zain Khan (66157)
@@ -182,7 +186,7 @@ signed with `x-schoolpay-signature: t=<unix>,v1=<hex HMAC-SHA256("t.body", PAYME
 
 ## Audit remediation rollout
 
-Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Set `PAYMENTS_LIVE=1` and configure `PAYMENT_WALLET_MERCHANTS` as a JSON object keyed by numeric school ID. Each school entry can have a `JazzCash` object with `sandbox`, `merchant`, `password`, `salt` and optional `transactionType`, and an `Easypaisa` object with `sandbox`, `username`, `password`, `store` and `account`. Use strings for merchant identifiers and credentials and a boolean for `sandbox`. Keep credentials in server environment variables. Match each school gateway's enabled, connected and test/live settings. Set `PAYMENTS_SANDBOX=1` only with a disposable database. Validate each merchant's provisioned REST contract in sandbox before production rollout. Parent checkout's status button polls the provider. When a response lacks proof of settlement or the invoice changes concurrently, finance must review the reference in the provider portal before posting a payment. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
+Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Merchant accounts and online payment settings are described in docs/ONLINE_PAYMENTS.md. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
 
 Backup requests are durable queue records. Only a verified artifact appears as restorable, and audit-only legacy rows do not count as snapshots. Configure `BACKUP_PRIVATE_DIR` as an absolute path on a private local volume with mode 0700, `BACKUP_KEY_HEX` as a 32-byte key in hex, and `BACKUP_STAGING_URL` as a separate PostgreSQL database named `schoolpay_restore_*`. Run `npm run backup:work` from the project root on a scheduler. Keep the key and matching migrations available for recovery. The worker encrypts a school snapshot and rehearses recovery before marking it verified. A Super Admin must approve a school restore request. The worker restores it into a new staging schema listed on the platform backups screen. Retain or remove staging schemas under your operational recovery procedure. Restores leave the source database intact.
 

@@ -72,8 +72,10 @@ Browser ──► Next.js page (server component) ──► requireSchoolUser(ro
 
 * Invoices → payments (receipt per invoice touched) → cash book; refunds and reversals write their own cash-book entries.
 * `payment_requests` gives counter payments an idempotency key (one per rendered form).
-* Online checkout: `payment_intents` → simulator (demo) or signed webhook (`PAYMENTS_LIVE=1`) → `settleIntent()` claims the
-  intent row under a lock and creates exactly one payment. Webhooks are stored once per provider event id.
+* Online checkout (migration 0037): `payment_intents` holds attempts, `payments` holds posted money. `src/lib/gateways/` has one small
+  interface per provider (JazzCash, Easypaisa, demo). Everything a provider says goes through `applyReport()` in `src/lib/online-payments.ts`,
+  which locks the attempt and creates at most one payment (`payments.online_key` is unique). Mismatches, excess money and disputes
+  become `payment_exceptions`. See ONLINE_PAYMENTS.md.
 * `finance_events` is an append-only log of every insert/update/delete on invoices, payments and refunds (trigger-written).
 * Payments are immutable (amount, receipt, student, invoice, method, time); corrections go through reversal or refund.
 
