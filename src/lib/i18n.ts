@@ -18,7 +18,7 @@ const UR: Record<string, string> = {
   "My attendance": "میری حاضری", "Home": "ہوم", "Child overview": "بچے کا جائزہ", "Fees & receipts": "فیس اور رسیدیں",
   "Results & messages": "نتائج اور پیغامات", "Bus tracking": "بس ٹریکنگ", "Results": "نتائج", "Learning resources": "تعلیمی وسائل",
   "Documents & notices": "دستاویزات اور نوٹس", "Finance dashboard": "مالیاتی ڈیش بورڈ", "Receive payment": "ادائیگی وصول کریں",
-  "Cash book": "کیش بک", "Invoices": "انوائسز", "Expenses": "اخراجات", "Reconciliation": "مطابقت", "Refunds": "رقم کی واپسی",
+  "Cash book": "کیش بک", "Invoices": "انوائسز", "Fee records": "فیس ریکارڈ", "Student transfers": "طلبہ کی منتقلی", "Promotions": "ترقیاں", "Expenses": "اخراجات", "Reconciliation": "مطابقت", "Refunds": "رقم کی واپسی",
   "Payment gateways": "ادائیگی گیٹ وے", "HR dashboard": "ایچ آر ڈیش بورڈ", "Employees": "ملازمین", "Staff attendance": "عملے کی حاضری",
   "Leave & payroll": "چھٹی اور تنخواہ", "Offer & appointment letters": "آفر اور تقرری خطوط", "Library dashboard": "لائبریری ڈیش بورڈ",
   "Catalog": "کیٹلاگ", "Issue & return": "اجرا اور واپسی", "Dashboard": "ڈیش بورڈ", "Routes & stops": "روٹس اور اسٹاپس",

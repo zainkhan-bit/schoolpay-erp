@@ -4,12 +4,11 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shell/page-header";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { FormField, Input, Select } from "@/components/ui/form";
+import { FilterBar, filterHref, FilterSelect, rangeChip, rangeParams, rangeText, yearOptions } from "@/components/ui/filter-bar";
 import { PrintButton } from "@/components/ui/print-button";
 import { requireUser } from "@/lib/auth";
-import { date } from "@/lib/format";
 import { listClasses } from "@/lib/queries/students";
-import { parseFilters, reportFor } from "@/lib/reports";
+import { readReportFilters, reportFor, type ReportResult } from "@/lib/reports";
 
 export async function generateMetadata({ params }: PageProps<"/reports/[key]">): Promise<Metadata> {
   return { title: `${reportFor((await params).key)?.title ?? "Report"} · School Pay` };
@@ -20,21 +19,27 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
   const def = reportFor((await params).key);
   if (!def || !user.schoolId || !def.roles.includes(user.role)) notFound();
   const sp = await searchParams;
-  const f = await permittedReportFilters(user, parseFilters(sp));
+  const { filters, range } = await readReportFilters(user.schoolId, sp);
+  const f = await permittedReportFilters(user, filters);
   if (!f) notFound();
-  const [res, classes] = await Promise.all([def.run(user.schoolId, f), def.classFilter ? listClasses(user.schoolId) : Promise.resolve([])]);
-  const qs = new URLSearchParams({ from: f.from, to: f.to, ...(f.classId ? { class: String(f.classId) } : {}) });
+  const [res, classes] = await Promise.all([range.error ? { columns: [], rows: [], summary: [] } as ReportResult : def.run(user.schoolId, f), def.classFilter ? listClasses(user.schoolId) : Promise.resolve([])]);
+  const path = `/reports/${def.key}`;
+  const query = { class: def.classFilter ? f.classId : undefined, ...rangeParams(range, "this_month") };
   return (
     <>
       <div className="no-print">
-        <PageHeader title={def.title} subtitle={`${def.detail} · ${date(f.from)} – ${date(f.to)}`} actions={<><ButtonLink href={`/reports/${def.key}/pdf?${qs}`} size="sm">Download PDF</ButtonLink><ButtonLink href={`/reports/${def.key}/export?${qs}`} variant="secondary" size="sm">Export CSV</ButtonLink><PrintButton>Print</PrintButton></>} />
+        <PageHeader title={def.title} subtitle={`${def.detail} · ${range.error ? "Check the dates" : rangeText(range)}`} actions={range.error ? undefined : <><ButtonLink href={filterHref(`${path}/pdf`, query)} size="sm">Download PDF</ButtonLink><ButtonLink href={filterHref(`${path}/export`, query)} variant="secondary" size="sm">Export CSV</ButtonLink><PrintButton>Print</PrintButton></>} />
         <Card className="mb-6 p-5">
-          <form className="flex flex-wrap items-end gap-3">
-            <FormField label="From" name="from"><Input id="from" name="from" type="date" defaultValue={f.from} /></FormField>
-            <FormField label="To" name="to"><Input id="to" name="to" type="date" defaultValue={f.to} /></FormField>
-            {def.classFilter && <FormField label="Class" name="class"><Select id="class" name="class" defaultValue={f.classId ?? ""}><option value="">All classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></FormField>}
-            <button className="h-[42px] rounded-12 bg-brand px-4 text-[12px] font-bold text-paper">Run report</button>
-          </form>
+          <CardHeader title="Filters" subtitle={`Dates refer to: ${def.dates}`} />
+          <FilterBar path={path} params={query} filter={range} total={res.rows.length} noun={["row", "rows"]}
+            chips={[
+              def.classFilter && f.classId && { label: classes.find((c) => c.id === f.classId)?.name ?? "Class", keys: ["class"] },
+              range.year && { label: range.year.name, keys: ["year"] },
+              rangeChip(range, "Dates"),
+            ]}>
+            {def.classFilter && <FilterSelect label="Class" name="class" value={f.classId} options={[["", "All classes"], ...classes.map((c) => [c.id, c.name] as const)]} />}
+            <FilterSelect label="Academic year" name="year" value={range.year?.id} options={yearOptions(range.years)} />
+          </FilterBar>
         </Card>
       </div>
       <div className="mb-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
@@ -47,7 +52,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
             <thead><tr className="bg-canvas text-[10px] font-bold text-muted uppercase">{res.columns.map((c, i) => <th key={c} className={`px-3 py-[10px] ${i ? "text-right" : ""}`}>{c}</th>)}</tr></thead>
             <tbody>{res.rows.map((r, i) => <tr key={i} className="border-b border-line last:border-0">{r.map((v, j) => <td key={j} className={`px-3 py-2 ${j ? "text-right" : "font-bold text-ink"}`}>{typeof v === "number" ? v.toLocaleString("en-PK", { maximumFractionDigits: 1 }) : v ?? "—"}</td>)}</tr>)}</tbody>
           </table>
-          {!res.rows.length && <p className="py-10 text-center text-[12px] text-muted">No data for these filters.</p>}
+          {!res.rows.length && <p className="py-10 text-center text-[12px] text-muted">{range.error ? "Fix the date range to run the report." : "No data for these filters."}</p>}
         </div>
       </Card>
     </>

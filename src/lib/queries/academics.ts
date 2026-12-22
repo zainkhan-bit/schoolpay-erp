@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "../db";
+import { todayISO } from "../format";
 
 export async function getAcademicsOverview(schoolId: number) {
   const [k] = await sql<{ classes: number; sections: number; subjects: number; core: number; allocations: number; unallocated: number; avg_students: number }[]>`
@@ -16,7 +17,7 @@ export async function getAcademicsOverview(schoolId: number) {
     select se.id, c.name || se.name as label, se.room, se.capacity, e.name as class_teacher,
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students,
       (select count(*) from section_subjects ss where ss.section_id = se.id and ss.teacher_id is null)::int as unallocated
-    from sections se join classes c on c.id = se.class_id left join employees e on e.id = se.class_teacher_id
+    from sections se join classes c on c.id = se.class_id left join employees e on e.id = standing_teacher_on(se.id, ${todayISO()})
     where c.school_id = ${schoolId} order by c.grade_level, se.name`;
   return { k, conflicts, sections };
 }

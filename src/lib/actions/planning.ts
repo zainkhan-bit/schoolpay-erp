@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
+import { refreshCoverage } from "@/lib/assignments";
 import { sql } from "@/lib/db";
 import { autoAllocate, BOUNDS, examDays, periodTimes, placeLessons, type Difficulty } from "@/lib/planning-core";
 import { getTimetableConfig } from "@/lib/queries/planning";
+import { schoolClock } from "@/lib/school-filters";
 import { saveSetting } from "@/lib/settings";
 
 const admin = () => requireSchoolUser(["school_admin"]);
@@ -49,18 +51,26 @@ export async function generateSectionTimetable(form: FormData) {
   const busy = await sql<{ teacher_id: number | null; room: string; day: number; period: number }[]>`
     select ts.teacher_id, ts.room, ts.day_of_week as day, ts.period from timetable_slots ts join sections s2 on s2.id = ts.section_id join classes c on c.id = s2.class_id
     where c.school_id = ${user.schoolId} and ts.section_id <> ${sectionId}`;
+  const { today } = await schoolClock(user.schoolId);
   const { grid, unplaced } = placeLessons(lessons, busy, se.room, cfg);
   await sql.begin(async (tx) => {
-    await tx`delete from timetable_slots where section_id = ${sectionId}`;
+    // periods are updated in place so the record of who covered past lessons is kept; cover booked ahead for a changed lesson is dropped
+    const old = await tx<{ id: number; day: number; period: number; subject_id: number | null; teacher_id: number | null }[]>`select id, day_of_week as day, period, subject_id, teacher_id from timetable_slots where section_id = ${sectionId}`;
+    const changed = old.filter((o) => { const c = grid.get(`${o.day}:${o.period}`); return (c?.subject_id ?? null) !== o.subject_id || (c?.teacher_id ?? null) !== o.teacher_id; }).map((o) => o.id);
+    await tx`delete from cover_assignments where slot_id = any(${changed}::int[]) and on_date >= ${today}`;
+    await tx`delete from timetable_slots ts where section_id = ${sectionId} and (day_of_week > ${cfg.days} or period > ${cfg.periods}) and not exists (select 1 from cover_assignments ca where ca.slot_id = ts.id)`;
+    await tx`update timetable_slots set subject_id = null, teacher_id = null where section_id = ${sectionId} and (day_of_week > ${cfg.days} or period > ${cfg.periods})`;
     for (let day = 1; day <= cfg.days; day++) {
       for (let p = 1; p <= cfg.periods; p++) {
         const cell = grid.get(`${day}:${p}`);
         const [s, e] = times[p - 1];
         await tx`insert into timetable_slots (section_id, day_of_week, period, starts_at, ends_at, subject_id, teacher_id, room)
-          values (${sectionId}, ${day}, ${p}, ${s}, ${e}, ${cell?.subject_id ?? null}, ${cell?.teacher_id ?? null}, ${se.room})`;
+          values (${sectionId}, ${day}, ${p}, ${s}, ${e}, ${cell?.subject_id ?? null}, ${cell?.teacher_id ?? null}, ${se.room})
+          on conflict (section_id, day_of_week, period) do update set starts_at = excluded.starts_at, ends_at = excluded.ends_at, subject_id = excluded.subject_id, teacher_id = excluded.teacher_id, room = excluded.room`;
       }
     }
   });
+  await refreshCoverage(user.schoolId);
   await audit(user, "timetable.generated", "section", sectionId, { lessons: total, unplaced }, "warning");
   revalidatePath("/admin/timetable");
   redirect(`${back}&generated=1&unplaced=${unplaced}`);

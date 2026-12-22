@@ -97,6 +97,13 @@ In **School Admin → Reports**, choose report types and eligible school account
 
 Apply the database migrations with `npm run db:migrate`. Configure SMTP and set `CRON_SECRET`, then configure your scheduler to call `GET /api/cron/notifications` with `Authorization: Bearer <CRON_SECRET>` every five minutes. The app checks the latest occurrence within a 24-hour catch-up window and queues it once. Report emails link to a sign-in-protected pack for the previous seven complete school-local dates. The Reports screen shows demo, queued, sent, and failure outcomes. Failed deliveries use the existing notification retry policy.
 
+## Report filters and student promotion
+
+- **Filters** on fee records (`/accountant/fees`), students, transfers (`/admin/transfers`) and reports: calendar date presets, custom dates, academic year, class, section and status. Exports match the filtered list.
+- **Promotions** (`/admin/promotions`, school admin): publishing the exam marked as the year's final exam promotes students who passed and lists everyone who needs a decision. Add the next academic year before publishing so places can be held.
+- Rules, defaults and data model: [docs/PROMOTION_AND_FILTERS.md](docs/PROMOTION_AND_FILTERS.md).
+- Passing percentage, one student's placement and teacher assignments: [docs/PASSING_PLACEMENT_TEACHERS.md](docs/PASSING_PLACEMENT_TEACHERS.md).
+
 ## Academic calendar and teacher cover
 
 - **Academic calendar** (`/calendar`, every school role): term dates, holidays, exams, parent-teacher meetings, staff meetings and events, with a month grid and an upcoming list. The school admin adds, edits and deletes dates, chooses who sees each one (everyone, staff, teachers only, parents or students) and can notify them. "Add standard dates" fills in term start and end plus Pakistan's fixed national holidays.

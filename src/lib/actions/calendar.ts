@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { AUDIENCES, EDITABLE_KINDS, KINDS, rolesFor, standardDates, type Audience } from "../calendar-core";
+import { refreshCoverage } from "../assignments";
 import { sql } from "../db";
 import { currentAcademicYear } from "../queries/calendar";
 
@@ -63,6 +64,7 @@ export async function saveEvent(form: FormData) {
     const when = to === v.from_date ? nice(v.from_date) : `${nice(v.from_date)} to ${nice(to)}`;
     sent = await notify(user.schoolId, v.audience, `${KINDS[v.kind].label}: ${v.title}`, `${when}${v.start_time ? ` at ${v.start_time}` : ""}.${v.description ? ` ${v.description.slice(0, 120)}` : ""}`, `/calendar?m=${v.from_date.slice(0, 7)}`);
   }
+  await refreshCoverage(user.schoolId);
   await audit(user, v.id ? "calendar.updated" : "calendar.created", "calendar_event", eventId, { kind: v.kind, audience: v.audience, notified: sent });
   done(v.from_date.slice(0, 7), `saved=1&sent=${sent}`);
 }
@@ -71,6 +73,7 @@ export async function deleteEvent(id: number) {
   const user = await admin();
   const [e] = await sql<{ m: string }[]>`delete from calendar_events where id = ${id} and school_id = ${user.schoolId}
     returning to_char(starts_at at time zone 'Asia/Karachi', 'YYYY-MM') as m`;
+  if (e) await refreshCoverage(user.schoolId);
   if (e) await audit(user, "calendar.deleted", "calendar_event", id, {}, "warning");
   done(e?.m ?? "", "deleted=1");
 }
@@ -89,6 +92,7 @@ export async function addStandardDates() {
         and (starts_at at time zone 'Asia/Karachi')::date = ${s.day}::date)`;
     added += r.count;
   }
+  if (added) await refreshCoverage(user.schoolId);
   await audit(user, "calendar.standard_dates", "school", user.schoolId, { added });
   done(new Date().toISOString().slice(0, 7), `standard=${added}`);
 }

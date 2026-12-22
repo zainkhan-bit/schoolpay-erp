@@ -24,11 +24,11 @@ export default async function ChildOverview({ searchParams }: PageProps<"/parent
     sql<{ dob: string | null; gender: string | null; blood_group: string | null; teacher: string | null; teacher_user: number | null; admitted_on: string | null; route: string | null; stop: string | null }[]>`
       select s.date_of_birth::text as dob, s.gender, s.blood_group, e.name as teacher, e.user_id as teacher_user, s.joined_on::text as admitted_on,
         r.name as route, rs.name as stop
-      from students s left join sections se on se.id = s.section_id left join employees e on e.id = se.class_teacher_id
+      from students s left join sections se on se.id = s.section_id left join employees e on e.id = section_teacher_on(se.id, ${today})
       left join transport_assignments ta on ta.student_id = s.id left join routes r on r.id = ta.route_id left join route_stops rs on rs.id = ta.stop_id
       where s.id = ${child.id} limit 1`,
     attendanceSummary(child.id),
-    childResults(child.id, child.section_id, user.schoolId),
+    childResults(child.id, user.schoolId),
     childrenSnapshot([child.id]),
     child.section_id ? getSectionWeek(user.schoolId, child.section_id) : Promise.resolve([]),
     sql<{ id: number; title: string; subject: string; due_on: string; status: string | null; points: number | null; max_points: number }[]>`

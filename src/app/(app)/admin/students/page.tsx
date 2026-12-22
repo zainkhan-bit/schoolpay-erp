@@ -3,52 +3,44 @@ import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/ui/badge";
-import { ArrowLink, Button, ButtonLink } from "@/components/ui/button";
+import { ArrowLink, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/form";
 import { Pager } from "@/components/ui/pager";
-import { FilterForm } from "@/components/ui/filter-form";
+import { FilterBar, filterHref, FilterSelect, rangeChip, rangeParams, yearOptions } from "@/components/ui/filter-bar";
 import { SelectAllStudents, StudentBulkBar } from "@/components/features/student-bulk-bar";
 import { STUDENT_BULK_FORM as BULK_FORM } from "@/lib/ids";
 import { Ring } from "@/components/ui/ring";
 import { requireSchoolUser } from "@/lib/auth";
-import { ago, num, pkr } from "@/lib/format";
+import { ago, date, num, pkr } from "@/lib/format";
 import {
-  getStudent, getStudentActivity, getStudentAttendance, getStudentFees, getStudentSummary, listClasses, listStudents,
+  ENROLLMENT_STATUSES, enrollmentTrackingStart, getStudent, getStudentActivity, getStudentAttendance, getStudentFees, getStudentSummary, listStudents,
+  readStudentFilter, STUDENT_DATES, STUDENT_STATUSES,
 } from "@/lib/queries/students";
+import { idParam, pageParam } from "@/lib/school-filters";
 
 export const metadata: Metadata = { title: "Students · School Pay" };
+const PATH = "/admin/students";
 
 export default async function StudentsPage({ searchParams }: PageProps<"/admin/students">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
-  const q = typeof sp.q === "string" ? sp.q : undefined;
-  const classId = sp.class ? Number(sp.class) : undefined;
-  const status = typeof sp.status === "string" && sp.status ? sp.status : undefined;
-  const gender = sp.gender === "female" || sp.gender === "male" ? sp.gender : undefined;
-  const overdue = sp.fees === "overdue";
-  const page = Number(sp.page ?? 1);
-
-  const [summary, list, classes] = await Promise.all([
-    getStudentSummary(user.schoolId),
-    listStudents(user.schoolId, { q, classId, status, gender, overdue, page }),
-    listClasses(user.schoolId),
+  const { filter: f, classes, sections } = await readStudentFilter(user.schoolId, sp);
+  const [summary, list, tracked] = await Promise.all([
+    getStudentSummary(user.schoolId, f.range.today), listStudents(user.schoolId, f, { page: pageParam(sp) }),
+    f.range.year ? enrollmentTrackingStart(user.schoolId) : null,
   ]);
-  const selectedId = sp.id ? Number(sp.id) : list.rows[0]?.id;
+  const selectedId = idParam(sp, "id") ?? list.rows[0]?.id;
   const selected = selectedId ? await getStudent(user.schoolId, selectedId) : null;
   const [att, fees, activity] = selected
     ? await Promise.all([getStudentAttendance(selected.id), getStudentFees(selected.id), getStudentActivity(selected.id, 2)])
     : [null, null, []];
-  const params = { q, class: classId ? String(classId) : undefined, status, gender, fees: overdue ? "overdue" : undefined, page: String(list.page) };
-  const without = (key: keyof typeof params) => `/admin/students?${new URLSearchParams(Object.entries({ ...params, [key]: undefined, page: undefined }).filter(([, v]) => v) as [string, string][])}`;
-  const chips = [
-    q && { key: "q" as const, label: `“${q}”` },
-    classId && { key: "class" as const, label: classes.find((c) => c.id === classId)?.name ?? "Class" },
-    status && { key: "status" as const, label: status[0].toUpperCase() + status.slice(1) },
-    gender && { key: "gender" as const, label: gender === "female" ? "Girls" : "Boys" },
-    overdue && { key: "fees" as const, label: "Overdue fees" },
-  ].filter(Boolean) as { key: keyof typeof params; label: string }[];
-  const rowHref = (id: number) => `/admin/students?${new URLSearchParams(Object.entries({ ...params, id: String(id) }).filter(([, v]) => v) as [string, string][])}`;
+  const { year } = f.range;
+  const params = { q: f.q, class: f.classId, section: f.sectionId, status: f.status, gender: f.gender, fees: f.overdue ? "overdue" : undefined, basis: f.basis === "admission" ? undefined : f.basis, ...rangeParams(f.range) };
+  const rowHref = (id: number) => filterHref(PATH, { ...params, page: list.page, id });
+  const statuses = year ? ENROLLMENT_STATUSES : STUDENT_STATUSES;
+  const dateLabel = STUDENT_DATES.find(([k]) => k === f.basis)![1];
+  const showDate = f.range.range.key !== "all" || f.basis === "enrollment";
+  const noHistory = Boolean(year && !list.total && tracked && year.ends_on < tracked);
 
   return (
     <>
@@ -74,46 +66,28 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
 
       <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_286px]">
         <Card className="p-5">
-          <CardHeader title="Student directory" subtitle="Search, filter and open the complete record" />
-          <FilterForm action="/admin/students" className="mt-4 flex flex-wrap gap-2">
-            <label className="sr-only" htmlFor="q">Search records</label>
-            <Input id="q" name="q" defaultValue={q} placeholder="Search name, admission no., guardian or phone…" className="max-w-[400px] flex-1" />
-            <label className="sr-only" htmlFor="class">Class</label>
-            <Select id="class" name="class" defaultValue={classId ?? ""} className="w-[150px]">
-              <option value="">All classes</option>
-              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </Select>
-            <label className="sr-only" htmlFor="status">Status</label>
-            <Select id="status" name="status" defaultValue={status ?? ""} className="w-[140px]">
-              <option value="">Active</option>
-              <option value="inactive">Inactive</option>
-              <option value="transferred">Transferred</option>
-              <option value="graduated">Graduated</option>
-            </Select>
-            <label className="sr-only" htmlFor="gender">Gender</label>
-            <Select id="gender" name="gender" defaultValue={gender ?? ""} className="w-[120px]">
-              <option value="">Everyone</option>
-              <option value="female">Girls</option>
-              <option value="male">Boys</option>
-            </Select>
-            <label className="sr-only" htmlFor="fees">Fees</label>
-            <Select id="fees" name="fees" defaultValue={overdue ? "overdue" : ""} className="w-[150px]">
-              <option value="">Any fee status</option>
-              <option value="overdue">Overdue fees</option>
-            </Select>
-            <Button type="submit" variant="secondary">Filter</Button>
-          </FilterForm>
-          {chips.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]" aria-label="Active filters">
-              <span className="text-muted">{num(list.total)} {list.total === 1 ? "match" : "matches"} for</span>
-              {chips.map((c) => (
-                <Link key={c.key} href={without(c.key)} scroll={false} replace className="inline-flex items-center gap-1 rounded-full bg-mint px-3 py-1 font-bold text-brand hover:bg-line" aria-label={`Remove filter ${c.label}`}>
-                  {c.label} <span aria-hidden>×</span>
-                </Link>
-              ))}
-              <Link href="/admin/students" scroll={false} replace className="font-bold text-muted hover:text-brand">Clear all</Link>
-            </div>
-          )}
+          <CardHeader title="Student directory" subtitle="Search, filter and open the complete record" action={list.total > 0 ? <a href={filterHref(`${PATH}/export`, params)} download className="text-[11px] font-bold whitespace-nowrap text-brand hover:underline">Export list (CSV)</a> : undefined} />
+          <FilterBar path={PATH} params={params} filter={f.range} rangeLabel="Date range" total={list.total} noun={["student", "students"]}
+            search={{ value: f.q, label: "Search", placeholder: "Search name, admission no., guardian or phone…" }}
+            note={year ? `Class, roll number and status are from each student's ${year.name} enrollment.` : undefined}
+            chips={[
+              f.q && { label: `“${f.q}”`, keys: ["q"] },
+              year && { label: year.name, keys: ["year", "status"] },
+              f.classId && { label: classes.find((c) => c.id === f.classId)!.name, keys: ["class", "section"] },
+              f.sectionId && { label: `Section ${sections.find((x) => x.id === f.sectionId)!.label}`, keys: ["section"] },
+              f.status && { label: f.status === "all" ? "Any status" : statuses.find(([k]) => k === f.status)![1], keys: ["status"] },
+              f.gender && { label: f.gender === "female" ? "Girls" : "Boys", keys: ["gender"] },
+              f.overdue && { label: "Overdue fees", keys: ["fees"] },
+              rangeChip(f.range, dateLabel),
+            ]}>
+            <FilterSelect label="Academic year" name="year" value={year?.id} options={yearOptions(f.range.years, "Current records")} />
+            <FilterSelect label="Class" name="class" value={f.classId} options={[["", "All classes"], ...classes.map((c) => [c.id, c.name] as const)]} width="w-[130px]" />
+            <FilterSelect label="Section" name="section" value={f.sectionId} options={[["", "All sections"], ...sections.filter((x) => !f.classId || x.class_id === f.classId).map((x) => [x.id, x.label] as const)]} width="w-[130px]" />
+            <FilterSelect label="Status" name="status" value={f.status === "active" && !year ? undefined : f.status} options={year ? [["", "Any status"], ...statuses] : [["", "Active"], ...statuses.filter(([k]) => k !== "active"), ["all", "Any status"]]} width="w-[130px]" />
+            <FilterSelect label="Gender" name="gender" value={f.gender} options={[["", "Everyone"], ["female", "Girls"], ["male", "Boys"]]} width="w-[120px]" />
+            <FilterSelect label="Fees" name="fees" value={f.overdue ? "overdue" : undefined} options={[["", "Any fee status"], ["overdue", "Overdue fees"]]} width="w-[140px]" />
+            <FilterSelect label="Dates refer to" name="basis" value={f.basis} options={STUDENT_DATES} />
+          </FilterBar>
           <StudentBulkBar />
 
           <div className="mt-4 overflow-x-auto">
@@ -124,13 +98,17 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
                   <th scope="col" className="px-3 py-3">Admission</th>
                   <th scope="col" className="px-3 py-3">Student</th>
                   <th scope="col" className="px-3 py-3">Class</th>
+                  {showDate && <th scope="col" className="px-3 py-3">{f.basis === "admission" ? "Admitted" : "Enrolled"}</th>}
                   <th scope="col" className="px-3 py-3">Guardian</th>
                   <th scope="col" className="px-3 py-3">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {list.rows.length === 0 && (
-                  <tr><td colSpan={6} className="px-3 py-10 text-center text-muted">No students match these filters.</td></tr>
+                  <tr><td colSpan={showDate ? 7 : 6} className="px-3 py-10 text-center text-muted">
+                    {f.range.error ? "Fix the date range to see students."
+                      : noHistory ? `Classes were not recorded per year in ${year!.name}. Year by year history starts on ${date(tracked)}.` : "No students match these filters."}
+                  </td></tr>
                 )}
                 {list.rows.map((s) => {
                   const active = s.id === selected?.id;
@@ -145,15 +123,16 @@ export default async function StudentsPage({ searchParams }: PageProps<"/admin/s
                         </Link>
                       </td>
                       <td className="px-3">{s.class_label}{s.roll_no ? ` · Roll ${String(s.roll_no).padStart(2, "0")}` : ""}</td>
+                      {showDate && <td className="px-3 whitespace-nowrap">{date(f.basis === "admission" ? s.admitted_on : s.enrolled_on)}</td>}
                       <td className="px-3">{s.guardian_name ?? "—"}</td>
-                      <td className="px-3"><StatusBadge status={s.status} /></td>
+                      <td className="px-3"><StatusBadge status={s.status} label={s.status === "upcoming" ? "Starts later" : undefined} /></td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <Pager page={list.page} pageSize={list.pageSize} total={list.total} params={params} path="/admin/students" />
+          <Pager page={list.page} pageSize={list.pageSize} total={list.total} params={params} path={PATH} />
         </Card>
 
         <Card className="h-fit p-5" aria-label="Student preview">

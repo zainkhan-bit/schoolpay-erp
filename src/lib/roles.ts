@@ -84,12 +84,14 @@ export const roleConfig: Record<Role, RoleConfig> = {
         items: [
           { label: "Students", href: "/admin/students" },
           { label: "Admissions", href: "/admin/admissions" },
+          { label: "Student transfers", href: "/admin/transfers" },
         ],
       },
       {
         heading: "Academics",
         items: [
           { label: "Academics", href: "/admin/academics" },
+          { label: "Promotions", href: "/admin/promotions" },
           { label: "Library", href: "/admin/library" },
         ],
       },
@@ -99,6 +101,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Timetable", href: "/admin/timetable" },
           { label: "Academic calendar", href: "/calendar" },
           { label: "Cover & substitutes", href: "/cover" },
+          { label: "Teacher assignments", href: "/cover/assignments" },
           { label: "Attendance", href: "/admin/attendance" },
           { label: "Documents", href: "/admin/documents" },
         ],
@@ -107,6 +110,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "Finance & Accounts",
         items: [
           { label: "Fees & accounts", href: "/admin/fees" },
+          { label: "Fee records", href: "/accountant/fees" },
           { label: "Staff & payroll", href: "/admin/payroll" },
         ],
       },
@@ -185,6 +189,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Receive payment", href: "/accountant/collect" },
           { label: "Cash book", href: "/accountant/cash-book" },
           { label: "Invoices", href: "/accountant/invoices" },
+          { label: "Fee records", href: "/accountant/fees" },
           { label: "Fee structure", href: "/accountant/fee-structure" },
           { label: "Concessions", href: "/accountant/concessions" },
           { label: "Print fee vouchers", href: "/print" },
@@ -376,6 +381,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "School Operations",
         items: [
           { label: "Cover & substitutes", href: "/cover" },
+          { label: "Teacher assignments", href: "/cover/assignments" },
           { label: "Academic calendar", href: "/calendar" },
         ],
       },

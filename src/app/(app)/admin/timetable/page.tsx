@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TimetableGrid } from "@/components/features/timetable-grid";
+import { WeekNav } from "@/components/features/week-nav";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -12,11 +13,12 @@ import { SubmitButton } from "@/components/ui/submit";
 import { Tabs } from "@/components/ui/tabs";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dateTime, num } from "@/lib/format";
+import { weekBounds, weekParam } from "@/lib/cover-core";
+import { dateTime, num, todayISO } from "@/lib/format";
 import { getTimetableConflicts, listTeachers } from "@/lib/queries/academics";
 import { listSectionsWithClass } from "@/lib/queries/students";
 import {
-  DAY_NAMES, freeTeachers, getRoomWeek, getSectionWeek, getTeacherWeek, getTimetableStats, getTodayCover, listRooms, type Slot,
+  DAY_NAMES, freeTeachers, getRoomWeek, getSectionWeek, getTeacherWeek, getTimetableStats, getTodayCover, getWeekCover, listRooms, type Slot,
 } from "@/lib/queries/timetable";
 import { coverSlot, publishTimetable, updateSlot } from "./actions";
 
@@ -42,12 +44,14 @@ export default async function TimetablePage({ searchParams }: PageProps<"/admin/
   if (view === "teacher") { slots = await getTeacherWeek(user.schoolId, teacherId); heading = teachers.find((t) => t.id === teacherId)?.name ?? ""; }
   else if (view === "room") { slots = await getRoomWeek(user.schoolId, room); heading = `Room ${room}`; }
   else if (view !== "cover") { slots = await getSectionWeek(user.schoolId, sectionId); heading = sections.find((s) => s.id === sectionId)?.label ?? ""; }
+  const current = weekBounds(todayISO())[0], monday = weekParam(sp.week, current);
+  const cover = view === "teacher" && teacherId ? await getWeekCover(user.schoolId, monday, { teacherId }) : (view === "class" || view === "student") && sectionId ? await getWeekCover(user.schoolId, monday, { sectionId }) : [];
   const daySlots = slots.filter((s) => s.day === day);
   const editId = Number(str(sp.edit));
   const editing = slots.find((s) => s.id === editId);
   const readOnly = view === "student";
   const qs = (extra: Record<string, string | number>) => {
-    const p = new URLSearchParams({ view, day: String(day), ...(view === "teacher" ? { teacher: String(teacherId) } : view === "room" ? { room } : { section: String(sectionId) }) });
+    const p = new URLSearchParams({ view, day: String(day), ...(monday !== current ? { week: monday } : {}), ...(view === "teacher" ? { teacher: String(teacherId) } : view === "room" ? { room } : { section: String(sectionId) }) });
     for (const [a, b] of Object.entries(extra)) p.set(a, String(b));
     return `/admin/timetable?${p}`;
   };
@@ -128,8 +132,8 @@ export default async function TimetablePage({ searchParams }: PageProps<"/admin/
             </Card>
 
             <Card className="p-5">
-              <CardHeader title="Week at a glance" subtitle={readOnly ? "Read-only" : "Select a period to edit it"} />
-              <TimetableGrid slots={slots} label={view === "teacher" ? "teacher" : view === "room" ? "class" : "section"} highlightDay={day} editHref={readOnly ? undefined : (s) => qs({ edit: s.id, day: s.day })} />
+              <CardHeader title="Week at a glance" subtitle={readOnly ? "Read-only" : "Select a period to edit it"} action={view === "room" ? undefined : <WeekNav monday={monday} current={current} href={(m) => qs({ week: m })} />} />
+              <TimetableGrid slots={slots} label={view === "teacher" ? "teacher" : view === "room" ? "class" : "section"} highlightDay={day} cover={cover} editHref={readOnly ? undefined : (s) => qs({ edit: s.id, day: s.day })} />
             </Card>
           </div>
 

@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
+import { startAcademicYear } from "@/lib/promotion";
+import { schoolClock } from "@/lib/school-filters";
 import { sql } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
 import { periodPrice, planChangeBlocker } from "@/lib/subscription";
@@ -50,12 +52,15 @@ export async function saveAcademicYear(form: FormData) {
   if (d.data.ends_on <= d.data.starts_on) redirect(`${back}&error=ends_on`);
   const name = d.data.name.replace("-", "–");
   const firstTerm = d.data.terms === "Four quarters" ? "Quarter 1" : "Term 1";
-  await sql.begin(async (tx) => {
-    if (d.data.current) await tx`update academic_years set is_current = false where school_id = ${user.schoolId}`;
+  const { today } = await schoolClock(user.schoolId);
+  const saved = await sql.begin(async (tx) => {
     const [existing] = await tx<{ id: number }[]>`select id from academic_years where school_id = ${user.schoolId} and name = ${name}`;
-    if (existing) await tx`update academic_years set starts_on = ${d.data.starts_on}, ends_on = ${d.data.ends_on}, terms = ${d.data.terms}, is_current = is_current or ${!!d.data.current} where id = ${existing.id}`;
-    else await tx`insert into academic_years (school_id, name, starts_on, ends_on, current_term, is_current, terms) values (${user.schoolId}, ${name}, ${d.data.starts_on}, ${d.data.ends_on}, ${firstTerm}, ${!!d.data.current}, ${d.data.terms})`;
+    if (existing) await tx`update academic_years set starts_on = ${d.data.starts_on}, ends_on = ${d.data.ends_on}, terms = ${d.data.terms} where id = ${existing.id}`;
+    const [added] = existing ? [existing] : await tx<{ id: number }[]>`insert into academic_years (school_id, name, starts_on, ends_on, current_term, is_current, terms) values (${user.schoolId}, ${name}, ${d.data.starts_on}, ${d.data.ends_on}, ${firstTerm}, false, ${d.data.terms}) returning id`;
+    // students move into their places for the new year, and the finished year is closed
+    return d.data.current ? startAcademicYear(tx, user.schoolId, added.id, today) : { ok: true as const };
   });
+  if (!saved.ok) redirect(`${back}&error=closed`);
   await audit(user, "setup.academic_year_saved", "academic_year", name, { terms: d.data.terms });
   revalidatePath("/", "layout");
   redirect("/admin/setup?step=invite&year=saved");

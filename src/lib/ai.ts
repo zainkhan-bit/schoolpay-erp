@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { sql } from "./db";
+import { examPolicy } from "./passing";
 import { num, pkr } from "./format";
 import type { AiPolicy } from "./settings";
 
@@ -58,17 +59,18 @@ export async function buildFacts(schoolId: number, task: AiTask, policy: AiPolic
     lines.push(`${o.online} applied online; ${o.month} submitted this month.`);
   }
   if (task === "exams") {
-    const [e] = await sql<{ id: number; name: string; status: string }[]>`select id, name, status from exams where school_id = ${schoolId} and status in ('published','marking') order by starts_on desc limit 1`;
+    const [e] = await sql<(Parameters<typeof examPolicy>[1] & { id: number; name: string })[]>`select id, name, status, academic_year_id as year_id, pass_percent, pass_source, pass_subject_rule from exams where school_id = ${schoolId} and status in ('published','marking') order by starts_on desc limit 1`;
     if (e) {
+      const { percent: pass } = await examPolicy(schoolId, e);
       const [r] = await sql<{ avg: number; entered: number; fails: number }[]>`
         select round(avg(100.0 * m.marks / nullif(m.max_marks,0)),1)::float as avg, count(m.marks)::int as entered,
-          count(*) filter (where 100.0 * m.marks / nullif(m.max_marks,0) < 40)::int as fails
+          count(*) filter (where 100.0 * m.marks / nullif(m.max_marks,0) < ${pass})::int as fails
         from exam_marks m where m.exam_id = ${e.id}`;
       const subj = await sql<{ name: string; avg: number }[]>`
         select sub.name, round(avg(100.0 * m.marks / nullif(m.max_marks,0)),1)::float as avg from exam_marks m
         join subjects sub on sub.id = m.subject_id
         where m.exam_id = ${e.id} and m.marks is not null group by sub.name order by avg desc`;
-      lines.push(`${e.name} (${e.status}): ${num(r.entered)} marks entered, average ${r.avg ?? 0}%, ${r.fails} below 40%.`);
+      lines.push(`${e.name} (${e.status}): ${num(r.entered)} marks entered, average ${r.avg ?? 0}%${pass === null ? "" : `, ${r.fails} below the ${pass}% passing percentage`}.`);
       if (subj.length) lines.push(`Strongest subject ${subj[0].name} ${subj[0].avg}%; weakest ${subj.at(-1)!.name} ${subj.at(-1)!.avg}%.`);
     } else lines.push("No exam is in marking or published.");
   }

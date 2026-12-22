@@ -8,6 +8,8 @@ import { sql } from "@/lib/db";
 import { parseIds } from "@/lib/ids";
 import { rateLimit } from "@/lib/rate-limit";
 import { isStudentUid } from "@/lib/identity-core";
+import { lockPlacements, placementContext } from "@/lib/placement";
+import { schoolClock } from "@/lib/school-filters";
 import { checkLimit } from "@/lib/subscription";
 
 export type StudentFormState = { error?: string; fieldErrors?: Record<string, string[]> } | undefined;
@@ -60,15 +62,23 @@ export async function saveStudent(studentId: number | null, _: StudentFormState,
   }
 
   let id = studentId;
-  await sql.begin(async (tx) => {
+  const { today } = await schoolClock(user.schoolId);
+  const full = await sql.begin(async (tx) => {
+    await lockPlacements(tx, user.schoolId);
+    await placementContext(tx, { actorId: user.id, effectiveOn: today, reason: id ? "Changed on the student record" : "" });
     if (id) {
-      const [existing] = await tx<{ guardian_id: number | null }[]>`select guardian_id from students where id = ${id} and school_id = ${user.schoolId} and retention_applied_at is null for update`;
+      const [existing] = await tx<{ guardian_id: number | null; section_id: number | null }[]>`select guardian_id, section_id from students where id = ${id} and school_id = ${user.schoolId} and retention_applied_at is null for update`;
       if (!existing) redirect(`/admin/students/${id}`);
+      if (existing.section_id !== d.section_id) {
+        const [to] = await tx<{ label: string; capacity: number; n: number }[]>`select c.name || se.name as label, se.capacity, (select count(*) from students x where x.section_id = se.id and x.status = 'active')::int as n from sections se join classes c on c.id = se.class_id where se.id = ${d.section_id}`;
+        if (to.n >= to.capacity) return `${to.label} is full (${to.n} of ${to.capacity} places taken).`;
+      }
       if (existing.guardian_id) {
         await tx`update guardians set name = ${d.guardian_name}, relationship = ${d.guardian_relationship}, phone = ${d.guardian_phone}, email = ${d.guardian_email}, cnic = ${d.guardian_cnic} where id = ${existing.guardian_id}`;
       }
       await tx`
         update students set full_name = ${d.full_name}, gender = ${d.gender}, date_of_birth = ${d.date_of_birth}, section_id = ${d.section_id},
+          roll_no = case when section_id is distinct from ${d.section_id} then (select coalesce(max(x.roll_no), 0) + 1 from students x where x.section_id = ${d.section_id}) else roll_no end,
           blood_group = ${d.blood_group}, address = ${d.address}, status = ${d.status}
         where id = ${id} and school_id = ${user.schoolId}`;
     } else {
@@ -89,7 +99,9 @@ export async function saveStudent(studentId: number | null, _: StudentFormState,
         returning id`;
       id = row.id;
     }
+    return null;
   });
+  if (full) return { fieldErrors: { section_id: [full] } };
   await audit(user, studentId ? "student.update" : "student.create", "student", id!, { name: d.full_name });
   revalidatePath("/admin/students");
   redirect(`/admin/students/${id}?saved=1`);

@@ -25,13 +25,27 @@ export function FilterForm({ action, children, wait = 400, ...props }: Omit<Comp
       // a new search starts again from page 1
       const page = form.elements.namedItem("page") as HTMLInputElement | null;
       if (page) page.value = "1";
-      form.requestSubmit();
+      // a half-typed date waits instead of raising the browser's error bubble; the button still shows it
+      if (form.checkValidity()) form.requestSubmit();
     }, wait);
     const onInput = (e: Event) => { if ((e.target as HTMLElement).tagName === "INPUT") submit(); };
-    const onChange = (e: Event) => { if ((e.target as HTMLElement).tagName === "SELECT") { submit.cancel(); form.requestSubmit(); } };
+    const onChange = (e: Event) => {
+      const el = e.target as HTMLSelectElement;
+      // data-hold names an option that opens more fields first (a custom date range)
+      if (el.tagName !== "SELECT" || (el.dataset.hold && el.value === el.dataset.hold)) return;
+      submit.cancel();
+      if (form.checkValidity()) form.requestSubmit();
+    };
     form.addEventListener("input", onInput);
     form.addEventListener("change", onChange);
     return () => { submit.cancel(); form.removeEventListener("input", onInput); form.removeEventListener("change", onChange); };
   }, [wait]);
+  // After "Clear all" or a removed chip, controls that carry their applied value (data-applied) show it again.
+  // The control being edited is left alone.
+  useEffect(() => {
+    for (const el of ref.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-applied]") ?? []) {
+      if (el !== document.activeElement && el.value !== el.dataset.applied) el.value = el.dataset.applied ?? "";
+    }
+  }, [children]);
   return <Form ref={ref} action={action} replace scroll={false} role="search" {...props}>{children}</Form>;
 }

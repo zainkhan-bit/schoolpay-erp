@@ -20,7 +20,7 @@ export default async function StudentHome() {
   const [week, att, res, notices, open] = await Promise.all([
     me.section_id ? getSectionWeek(user.schoolId, me.section_id) : Promise.resolve([]),
     attendanceSummary(me.id),
-    childResults(me.id, me.section_id, user.schoolId),
+    childResults(me.id, user.schoolId),
     familyNotices(user.schoolId, "students", 4),
     sql<{ id: number; title: string; subject: string; due_on: string }[]>`
       select h.id, h.title, su.name as subject, h.due_on::text from homework h join subjects su on su.id = h.subject_id

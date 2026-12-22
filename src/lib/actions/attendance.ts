@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { audit, requireSchoolUser } from "../auth";
 import { can, permissionScope } from "../permissions";
 import { sql } from "../db";
+import { todayISO } from "../format";
+import { onRollOn } from "../school-filters";
 
 export type RegisterState = { ok?: string; error?: string } | undefined;
 
@@ -19,13 +21,15 @@ export async function saveRegister(sectionId: number, onDate: string, _: Registe
   const [sec] = await sql`select se.id from sections se join classes c on c.id = se.class_id where se.id = ${sectionId} and c.school_id = ${user.schoolId}`;
   if (!sec) return { error: "Section not found." };
   if (user.role === "teacher") {
-    const [ok] = await sql`
-      select 1 from employees e where e.user_id = ${user.id} and (
-        exists (select 1 from sections se where se.id = ${sectionId} and se.class_teacher_id = e.id)
-        or exists (select 1 from section_subjects ss where ss.section_id = ${sectionId} and ss.teacher_id = e.id))`;
-    if (!ok) return { error: "You don't teach this section." };
+    // a covering teacher works with the section only while covering it, and only on the days covered
+    const today = todayISO();
+    const [ok] = await sql<{ now: boolean; then: boolean }[]>`
+      select acts_for_section(e.id, ${sectionId}, ${today}) as now, teaches_section(e.id, ${sectionId}, ${today}) or acts_for_section(e.id, ${sectionId}, ${onDate}) as then
+      from employees e where e.user_id = ${user.id} and e.school_id = ${user.schoolId}`;
+    if (!ok?.now) return { error: "You don't teach this section." };
+    if (!ok.then) return { error: "You cover this section on other days, not this one." };
   }
-  const students = await sql<{ id: number }[]>`select id from students where section_id = ${sectionId} and status = 'active'`;
+  const students = await sql<{ id: number }[]>`select s.id from students s where ${onRollOn(sectionId, onDate)}`;
   const rows: { student_id: number; status: string; baseline: string | null }[] = [];
   for (const s of students) {
     const st = String(form.get(`s_${s.id}`) ?? "");

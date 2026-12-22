@@ -25,7 +25,8 @@ export default async function ParentHome() {
     sql<{ text: string; at: string }[]>`
       select su.name || ': ' || m.remarks || ' (' || split_part(s.full_name, ' ', 1) || ')' as text, e.published_at::text as at
       from exam_marks m join subjects su on su.id = m.subject_id join students s on s.id = m.student_id join exams e on e.id = m.exam_id
-      where m.student_id in ${sql(ids)} and e.status = 'published' and coalesce(m.remarks, '') <> '' order by e.starts_on desc, su.name limit 3`,
+      where m.student_id in ${sql(ids)} and e.status = 'published' and coalesce(m.remarks, '') <> ''
+        and not exists (select 1 from result_holds h where h.exam_id = e.id and h.student_id = m.student_id and h.released_at is null) order by e.starts_on desc, su.name limit 3`,
     familyNotices(user.schoolId, "parents", 3),
     sql<{ n: number }[]>`select count(*)::int as n from messages where recipient_id = ${user.id} and read_at is null`,
   ]);

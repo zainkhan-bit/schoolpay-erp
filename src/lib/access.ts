@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "./db";
+import { todayISO } from "./format";
 import type { SessionUser } from "./auth";
 
 const STAFF = ["school_admin", "accountant", "teacher", "hr_officer", "librarian", "transport_manager"];
@@ -17,9 +18,7 @@ export async function canViewStudent(user: SessionUser, studentId: number) {
       join employees e on e.user_id = ${user.id} and e.school_id = s.school_id
       join sections se on se.id = s.section_id
       where s.id = ${studentId} and s.school_id = ${user.schoolId}
-        and (se.class_teacher_id = e.id or exists (
-          select 1 from section_subjects ss where ss.section_id = se.id and ss.teacher_id = e.id
-        ))`;
+        and acts_for_section(e.id, se.id, ${todayISO()})`;
     return Boolean(assigned);
   }
   if (STAFF.includes(user.role)) return true;

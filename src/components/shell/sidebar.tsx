@@ -60,8 +60,9 @@ function NavigationIcon({ href, home }: { href: string; home: string }) {
 export function Sidebar({ locale, brandSubtitle, groups, home, drawerOpen, onToggle, onClose }: Props) {
   const pathname = usePathname();
 
-  const isActive = (href: string) =>
-    href === home ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  // the most specific link wins, so a page nested under another item doesn't light up both
+  const matches = groups.flatMap((g) => g.items.map((i) => i.href)).filter((href) => href === home ? pathname === href : pathname === href || pathname.startsWith(`${href}/`));
+  const isActive = (href: string) => matches.includes(href) && !matches.some((m) => m.length > href.length);
 
   return (
     <aside

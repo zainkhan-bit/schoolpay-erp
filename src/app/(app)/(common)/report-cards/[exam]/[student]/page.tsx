@@ -7,7 +7,8 @@ import { canViewStudent } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { rank } from "@/lib/grading";
-import { getScale, getSectionResults, listExams } from "@/lib/queries/exams";
+import { EmptyState } from "@/components/ui/empty";
+import { getScale, getSectionResults, listExams, openHold, sectionAtExam } from "@/lib/queries/exams";
 
 export const metadata: Metadata = { title: "Report card · School Pay" };
 
@@ -20,8 +21,16 @@ export default async function ReportCardPage({ params }: PageProps<"/report-card
   if (!exam) notFound();
   const family = user.role === "parent" || user.role === "student";
   if (family && exam.status !== "published") notFound();
-  const [s] = await sql<{ section_id: number; full_name: string }[]>`select section_id, full_name from students where id = ${studentId}`;
-  const [results, scale] = await Promise.all([getSectionResults(exam.id, s.section_id), getScale(user.schoolId)]);
+  const [[s], at, hold] = await Promise.all([
+    sql<{ full_name: string }[]>`select full_name from students where id = ${studentId}`, sectionAtExam(exam.id, studentId), openHold(exam.id, studentId),
+  ]);
+  if (family && hold) return (
+    <>
+      <PageHeader title={`Report card · ${s.full_name}`} subtitle={exam.name} />
+      <EmptyState title={hold.kind === "withheld" ? "This result is withheld" : "This result is waiting for a supplementary exam"} body="Contact the school office for details. The report card appears here once the result is final." />
+    </>
+  );
+  const [results, scale] = await Promise.all([getSectionResults(exam.id, at.section_id ?? 0), getScale(user.schoolId)]);
   const ranks = rank(results, (r) => (r.total ? r.obtained / r.total : 0));
   const me = results.find((r) => r.student_id === studentId);
   return (

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { SessionUser } from "../auth";
 import { getChildrenForParent, getStudentForUser } from "../access";
 import { sql } from "../db";
+import { sectionAtExam } from "./exams";
 
 export type Child = { id: number; full_name: string; class_label: string; section_id: number | null; admission_no: string; roll_no: number | null };
 
@@ -25,17 +26,19 @@ export async function latestPublishedExam(schoolId: number) {
 }
 
 /** Subject scores for a published exam, with the previous published exam for trend, class average and rank. */
-export async function childResults(studentId: number, sectionId: number | null, schoolId: number) {
-  const exams = await sql<{ id: number; name: string }[]>`select id, name from exams where school_id = ${schoolId} and status = 'published' order by starts_on desc limit 2`;
+export async function childResults(studentId: number, schoolId: number) {
+  const exams = await sql<{ id: number; name: string }[]>`select id, name from exams where school_id = ${schoolId} and status = 'published'
+    and not exists (select 1 from result_holds h where h.exam_id = exams.id and h.student_id = ${studentId} and h.released_at is null) order by starts_on desc limit 2`;
   if (!exams.length) return null;
   const [cur, prev] = exams;
+  const { section_id: sectionId } = await sectionAtExam(cur.id, studentId);
   const subjects = await sql<{ subject: string; pct: number | null; prev: number | null; teacher: string | null; remarks: string }[]>`
     select su.name as subject, round(100.0 * m.marks / nullif(m.max_marks, 0), 1)::float as pct,
       (select round(100.0 * p.marks / nullif(p.max_marks, 0), 1)::float from exam_marks p where p.exam_id = ${prev?.id ?? 0} and p.student_id = m.student_id and p.subject_id = m.subject_id) as prev,
       (select e.name from section_subjects ss join employees e on e.id = ss.teacher_id where ss.section_id = ${sectionId ?? 0} and ss.subject_id = m.subject_id) as teacher, m.remarks
     from exam_marks m join subjects su on su.id = m.subject_id where m.exam_id = ${cur.id} and m.student_id = ${studentId} order by su.name`;
   const ranks = await sql<{ student_id: number; avg: number }[]>`
-    select m.student_id, avg(100.0 * m.marks / nullif(m.max_marks, 0))::float as avg from exam_marks m join students s on s.id = m.student_id
+    select m.student_id, avg(100.0 * m.marks / nullif(m.max_marks, 0))::float as avg from exam_marks m join exam_roster s on s.exam_id = m.exam_id and s.student_id = m.student_id
     where m.exam_id = ${cur.id} and s.section_id = ${sectionId ?? 0} and m.marks is not null group by m.student_id order by avg desc`;
   const prevAvg = prev ? (await sql<{ avg: number | null }[]>`select avg(100.0 * marks / nullif(max_marks, 0))::float as avg from exam_marks where exam_id = ${prev.id} and student_id = ${studentId}`)[0].avg : null;
   const scored = subjects.filter((s) => s.pct !== null);
@@ -70,7 +73,8 @@ export async function childrenSnapshot(ids: number[]) {
   return sql<{ id: number; avg: number | null; attendance: number | null; due: number; overdue: number }[]>`
     select s.id,
       (select avg(100.0 * m.marks / nullif(m.max_marks, 0))::float from exam_marks m where m.student_id = s.id
-        and m.exam_id = (select id from exams where school_id = s.school_id and status = 'published' order by starts_on desc limit 1)) as avg,
+        and m.exam_id = (select id from exams where school_id = s.school_id and status = 'published'
+          and not exists (select 1 from result_holds h where h.exam_id = exams.id and h.student_id = s.id and h.released_at is null) order by starts_on desc limit 1)) as avg,
       (select round(100.0 * count(*) filter (where status in ('present','late')) / nullif(count(*), 0), 1)::float from attendance where student_id = s.id and on_date > current_date - 120) as attendance,
       (select coalesce(sum(amount - discount + fine - paid), 0)::float from invoices where student_id = s.id and status in ('unpaid','partial','overdue')) as due,
       (select count(*)::int from invoices where student_id = s.id and status = 'overdue') as overdue

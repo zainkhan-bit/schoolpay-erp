@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, requireSchoolUser } from "@/lib/auth";
+import { refreshCoverage } from "@/lib/assignments";
 import { sql } from "@/lib/db";
 
 async function ownedSlot(schoolId: number, slotId: number) {
@@ -36,6 +37,7 @@ export async function updateSlot(slotId: number, back: string, form: FormData) {
     if (r) redirect(`${back}${sep}edit=${slot.id}&clash=${encodeURIComponent(`Room ${room} is used by ${r.section} in this period.`)}`);
   }
   await sql`update timetable_slots set subject_id = ${subjectId}, teacher_id = ${teacherId}, room = ${room} where id = ${slot.id}`;
+  await refreshCoverage(user.schoolId);
   await audit(user, "timetable.slot_updated", "timetable_slot", slot.id, { subjectId, teacherId, room, force });
   revalidatePath("/admin/timetable");
   redirect(`${back}${sep}saved=1`);
@@ -48,10 +50,12 @@ export async function coverSlot(slotId: number, form: FormData) {
   if (!slot || !cover) redirect("/admin/timetable?view=cover");
   const [own] = await sql`select 1 from employees where id = ${cover} and school_id = ${user.schoolId} and status = 'active'`;
   if (!own) redirect("/admin/timetable?view=cover");
-  await sql`
+  const saved = await sql`
     insert into cover_assignments (school_id, slot_id, on_date, absent_teacher_id, cover_teacher_id)
     values (${user.schoolId}, ${slot.id}, current_date, ${slot.teacher_id}, ${cover})
-    on conflict (slot_id, on_date) do update set cover_teacher_id = excluded.cover_teacher_id`;
+    on conflict (slot_id, on_date) do update set cover_teacher_id = excluded.cover_teacher_id, assignment_id = null`
+    .catch((e: { constraint_name?: string }) => { if (e.constraint_name === "cover_assignments_single") return null; throw e; });
+  if (!saved) redirect("/cover?error=busy");
   const [u] = await sql<{ user_id: number | null }[]>`select user_id from employees where id = ${cover}`;
   if (u?.user_id) await sql`insert into notifications (user_id, title, body, link) values (${u.user_id}, 'Cover period assigned', ${`You are covering period ${slot.period} today.`}, '/teacher/timetable')`;
   await audit(user, "timetable.cover_assigned", "timetable_slot", slot.id, { cover_teacher_id: cover });

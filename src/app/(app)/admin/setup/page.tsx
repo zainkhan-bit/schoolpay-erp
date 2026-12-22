@@ -23,6 +23,7 @@ const STEPS = [
 type Step = (typeof STEPS)[number]["key"];
 
 const ERR: Record<string, string> = {
+  closed: "That year is already finished, so it can’t be made current again. Its dates were saved.",
   name: "Enter the school or campus name (at least 3 characters).", board: "Choose the education board.", timezone: "Choose a timezone.", logo: "Logo must be PNG, JPG, SVG or WebP under 300 KB.",
   code: "Campus code must be 2–12 letters, numbers or dashes.", code_taken: "Another campus already uses that code.", address: "Enter the campus address.", phone: "Enter a valid contact number.",
   limit: "Your plan’s campus limit is reached. Upgrade the subscription to add more campuses.", starts_on: "Choose the start date.", ends_on: "The end date must be after the start date.",
@@ -126,6 +127,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/admin/setu
                 <FormField label="Start date" name="starts_on"><Input id="starts_on" name="starts_on" type="date" required /></FormField>
                 <FormField label="End date" name="ends_on"><Input id="ends_on" name="ends_on" type="date" required /></FormField>
                 <label className="flex items-center gap-2 text-[12px] font-bold text-ink sm:col-span-2"><input type="checkbox" name="current" /> Make this the current academic year</label>
+                <p className="text-[11px] text-muted sm:col-span-2">Making a new year current closes the running one and moves promoted students into their new classes. Leave it unticked to add next year ahead of time.</p>
               </div>
             </Card>
             <Card className="p-6">
