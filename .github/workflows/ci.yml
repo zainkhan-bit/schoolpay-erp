@@ -85,4 +85,8 @@ jobs:
       - run: scripts/test-e2e.sh --shard ${{ matrix.part }}/4
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: browser-tests-${{ matrix.part }}, path: test-results, retention-days: 7, if-no-files-found: ignore }
+        with:
+          name: browser-tests-${{ matrix.part }}
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore
