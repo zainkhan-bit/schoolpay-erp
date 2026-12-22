@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ActionForm } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ function Fields({ classes, sections, teachers, today, yearEnd, preset, again }: 
   const [repeat, setRepeat] = useState(false);
   const covering = kind === "full_day" || kind === "substitute";
   const p = state?.preview;
-  if (state?.ok) return <div className="space-y-3"><Notice>{state.ok}</Notice><Button type="button" variant="secondary" size="sm" onClick={again}>Make another assignment</Button></div>;
+  if (state?.ok) return <div className="space-y-3"><Notice>{state.ok}</Notice>{state.coverage && <Notice tone={state.open ? "amber" : "mint"}>{state.coverage} <Link href={`/cover/assignments/${state.id}`} className="font-bold underline">{state.open ? "See and resolve the periods" : "See the periods"}</Link></Notice>}<Button type="button" variant="secondary" size="sm" onClick={again}>Make another assignment</Button></div>;
   return (
     <ActionForm action={action} className="space-y-4">
       {state?.error && <Notice tone="coral">{state.error}</Notice>}

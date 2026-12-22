@@ -38,8 +38,13 @@ export function showPercent(percent: number, pass?: number | null) {
   return `${pass != null && percent < pass && Number(short) >= pass ? (Math.floor(percent * 100 + 1e-6) / 100).toFixed(2) : short}%`;
 }
 
+export const THRESHOLD_UNAVAILABLE = "The passing threshold this exam was published with is unavailable, so staff must review the result";
+
+/** The lowest mark that meets a threshold on a paper: 50% of 75 is 37.5. Marks have one decimal. */
+export const marksNeeded = (pass: number, max: number) => Math.ceil((Math.round(pass * 100) * Math.round(max * 10)) / 10000) / 10;
+
 /** What the final result says about one student. `expected` lists the subjects their section was examined in. */
-export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold | null; scale: GradeBand[]; pass: number | null; subjectRule: SubjectRule }): Decision {
+export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold | null; scale: GradeBand[]; pass: number | null; subjectRule: SubjectRule; /** published without a record of its threshold */ unrecorded?: boolean }): Decision {
   const { marks, scale, pass } = input;
   const done = marks.filter((m) => m.marks !== null);
   const total = done.reduce((s, m) => s + m.max, 0);
@@ -55,6 +60,7 @@ export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold |
   const invalid = marks.filter((m) => m.max <= 0 || m.marks! < 0 || m.marks! > m.max).map((m) => m.subject);
   if (invalid.length) return pending("invalid_marks", `Marks are out of range in ${list(invalid)}`);
 
+  if (pass === null && input.unrecorded) return { ...base, outcome: "review", code: "threshold_unavailable", reason: THRESHOLD_UNAVAILABLE };
   if (pass === null) return pending("no_pass_rule", "Setup needed: no passing percentage is set for this academic year");
   const failed = marks.filter((m) => !meets(m.marks!, m.max, pass)).map((m) => m.subject);
   const said = showPercent(percent!, pass);
@@ -69,6 +75,9 @@ export function decide(input: { marks: Mark[]; expected: string[]; hold?: Hold |
 /** Changes whenever the result changes, so a correction is noticed and an unchanged re-run is not. */
 export const fingerprint = (marks: Mark[], hold?: Hold | null, policy = "") =>
   JSON.stringify([policy, hold ? hold.kind : "", ...marks.map((m) => [m.subject, m.marks, m.max]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+
+/** Same marks and holds, whatever rule they were judged by. */
+export const sameMarks = (a: string, b: string) => Boolean(a && b) && JSON.stringify(JSON.parse(a).slice(1)) === JSON.stringify(JSON.parse(b).slice(1));
 
 export type SectionInfo = { id: number; name: string; class_id: number; class_name: string; grade: number; capacity: number; taken: number };
 export type Destination = { section: SectionInfo } | { final: true } | { code: string; reason: string };

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Threshold } from "@/components/features/threshold";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { FormField, Input, Notice } from "@/components/ui/form";
+import { FormField, Input, Notice, Textarea } from "@/components/ui/form";
 import { ActionList, RecordList, RecordRow } from "@/components/ui/list";
 import { Ring } from "@/components/ui/ring";
 import { StatCard, StatGrid } from "@/components/ui/stat";
@@ -13,7 +14,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { requireSchoolUser } from "@/lib/auth";
 import { date, num } from "@/lib/format";
 import { getResultPreparation, getScale, listExams } from "@/lib/queries/exams";
-import { examPolicy, policyKey, previewExam, SOURCE_LABEL, SUBJECT_RULE_LABEL } from "@/lib/passing";
+import { examPolicy, lacksThreshold, policyKey, previewExam, SUBJECT_RULE_LABEL } from "@/lib/passing";
 import { createExam, publishExam, remindTeachers, setExamStatus, setFinalExam, unpublishExam } from "./actions";
 
 export const metadata: Metadata = { title: "Exams & results · School Pay" };
@@ -27,6 +28,7 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
   const prep = exam ? await getResultPreparation(exam.id, user.schoolId) : [];
   const policy = exam ? await examPolicy(user.schoolId, exam) : null;
   const preview = exam && policy ? await previewExam(user.schoolId, exam, await getScale(user.schoolId), policy) : null;
+  const unrecorded = exams.filter(lacksThreshold);
   const total = prep.reduce((a, r) => a + r.students, 0);
   const entered = prep.reduce((a, r) => a + r.entered, 0);
   const invalid = prep.reduce((a, r) => a + r.invalid, 0);
@@ -42,6 +44,7 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
     missing: `${sp.n} marks are still missing. Tick “Publish with missing marks” to go ahead anyway.`,
     exam: "Check the exam name, term and dates.",
     final: "This academic year already has a final exam. Create the exam without that box, or change the final exam from its own page.",
+    reason: "Give a reason of at least 10 characters for withdrawing this exam. It is kept in the audit log.",
     noyear: "This exam’s dates are outside every academic year, so it can’t decide promotion. Check the dates or add the year first.",
     nopolicy: "No passing percentage is set for this academic year. Set it under Configure grading before publishing the final exam.",
     policychanged: "The passing rule was changed after you opened this page. Check the new preview, then publish.",
@@ -58,6 +61,10 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
       {sp.final && <div className="mb-4"><Notice>{sp.final === "on" ? "This is now the final exam. Publishing it decides promotion." : "This exam no longer decides promotion."}</Notice></div>}
       {sp.created && <div className="mb-4"><Notice>Exam created with blank mark sheets for every class.</Notice></div>}
       {sp.reminded && <div className="mb-4"><Notice tone={sp.reminded === "0" ? "amber" : "mint"}>{sp.reminded === "0" ? "These teachers have no School Pay login yet, so no reminder could be sent. Create logins from Employees." : `Reminder sent to ${String(sp.reminded)} teacher(s).`}</Notice></div>}
+
+      {unrecorded.length > 0 && (
+        <div className="mb-4"><Notice tone="amber"><b>Review needed.</b> {unrecorded.length === 1 ? "One published exam has" : `${unrecorded.length} published exams have`} no record of the original passing threshold: {unrecorded.map((e, i) => <span key={e.id}>{i > 0 && ", "}<Link href={`/admin/exams?exam=${e.id}`} className="font-bold underline">{e.name}{e.year ? ` (${e.year})` : ""}</Link></span>)}. Recorded results stay as they are.</Notice></div>
+      )}
 
       <div className="mb-6"><Tabs current={String(exam?.id)} items={exams.map((e) => ({ label: `${e.term} · ${e.name}`, value: String(e.id), href: `/admin/exams?exam=${e.id}` }))} /></div>
 
@@ -107,16 +114,17 @@ export default async function ExamsPage({ searchParams }: PageProps<"/admin/exam
               {policy && preview && (
                 <section aria-label="Pass and fail preview" className="mt-4 rounded-12 border border-line p-3 text-[12px]">
                   <p className="font-bold text-ink">{exam.status === "published" ? "Published outcome" : "If published now"}</p>
-                  {policy.percent === null ? (
-                    <p className="mt-1 text-[#8a5a12]"><b>Setup needed.</b> No passing percentage is set for {exam.year ?? "this academic year"}. <Link href="/admin/exams/grading#passing" className="font-bold underline">Set it now</Link></p>
-                  ) : (
-                    <p className="mt-1 text-muted">Pass at <b className="text-ink">{policy.percent}%</b> or above, {SOURCE_LABEL[policy.source!]}. {SUBJECT_RULE_LABEL[policy.subjectRule]}.</p>
-                  )}
-                  <dl className="mt-2 grid grid-cols-2 gap-x-4">{([["Pass", preview.pass], ["Fail", preview.fail], ["Pending", preview.pending], ["Staff decide", preview.review]] as const).map(([k, v]) => <div key={k} className="flex justify-between border-t border-line py-1"><dt className="text-muted">{k}</dt><dd className="font-bold text-ink">{num(v)}</dd></div>)}</dl>
+                  <p className={`mt-1 ${policy.percent === null ? "text-[#8a5a12]" : "text-muted"}`}><Threshold policy={policy} />{policy.percent !== null && ` ${SUBJECT_RULE_LABEL[policy.subjectRule]}.`}</p>
+                  {policy.missing === "setup" && <p className="mt-1 text-[#8a5a12]">No passing percentage is set for {exam.year ?? "this academic year"}. <Link href="/admin/exams/grading#passing" className="font-bold underline">Set it now</Link></p>}
+                  {policy.missing === "original" && <p className="mt-1 text-muted">Today’s setting is not applied to it. To judge it again, withdraw it with a reason, check the passing percentage, then publish.{exam.is_final && " Until then, promotion waits for staff to decide each student."}</p>}
+                  {policy.missing !== "original" && <dl className="mt-2 grid grid-cols-2 gap-x-4">{([["Pass", preview.pass], ["Fail", preview.fail], ["Pending", preview.pending], ["Staff decide", preview.review]] as const).map(([k, v]) => <div key={k} className="flex justify-between border-t border-line py-1"><dt className="text-muted">{k}</dt><dd className="font-bold text-ink">{num(v)}</dd></div>)}</dl>}
                 </section>
               )}
               {exam.status === "published" ? (
-                <form action={unpublishExam.bind(null, exam.id)} className="mt-4"><Button variant="secondary" className="w-full">Withdraw results</Button></form>
+                <form action={unpublishExam.bind(null, exam.id)} className="mt-4 space-y-2">
+                  <FormField label={policy?.missing === "original" ? "Reason for withdrawing (required)" : "Reason for withdrawing"} name="reason"><Textarea id="reason" name="reason" rows={2} maxLength={500} required={policy?.missing === "original"} minLength={policy?.missing === "original" ? 10 : undefined} /></FormField>
+                  <Button variant="secondary" className="w-full">Withdraw results</Button>
+                </form>
               ) : (
                 <form action={publishExam.bind(null, exam.id)} className="mt-4 space-y-2">
                   {policy && <input type="hidden" name="policy" value={policyKey(policy)} />}

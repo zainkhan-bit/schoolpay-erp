@@ -22,7 +22,6 @@ test.beforeAll(async () => {
   await s.addStudent("Golf", "3A", 1, [70, 70]);
   foreign = (await db<{ id: number }[]>`select se.id from sections se join classes c on c.id = se.class_id where c.school_id = 1 and c.grade_level > 1 limit 1`)[0].id;
 });
-test.afterAll(async () => { await db.end(); });
 async function second(browser: Browser) {
   const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const page = await ctx.newPage();

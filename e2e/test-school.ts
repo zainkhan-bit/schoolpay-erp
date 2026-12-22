@@ -1,8 +1,8 @@
 import postgres from "postgres";
 import { addDays } from "../src/lib/date-range";
 
-/** A small school created for one test run, so tests never change the demo schools. */
-export const db = postgres(process.env.DATABASE_URL!, { max: 3, types: { numeric: { to: 1700, from: [1700], serialize: String, parse: Number } } });
+/** A small school created for one test run, so tests never change the demo schools. Spec files run in one worker share this connection, so none of them closes it. */
+export const db = postgres(process.env.DATABASE_URL!, { max: 3, idle_timeout: 5, types: { numeric: { to: 1700, from: [1700], serialize: String, parse: Number } } });
 export const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
 export { addDays };
 
@@ -40,6 +40,13 @@ export async function testSchool(tag: string, classes: readonly (readonly [grade
     if (marks) await db`insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks) values (${exam}, ${s.id}, ${subject.Mathematics}, ${marks[0]}, 100), (${exam}, ${s.id}, ${subject.English}, ${marks[1]}, 100)`;
     return s.id;
   };
-  return { id, run, admin, user, year1, year2, section, cls, subject, student, exam, addStudent };
+  /** A teacher who can sign in and, with a section, teaches its first subject. */
+  const teacher = async (name: string, sec?: string) => {
+    const u = await user(name, "teacher");
+    const [e] = await db<{ id: number }[]>`insert into employees (school_id, user_id, employee_no, name, designation, department, joined_on) values (${id}, ${u.id}, ${`E-${name}`}, ${name}, 'Teacher', 'Academics', ${addDays(today, -400)}) returning id`;
+    if (sec) await db`update section_subjects set teacher_id = ${e.id} where section_id = ${section[sec]} and subject_id = ${subject.Mathematics}`;
+    return { ...u, employee: e.id };
+  };
+  return { id, run, teacher, admin, user, year1, year2, section, cls, subject, student, exam, addStudent };
 }
 export const promotionCase = async (studentId: number) => (await db<{ id: number; state: string; outcome: string; reason: string; percent: number; pass_percent: number | null; flag: string | null; to_section_id: number | null; to_enrollment_id: number | null; forced: boolean; decided_by: number | null; decision_reason: string; overridden_rule: string }[]>`select * from promotion_cases where student_id = ${studentId}`)[0];

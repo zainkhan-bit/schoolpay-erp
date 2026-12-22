@@ -3,7 +3,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { lockPlacements, placementContext } from "./placement";
 import { examPolicy, judgeResults, policyKey, type PassPolicy } from "./passing";
-import { conflictWithResult, fingerprint, fullReason, nextSection, overridesResult, type CaseState, type Decision, type Outcome, type SectionInfo } from "./promotion-core";
+import { conflictWithResult, fingerprint, fullReason, nextSection, overridesResult, sameMarks, THRESHOLD_UNAVAILABLE, type CaseState, type Decision, type Outcome, type SectionInfo } from "./promotion-core";
 import { getScale } from "./queries/exams";
 import { schoolClock } from "./school-filters";
 
@@ -40,6 +40,7 @@ export async function sectionsIn(q: Tx | typeof sql, schoolId: number, yearId: n
 type CaseRow = {
   id: number; student_id: number; from_section_id: number | null; outcome: Outcome; state: CaseState; reason_code: string; reason: string; fingerprint: string;
   forced: boolean; flag: "result_changed" | "withdrawn" | null; to_enrollment_id: number | null; to_section_id: number | null;
+  percent: number | null; grade: string | null; failed_subjects: string[];
 };
 type Pupil = {
   id: number; name: string; status: string; archive_reason: string; enrollment_id: number; section_id: number; roll_no: number | null;
@@ -92,6 +93,9 @@ async function followEnrollments(tx: Tx, yearId: number, studentIds: number[] | 
 
 type Context = { schoolId: number; from: Year; exam: FinalExam | null; actorId: number | null; today: string; scale: Awaited<ReturnType<typeof getScale>>; policy: PassPolicy };
 
+/** The outcome and figures already on the case, with what was just found as the reason. */
+const recorded = (old: CaseRow, d: Decision): Decision => ({ ...d, outcome: old.outcome, percent: old.percent, grade: old.grade, failed: old.failed_subjects });
+
 /** Evaluate one section (or some of its students). All of it is saved, or none of it. */
 async function evaluateSection(ctx: Context, sectionId: number, only: number[] | null) {
   return sql.begin(async (tx) => {
@@ -115,11 +119,13 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
     if (!pupils.length) return 0;
     const ids = pupils.map((p) => p.id);
     const cases = await tx<CaseRow[]>`
-      select id, student_id, from_section_id, outcome, state, reason_code, reason, fingerprint, forced, flag, to_enrollment_id, to_section_id from promotion_cases where from_year_id = ${from.id} and student_id = any(${ids}::int[])`;
+      select id, student_id, from_section_id, outcome, state, reason_code, reason, fingerprint, forced, flag, to_enrollment_id, to_section_id, percent, grade, failed_subjects from promotion_cases where from_year_id = ${from.id} and student_id = any(${ids}::int[])`;
     const sections = await sectionsIn(tx, ctx.schoolId, to?.id ?? null);
     const here = sections.find((s) => s.id === sectionId)!;
     const judged = await judgeResults(tx, { examId, studentIds: ids, scale: ctx.scale, policy });
     const rule = policyKey(policy);
+    // published without a record of its threshold: outcomes already recorded stay, and nobody is placed without staff
+    const unrecorded = published && policy.percent === null;
     const caseOf = new Map(cases.map((c) => [c.student_id, c]));
 
     type Next = { state: CaseState; code: string; reason: string; section?: number; flag?: CaseRow["flag"]; flagReason?: string; keep?: boolean };
@@ -141,6 +147,11 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
           results.push({ p, old, d: { ...d, outcome: old.outcome }, print: old.fingerprint, next: { state: old.state, code: old.reason_code, reason: old.reason, keep: true, flag: "withdrawn", flagReason: "The final result was withdrawn after this decision" } });
           continue;
         }
+        if (unrecorded) {
+          if (old.flag !== "withdrawn" && sameMarks(print, old.fingerprint)) continue;
+          results.push({ p, old, d: recorded(old, d), print, next: { state: old.state, code: old.reason_code, reason: old.reason, keep: true, flag: "result_changed", flagReason: `The result changed after this decision. ${THRESHOLD_UNAVAILABLE}` } });
+          continue;
+        }
         const same = print === old.fingerprint;
         const why = same && old.flag !== "withdrawn" ? null : conflictWithResult(old, d);
         const flag = why ? "result_changed" : same && old.flag !== "withdrawn" ? old.flag : null;
@@ -153,6 +164,11 @@ async function evaluateSection(ctx: Context, sectionId: number, only: number[] |
         const why = p.left_reason || p.archive_reason;
         d = { ...d, outcome: "left" };
         results.push({ p, old, d, print, next: { state: p.status === "graduated" ? "graduated" : "excluded", code: p.status, reason: why ? `${word}: ${why}` : word } });
+        continue;
+      }
+      if (unrecorded && old && (old.outcome === "pass" || old.outcome === "fail")) {
+        if (old.state === "failed" && sameMarks(print, old.fingerprint)) continue;
+        results.push({ p, old, d: recorded(old, d), print, next: { state: d.outcome === "pending" ? "pending" : "review", code: d.code, reason: d.reason } });
         continue;
       }
       if (d.outcome !== "pass") {
@@ -228,9 +244,6 @@ export async function evaluateYear(schoolId: number, yearId: number, actorId: nu
     getScale(schoolId), schoolClock(schoolId),
   ]);
   const policy = await examPolicy(schoolId, exam ?? { status: "", year_id: yearId, pass_percent: null, pass_source: null, pass_subject_rule: null });
-  // an exam published before percentages were saved keeps the one it is first judged by
-  if (exam?.status === "published" && exam.pass_percent === null && policy.percent !== null)
-    await sql`update exams set pass_percent = ${policy.percent}, pass_source = ${policy.source}, pass_subject_rule = ${policy.subjectRule} where id = ${exam.id} and status = 'published' and pass_percent is null`;
   const sections = await sql<{ id: number; label: string }[]>`
     select se.id, c.name || se.name as label from sections se join classes c on c.id = se.class_id
     where c.school_id = ${schoolId} and exists (select 1 from student_enrollments e where e.section_id = se.id and e.academic_year_id = ${yearId} and e.status not in ('cancelled','upcoming')
@@ -258,10 +271,11 @@ export async function reevaluateExam(schoolId: number, examId: number, actorId: 
 
 // ── Staff decisions ────────────────────────────────────────────────────
 export type Outcomes = { studentId: number; name: string; ok: boolean; message: string }[];
-type Full = CaseRow & { name: string; student_status: string; from_year_id: number; from_grade: number; from_class: string; from_label: string; percent: number | null; to_status: string | null };
+type Full = CaseRow & { name: string; student_status: string; from_year_id: number; from_grade: number; from_class: string; from_label: string; to_status: string | null; unrecorded: boolean };
 
 const loadCase = async (tx: Tx, schoolId: number, id: number) => (await tx<Full[]>`
-  select p.id, p.student_id, p.from_section_id, p.outcome, p.state, p.reason_code, p.reason, p.fingerprint, p.forced, p.flag, p.to_enrollment_id, p.to_section_id, p.percent, p.from_year_id,
+  select p.id, p.student_id, p.from_section_id, p.outcome, p.state, p.reason_code, p.reason, p.fingerprint, p.forced, p.flag, p.to_enrollment_id, p.to_section_id, p.percent, p.grade, p.failed_subjects, p.from_year_id,
+    exists (select 1 from exams x where x.id = p.exam_id and x.status = 'published' and x.pass_percent is null) as unrecorded,
     s.full_name as name, s.status as student_status, c.grade_level as from_grade, c.name as from_class, c.name || se.name as from_label, e.status as to_status
   from promotion_cases p join students s on s.id = p.student_id join sections se on se.id = p.from_section_id join classes c on c.id = se.class_id
   left join student_enrollments e on e.id = p.to_enrollment_id
@@ -321,12 +335,15 @@ async function graduate(tx: Tx, c: Full) {
 }
 const label = (s: SectionInfo) => `${s.class_name}${s.name}`;
 
+const NEEDS_REVIEW = `${THRESHOLD_UNAVAILABLE}. Choose “Check again”, then decide with a reason.`;
+
 /** A student who passed but was blocked goes to the section staff chose. No rule is overridden. */
 export async function placePassed({ schoolId, actorId, caseIds, sectionId }: Decide & { sectionId: number }) {
   const { today } = await schoolClock(schoolId);
   return each(schoolId, caseIds, async (tx, c) => {
     if (settledMessage(c)) throw new Refusal(settledMessage(c));
     if (c.state !== "blocked") throw new Refusal("Only a student who passed and was blocked can be placed this way.");
+    if (c.unrecorded) throw new Refusal(NEEDS_REVIEW);
     const { to, section } = await destination(tx, schoolId, c, sectionId);
     if (section.grade <= c.from_grade) throw new Refusal(`Choose a class above ${c.from_class}.`);
     const placed = await place(tx, { schoolId, actorId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "promotion", list: [{ studentId: c.student_id, sectionId }] });
@@ -341,6 +358,7 @@ export async function confirmRepeat({ schoolId, actorId, caseIds, sectionId, not
   return each(schoolId, caseIds, async (tx, c) => {
     if (settledMessage(c)) throw new Refusal(settledMessage(c));
     if (c.state !== "failed" && c.state !== "review") throw new Refusal("Only a student who did not pass, or whose result needs a decision, can repeat the class.");
+    if (c.unrecorded && note.trim().length < 10) throw new Refusal(`${THRESHOLD_UNAVAILABLE}. Give a reason of at least 10 characters in the note.`);
     const { to, section } = await destination(tx, schoolId, c, sectionId ?? c.from_section_id!);
     if (section.grade !== c.from_grade) throw new Refusal(`Choose a section of ${c.from_class}.`);
     const placed = await place(tx, { schoolId, actorId, from: (await yearPair(tx, schoolId, c.from_year_id))!.from, to, today, source: "repeat", list: [{ studentId: c.student_id, sectionId: section.id }] });
@@ -354,6 +372,7 @@ export async function completeSchool({ schoolId, actorId, caseIds }: Decide) {
   return each(schoolId, caseIds, async (tx, c) => {
     if (settledMessage(c)) throw new Refusal(settledMessage(c));
     if (c.state !== "final_class") throw new Refusal("Only a student who passed the highest class can complete school.");
+    if (c.unrecorded) throw new Refusal(NEEDS_REVIEW);
     await settle(tx, { schoolId, actorId, c, state: "graduated", event: "graduated", code: "highest_class", reason: c.reason, decision: "" });
     await graduate(tx, c);
     return "Completed school.";

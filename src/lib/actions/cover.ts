@@ -7,8 +7,8 @@ import { audit } from "../auth";
 import { requireCoverManager } from "../cover-access";
 import { autoAssign } from "../cover-core";
 import { sql } from "../db";
-import { isCoverage, type Kind } from "../assignments-core";
-import { assignTeacher, endAssignment, type AssignmentInput, type Preview } from "../assignments";
+import { coverageText, isCoverage, type Kind } from "../assignments-core";
+import { assignTeacher, coverageCounts, endAssignment, getAssignment, takesLessons, type AssignmentInput, type Preview } from "../assignments";
 import { loadCoverPlan, type PlanPeriod } from "../queries/cover";
 
 /** The database refuses a teacher two lessons in the same period, whichever screen they come from. */
@@ -19,15 +19,39 @@ const nice = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("e
 async function notifyCover(teacherId: number, day: string, p: PlanPeriod, note: string) {
   const [u] = await sql<{ user_id: number | null }[]>`select user_id from employees where id = ${teacherId}`;
   if (!u?.user_id) return;
-  const body = `${nice(day)} · period ${p.period} (${p.startsAt}) · ${p.section} ${p.subject}, for ${p.absentName}.${note ? ` Note: ${note}` : ""}`;
+  const body = `${nice(day)} · period ${p.period} (${p.startsAt}) · ${p.section} ${p.subject}${p.absentName && p.absentTeacherId !== teacherId ? `, for ${p.absentName}` : ""}.${note ? ` Note: ${note}` : ""}`;
   await sql`insert into notifications (user_id, title, body, link) values (${u.user_id}, 'Cover lesson assigned', ${body}, '/teacher')`;
 }
 
-function refresh(day: string) {
-  revalidatePath("/cover");
+/**
+ * Book one lesson. It only replaces the booking the plan was read with, so two people can't overwrite each other, and
+ * the database refuses a teacher two covered lessons at once. False means the lesson or the teacher was taken meanwhile.
+ */
+async function bookCover(user: { id: number; schoolId: number }, day: string, p: PlanPeriod, teacherId: number, note: string) {
+  const assignmentId = p.assignment?.employeeId === teacherId ? p.assignment.id : null;
+  const r = await sql`
+    insert into cover_assignments (school_id, slot_id, on_date, absent_teacher_id, cover_teacher_id, assigned_by, note, assignment_id)
+    values (${user.schoolId}, ${p.slotId}, ${day}, ${p.absentTeacherId}, ${teacherId}, ${user.id}, ${note}, ${assignmentId})
+    on conflict (slot_id, on_date) do update set cover_teacher_id = excluded.cover_teacher_id, assigned_by = excluded.assigned_by, note = excluded.note, assignment_id = excluded.assignment_id, created_at = now()
+      where cover_assignments.cover_teacher_id is not distinct from ${p.bookedId}`.catch((e: unknown) => { if (doubleBooked(e)) return null; throw e; });
+  if (!r?.count) return false;
+  // the assignment's own teacher takes back a lesson staff had removed from it
+  if (assignmentId) await sql`update teacher_assignments set skips = skips - ${`${day}:${p.slotId}`}::text where id = ${assignmentId}`;
+  await notifyCover(teacherId, day, p, note);
+  return true;
+}
+
+/** Back to the page the form was on: an assignment, or the day's cover. */
+const returnTo = (form: FormData | null, day: string) => {
+  const back = String(form?.get("back") ?? "");
+  return /^\/cover\/assignments\/\d+\?week=\d{4}-\d{2}-\d{2}$/.test(back) ? back : `/cover?date=${day}`;
+};
+
+function refresh(day: string, form: FormData | null = null) {
+  revalidatePath("/cover", "layout");
   revalidatePath("/admin");
   revalidatePath("/teacher");
-  return `/cover?date=${day}`;
+  return returnTo(form, day);
 }
 
 export async function assignCoverTeacher(day: string, slotId: number, form: FormData) {
@@ -37,19 +61,15 @@ export async function assignCoverTeacher(day: string, slotId: number, form: Form
   const note = String(form.get("note") ?? "").trim().slice(0, 200);
   const plan = await loadCoverPlan(user.schoolId, day);
   const p = plan.periods.find((x) => x.slotId === slotId);
-  if (!p) redirect(`/cover?date=${day}&error=missing`);
-  if (!p.suggestions.some((s) => s.id === teacherId)) redirect(`/cover?date=${day}&error=busy`);
-  const saved = await sql`
-    insert into cover_assignments (school_id, slot_id, on_date, absent_teacher_id, cover_teacher_id, assigned_by, note)
-    values (${user.schoolId}, ${slotId}, ${day}, ${p.absentTeacherId}, ${teacherId}, ${user.id}, ${note})
-    on conflict (slot_id, on_date) do update set cover_teacher_id = excluded.cover_teacher_id, assigned_by = excluded.assigned_by, note = excluded.note, assignment_id = null, created_at = now()`.catch((e: unknown) => { if (doubleBooked(e)) return null; throw e; });
-  if (!saved) redirect(`/cover?date=${day}&error=busy`);
-  await notifyCover(teacherId, day, p, note);
-  await audit(user, "cover.assigned", "timetable_slot", slotId, { day, cover_teacher_id: teacherId });
-  redirect(`${refresh(day)}&assigned=1`);
+  const back = returnTo(form, day);
+  if (!p || p.coverTeacherId) redirect(`${back}&error=missing`);
+  if (!p.suggestions.some((s) => s.id === teacherId)) redirect(`${back}&error=busy`);
+  if (!(await bookCover(user, day, p, teacherId, note))) redirect(`${back}&error=busy`);
+  await audit(user, "cover.assigned", "timetable_slot", slotId, { day, cover_teacher_id: teacherId, ...(p.assignment && { assignment_id: p.assignment.id, reason: p.assignment.reason }) });
+  redirect(`${refresh(day, form)}&assigned=1`);
 }
 
-export async function removeCoverTeacher(day: string, slotId: number) {
+export async function removeCoverTeacher(day: string, slotId: number, form: FormData) {
   const user = await requireCoverManager();
   if (!isoDay.safeParse(day).success) redirect("/cover");
   // a lesson taken off an assignment stays off when its coverage is worked out again
@@ -62,7 +82,7 @@ export async function removeCoverTeacher(day: string, slotId: number) {
     if (u?.user_id) await sql`insert into notifications (user_id, title, body, link) values (${u.user_id}, 'Cover lesson cancelled', ${`Your cover lesson on ${nice(day)} is no longer needed.`}, '/teacher')`;
     await audit(user, "cover.removed", "timetable_slot", slotId, { day });
   }
-  redirect(`${refresh(day)}&removed=1`);
+  redirect(`${refresh(day, form)}&removed=1`);
 }
 
 /** Give every open period the best free teacher, sharing the load fairly. */
@@ -74,11 +94,7 @@ export async function autoAssignCovers(day: string) {
   let done = 0;
   for (const pick of picks) {
     const p = plan.periods.find((x) => x.slotId === pick.slotId)!;
-    const r = await sql`
-      insert into cover_assignments (school_id, slot_id, on_date, absent_teacher_id, cover_teacher_id, assigned_by)
-      values (${user.schoolId}, ${pick.slotId}, ${day}, ${p.absentTeacherId}, ${pick.teacherId}, ${user.id})
-      on conflict (slot_id, on_date) do nothing`.catch((e: unknown) => { if (doubleBooked(e)) return null; throw e; });
-    if (r?.count) { done++; await notifyCover(pick.teacherId, day, p, ""); }
+    if (await bookCover(user, day, p, pick.teacherId, "")) done++;
   }
   await audit(user, "cover.auto_assigned", "school", user.schoolId, { day, periods: done });
   const left = plan.periods.filter((p) => !p.coverTeacherId).length - done;
@@ -86,7 +102,7 @@ export async function autoAssignCovers(day: string) {
 }
 
 // ── Class, section and full-day assignments ────────────────────────────
-export type AssignState = { ok?: string; error?: string; preview?: Preview } | undefined;
+export type AssignState = { ok?: string; id?: number; coverage?: string; open?: boolean; error?: string; preview?: Preview } | undefined;
 
 const assignment = z.object({
   kind: z.enum(["class_teacher", "section_teacher", "full_day", "substitute"]),
@@ -111,7 +127,9 @@ export async function saveAssignment(_: AssignState, form: FormData): Promise<As
   if (!r.ok) return { error: r.error, preview: r.preview };
   if (!r.replayed) await audit(user, "assignment.created", "teacher_assignment", r.id, { ...input });
   refreshAssignments();
-  return { ok: r.message };
+  const saved = await getAssignment(user.schoolId, r.id);
+  const counts = saved && takesLessons(saved) ? (await coverageCounts(user.schoolId, [saved])).get(r.id) : undefined;
+  return { ok: r.message, id: r.id, ...(counts && { coverage: coverageText(counts), open: counts.open > 0 }) };
 }
 
 export async function endTeacherAssignment(id: number, back: string, form: FormData) {

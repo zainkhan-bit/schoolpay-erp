@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CaseCheckbox, PromotionActions, SelectAllCases } from "@/components/features/promotion-forms";
+import { Threshold } from "@/components/features/threshold";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -16,7 +17,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, num } from "@/lib/format";
 import { sectionsIn } from "@/lib/promotion";
-import { examPolicy, SOURCE_LABEL, SUBJECT_RULE_LABEL } from "@/lib/passing";
+import { examPolicy, SUBJECT_RULE_LABEL } from "@/lib/passing";
 import { listExams } from "@/lib/queries/exams";
 import { STATE_LABEL, showPercent, type CaseState } from "@/lib/promotion-core";
 import { CASE_VIEWS, listCases, readCaseFilter, yearSummary } from "@/lib/queries/promotions";
@@ -56,7 +57,8 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
         {failed && <Notice tone="coral">Could not check {failed}. Nothing was changed there. Choose Check promotions to try again; classes already done are not repeated.</Notice>}
         {sp.started !== undefined && <Notice>The new year has started. {num(Number(sp.started) || 0)} students moved into their new classes{Number(sp.carried) > 0 ? ` and ${num(Number(sp.carried))} without a decision stay in their class for now` : ""}.</Notice>}
         {sp.error === "closed" && <Notice tone="coral">That year is already finished, so it can’t be made current again.</Notice>}
-        {policy.percent === null && <Notice tone="amber"><b>Setup needed.</b> No passing percentage is set for {year.name}, so nobody can be promoted. <Link href="/admin/exams/grading#passing" className="font-bold underline">Set the passing percentage</Link></Notice>}
+        {policy.missing === "original" && <Notice tone="amber"><b>Review needed.</b> The threshold {examLink} was published with is unavailable. Decisions already recorded stay, and nobody is promoted from it automatically. Decide each student with a reason, or withdraw the exam and publish it again.</Notice>}
+        {policy.missing === "setup" && <Notice tone="amber"><b>Setup needed.</b> No passing percentage is set for {year.name}, so nobody can be promoted. <Link href="/admin/exams/grading#passing" className="font-bold underline">Set the passing percentage</Link></Notice>}
         {!s.exam && <Notice tone="amber">No exam is marked as the final exam of {year.name}, so nobody can be promoted yet. <Link href="/admin/exams" className="font-bold underline">Open Exams &amp; results</Link> and choose “Use as final exam”.</Notice>}
         {s.exam && s.exam.status !== "published" && <Notice tone="amber">{examLink} is the final exam and has not been published. Promotion is worked out when it is.</Notice>}
         {!s.next && <Notice tone="amber">The year after {year.name} has not been set up, so students who pass are held as blocked. <Link href="/admin/setup?step=year" className="font-bold underline">Add the next academic year</Link>, then choose Check promotions.</Notice>}
@@ -119,7 +121,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
             <ul className="mt-3 list-disc space-y-1 pl-4 text-[12px] text-muted">
               <li>Next class is one grade up, in the section with the same name, or the first section if there is none.</li>
               <li>Places go in roll number order until the section is full.</li>
-              <li>{policy.percent === null ? "No passing percentage is set." : <>Pass at {policy.percent}% or above, {SOURCE_LABEL[policy.source!]}. {SUBJECT_RULE_LABEL[policy.subjectRule]}.</>} <Link href="/admin/exams/grading#passing" className="font-bold text-brand underline">Passing rules</Link></li>
+              <li><Threshold policy={policy} />{policy.percent !== null && ` ${SUBJECT_RULE_LABEL[policy.subjectRule]}.`} <Link href="/admin/exams/grading#passing" className="font-bold text-brand underline">Passing rules</Link></li>
               <li>The highest class completes school once staff confirm.</li>
             </ul>
           </Card>

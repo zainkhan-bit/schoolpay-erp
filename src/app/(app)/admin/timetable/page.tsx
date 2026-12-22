@@ -13,7 +13,9 @@ import { SubmitButton } from "@/components/ui/submit";
 import { Tabs } from "@/components/ui/tabs";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { weekBounds, weekParam } from "@/lib/cover-core";
+import { assignedPeriods } from "@/lib/assignments";
+import { isoDow, weekBounds, weekParam } from "@/lib/cover-core";
+import { addDays } from "@/lib/date-range";
 import { dateTime, num, todayISO } from "@/lib/format";
 import { getTimetableConflicts, listTeachers } from "@/lib/queries/academics";
 import { listSectionsWithClass } from "@/lib/queries/students";
@@ -46,6 +48,9 @@ export default async function TimetablePage({ searchParams }: PageProps<"/admin/
   else if (view !== "cover") { slots = await getSectionWeek(user.schoolId, sectionId); heading = sections.find((s) => s.id === sectionId)?.label ?? ""; }
   const current = weekBounds(todayISO())[0], monday = weekParam(sp.week, current);
   const cover = view === "teacher" && teacherId ? await getWeekCover(user.schoolId, monday, { teacherId }) : (view === "class" || view === "student") && sectionId ? await getWeekCover(user.schoolId, monday, { sectionId }) : [];
+  // lessons of teacher assignments that still have nobody, from today on
+  const from = monday < todayISO() ? todayISO() : monday, gaps = view === "class" || view === "teacher" ? await assignedPeriods(user.schoolId, from, addDays(monday, 5)) : [];
+  const open = gaps.filter((p) => p.status === "open" && (view === "teacher" ? p.regular_id === teacherId : p.section_id === sectionId)).map((p) => ({ day: isoDow(p.date), period: p.period, href: `/cover/assignments/${p.assignment.id}?week=${monday}` }));
   const daySlots = slots.filter((s) => s.day === day);
   const editId = Number(str(sp.edit));
   const editing = slots.find((s) => s.id === editId);
@@ -133,7 +138,7 @@ export default async function TimetablePage({ searchParams }: PageProps<"/admin/
 
             <Card className="p-5">
               <CardHeader title="Week at a glance" subtitle={readOnly ? "Read-only" : "Select a period to edit it"} action={view === "room" ? undefined : <WeekNav monday={monday} current={current} href={(m) => qs({ week: m })} />} />
-              <TimetableGrid slots={slots} label={view === "teacher" ? "teacher" : view === "room" ? "class" : "section"} highlightDay={day} cover={cover} editHref={readOnly ? undefined : (s) => qs({ edit: s.id, day: s.day })} />
+              <TimetableGrid slots={slots} label={view === "teacher" ? "teacher" : view === "room" ? "class" : "section"} highlightDay={day} cover={cover} open={open} editHref={readOnly ? undefined : (s) => qs({ edit: s.id, day: s.day })} />
             </Card>
           </div>
 
