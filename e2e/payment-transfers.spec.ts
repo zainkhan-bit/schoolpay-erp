@@ -277,7 +277,7 @@ test("staff without the collection permission can't confirm, and a refund of a t
   await expect(family.getByRole("heading", { name: "Transfer awaiting verification" })).toBeVisible();
   await db`insert into role_permissions (school_id, role, permission, allowed) values (${a.id}, 'accountant', 'fees.collect', false) on conflict (school_id, role, permission) do update set allowed = false`;
   await desk.goto(QUEUE);
-  await expect(desk.getByText("You need the fee collection permission")).toBeVisible();
+  await expect(item(desk, "FT-8001").getByText("You need the fee collection permission")).toBeVisible();
   await db`update role_permissions set allowed = true where school_id = ${a.id} and role = 'accountant' and permission = 'fees.collect'`;
   await confirm(desk, "FT-8001");
   await expect(desk.getByText("Transfer confirmed")).toBeVisible();
