@@ -1,19 +1,19 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
-import { demoCheckoutEnabled } from "../fees-core";
-import { gatewayFor, gatewayForAttempt, GatewayError } from "../gateways";
-import { postRefund, recheckAttempt, refundAttempt, resolveException, sendRefund, type Resolution } from "../online-payments";
+import { GatewayError } from "../gateways";
+import { gatewayForAttempt } from "../payment-accounts";
+import { confirmTransfer, postRefund, recheckAttempt, refundAttempt, rejectTransfer, resolveException, sendRefund, type Resolution } from "../online-payments";
+import { fromMinorUnits, toMinorUnits } from "../gateways/money";
+import { transferKey } from "../payment-accounts-core";
 import { requirePermission } from "../permissions";
 import { rateLimit } from "../rate-limit";
 import { safePath } from "../safe-path";
 import { getSetting, saveSetting } from "../settings";
 
-const PROVIDERS = ["JazzCash", "Easypaisa", "Stripe", "1LINK / bank transfer"] as const;
 const RECON = "/accountant/reconciliation";
 
 /** Finance staff who may change what happens to money. */
@@ -30,77 +30,15 @@ async function settings() {
 }
 const withParam = (path: string, query: string) => `${path}${path.includes("?") ? "&" : "?"}${query}`;
 
-// ── Gateway settings ────────────────────────────────────────────────────
-/**
- * Switches a provider on or off for families. For JazzCash and Easypaisa the account itself comes from the server's secret
- * storage and is never typed here; a demo gateway keeps its made-up details so local set-ups go on working.
- */
-export async function saveGateway(form: FormData) {
-  const user = await settings();
-  const provider = PROVIDERS.find((p) => p === form.get("provider"));
-  if (!provider) redirect("/accountant/gateways?error=provider");
-  const at = `/accountant/gateways?provider=${encodeURIComponent(provider)}`, enabled = form.get("enabled") === "on";
-  const { gateway } = gatewayFor(user.schoolId, provider);
-  if (gateway) {
-    const mode = gateway.mode === "live" ? "live" : "test";
-    await sql`insert into payment_gateways (school_id, provider, mode, merchant_id, enabled, status, secret_hint, updated_at)
-      values (${user.schoolId}, ${provider}, ${mode}, ${gateway.merchant}, ${enabled}, 'not_connected', 'On the server', now())
-      on conflict (school_id, provider) do update set mode = excluded.mode, merchant_id = excluded.merchant_id, enabled = excluded.enabled, secret_hint = excluded.secret_hint, updated_at = now(),
-        status = case when payment_gateways.merchant_id = excluded.merchant_id and payment_gateways.mode = excluded.mode and payment_gateways.secret_hint = excluded.secret_hint then payment_gateways.status else 'not_connected' end`;
-    await audit(user, "gateway.saved", "payment_gateway", provider, { mode, enabled }, mode === "live" ? "warning" : "info");
-    redirect(`${at}&saved=1`);
-  }
-  if (!demoCheckoutEnabled()) {
-    // Without a working account the only thing left to do is hide it.
-    await sql`update payment_gateways set enabled = false, updated_at = now() where school_id = ${user.schoolId} and provider = ${provider}`;
-    redirect(`${at}&error=setup`);
-  }
-  const d = z.object({ merchant_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,40}$/), secret: z.string().trim().max(200).optional().default("") }).safeParse(Object.fromEntries(form));
-  if (!d.success) redirect(`${at}&error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
-  const [cur] = await sql<{ secret_hint: string }[]>`select secret_hint from payment_gateways where school_id = ${user.schoolId} and provider = ${provider}`;
-  if (!d.data.secret && !cur?.secret_hint) redirect(`${at}&error=secret`);
-  // Even a demo secret is never stored; a fingerprint shows whether it changed.
-  const hint = d.data.secret ? `••••${d.data.secret.slice(-4)} · ${createHash("sha256").update(d.data.secret).digest("hex").slice(0, 8)}` : cur!.secret_hint;
-  await sql`insert into payment_gateways (school_id, provider, mode, merchant_id, enabled, status, secret_hint, updated_at)
-    values (${user.schoolId}, ${provider}, 'test', ${d.data.merchant_id}, ${enabled}, 'not_connected', ${hint}, now())
-    on conflict (school_id, provider) do update set mode = excluded.mode, merchant_id = excluded.merchant_id, enabled = excluded.enabled, secret_hint = excluded.secret_hint, updated_at = now(),
-      status = case when payment_gateways.merchant_id = excluded.merchant_id and payment_gateways.secret_hint = excluded.secret_hint then payment_gateways.status else 'not_connected' end`;
-  await audit(user, "gateway.saved", "payment_gateway", provider, { mode: "demo", enabled });
-  redirect(`${at}&saved=1`);
-}
-
-/** Asks the provider whether it accepts this school's account. A demo gateway only rehearses it: IDs starting with "fail" are refused. */
-export async function testGateway(provider: string) {
-  const user = await settings();
-  const at = `/accountant/gateways?provider=${encodeURIComponent(provider)}`;
-  if (!PROVIDERS.some((p) => p === provider)) redirect("/accountant/gateways?error=provider");
-  if (!(await rateLimit(`gateway-test:${user.schoolId}`, 10, 600))) redirect(`${at}&error=busy`);
-  const { gateway } = gatewayFor(user.schoolId, provider);
-  let ok: boolean, message: string;
-  if (gateway) {
-    ({ ok, message } = await gateway.testConnection());
-    await sql`insert into payment_gateways (school_id, provider, mode, merchant_id, enabled, status, secret_hint, last_tested_at)
-      values (${user.schoolId}, ${provider}, ${gateway.mode === "live" ? "live" : "test"}, ${gateway.merchant}, false, ${ok ? "connected" : "error"}, 'On the server', now())
-      on conflict (school_id, provider) do update set mode = excluded.mode, merchant_id = excluded.merchant_id, status = excluded.status, secret_hint = excluded.secret_hint, last_tested_at = now()`;
-  } else {
-    const [g] = await sql<{ merchant_id: string; secret_hint: string }[]>`select merchant_id, secret_hint from payment_gateways where school_id = ${user.schoolId} and provider = ${provider}`;
-    if (!g || !demoCheckoutEnabled()) redirect(`${at}&error=setup`);
-    ok = Boolean(g.secret_hint) && !/^fail/i.test(g.merchant_id);
-    message = ok ? "Demo connection" : "Demo refusal";
-    await sql`update payment_gateways set status = ${ok ? "connected" : "error"}, webhook_verified = ${ok}, last_tested_at = now() where school_id = ${user.schoolId} and provider = ${provider}`;
-  }
-  await audit(user, ok ? "gateway.test_passed" : "gateway.test_failed", "payment_gateway", provider, { message }, ok ? "info" : "warning");
-  redirect(`${at}&${ok ? "tested=1" : `error=test&detail=${encodeURIComponent(message)}`}`);
-}
-
 export async function saveOnlineRules(form: FormData) {
   const user = await settings();
   const partial = form.get("partial") === "on";
   const minimum = z.coerce.number().int().min(1).max(1_000_000).safeParse(form.get("minimum"));
   if (partial && !minimum.success) redirect("/accountant/gateways?error=minimum#rules");
   const fees = await getSetting(user.schoolId, "fees");
-  await saveSetting(user.schoolId, "fees", { ...fees, onlinePartial: partial, onlineMinimum: minimum.success ? minimum.data : fees.onlineMinimum });
-  await audit(user, "fees.online_rules_saved", "school", user.schoolId, { partial, minimum: minimum.data }, "warning");
+  const paymentInstructions = String(form.get("paymentInstructions") ?? "").trim().slice(0, 500);
+  await saveSetting(user.schoolId, "fees", { ...fees, onlinePartial: partial, onlineMinimum: minimum.success ? minimum.data : fees.onlineMinimum, paymentInstructions });
+  await audit(user, "fees.online_rules_saved", "school", user.schoolId, { partial, minimum: minimum.data, instructions_changed: paymentInstructions !== fees.paymentInstructions }, "warning");
   redirect("/accountant/gateways?rules=1#rules");
 }
 
@@ -123,6 +61,39 @@ export async function resolveByStaff(id: number, form: FormData) {
   redirect(r.ok ? `${back}&done=${encodeURIComponent(r.note)}` : `${back}&error=${r.error}&open=${id}`);
 }
 
+// ── Transfers sent by families ─────────────────────────────────────────
+/** Confirming a transfer issues a receipt, so it needs the same permission as collecting at the counter. */
+async function desk() {
+  const user = await requireSchoolUser(["school_admin", "accountant"]);
+  await requirePermission(user, "fees.collect");
+  return user;
+}
+const QUEUE = `${RECON}?view=transfers`;
+
+export async function verifyTransfer(id: string, form: FormData) {
+  const user = await desk();
+  const text = (k: string) => String(form.get(k) ?? "").trim().replace(/\s+/g, " ");
+  const minor = toMinorUnits(text("amount")), reference = text("reference"), receivedOn = text("received_on"), seenBalance = Number(text("balance"));
+  const fail = (error: string) => redirect(`${QUEUE}&error=${error}`);
+  if (!minor) fail("transfer_amount");
+  if (transferKey(reference).length < 4 || reference.length > 40) fail("transfer_reference");
+  if (form.get("checked") !== "on") fail("transfer_unchecked");
+  const [day] = /^\d{4}-\d{2}-\d{2}$/.test(receivedOn) && !Number.isNaN(Date.parse(receivedOn))
+    ? await sql<{ ok: boolean }[]>`select ${receivedOn} <= to_char(now() at time zone 'Asia/Karachi', 'YYYY-MM-DD') and ${receivedOn} > to_char(now() - interval '180 days', 'YYYY-MM-DD') as ok` : [];
+  if (!day?.ok) fail("transfer_date");
+  const r = await confirmTransfer(id, user.schoolId, user.id, { amount: fromMinorUnits(minor!), receivedOn, reference, seenBalance: Number.isFinite(seenBalance) ? seenBalance : -1 });
+  if (!r.ok) fail(r.error);
+  else redirect(`${QUEUE}&done=${encodeURIComponent(r.receipt ? `Transfer confirmed. Receipt ${r.receipt} was issued.${r.excess ? " The part above the balance is held under Exceptions." : ""}` : "Transfer confirmed. The invoice was already settled, so the money is held under Exceptions.")}`);
+}
+
+export async function rejectTransferByStaff(id: string, form: FormData) {
+  const user = await desk();
+  const reason = String(form.get("reason") ?? "").trim().slice(0, 200);
+  if (reason.length < 5) redirect(`${QUEUE}&error=reason`);
+  const r = await rejectTransfer(id, user.schoolId, user.id, reason);
+  redirect(r.ok ? `${QUEUE}&done=${encodeURIComponent("Transfer rejected. The family was told why.")}` : `${QUEUE}&error=${r.error}`);
+}
+
 // ── Refunds after approval ──────────────────────────────────────────────
 /** Sends a refund the provider clearly refused once more. An unanswered one is never resent by itself: it may have gone through. */
 export async function retryRefund(id: number) {
@@ -138,7 +109,7 @@ export async function checkRefund(id: number) {
   const [r] = await sql<{ amount: number; paid: number }[]>`select r.amount, i.amount as paid from refunds r left join payments p on p.id = r.payment_id left join payment_exceptions e on e.id = r.exception_id
     join payment_intents i on i.id = coalesce(e.intent_id, split_part(p.online_key, ':', 1)) where r.id = ${id} and r.school_id = ${user.schoolId} and r.status = 'approved' and r.provider_status in ('unknown','sending')`;
   if (!a || !r) redirect("/accountant/refunds?error=changed");
-  const { gateway } = gatewayForAttempt(a);
+  const { gateway } = await gatewayForAttempt(a);
   const report = await gateway?.checkStatus({ reference: a.reference, amountMinor: Math.round(r.paid * 100) }).catch((e: unknown) => { if (e instanceof GatewayError) return null; throw e; });
   if (!report) redirect("/accountant/refunds?error=unreachable");
   if (report.state !== "refunded" || r.amount < r.paid) redirect("/accountant/refunds?error=not_shown");

@@ -76,6 +76,8 @@ Browser ──► Next.js page (server component) ──► requireSchoolUser(ro
   interface per provider (JazzCash, Easypaisa, demo). Everything a provider says goes through `applyReport()` in `src/lib/online-payments.ts`,
   which locks the attempt and creates at most one payment (`payments.online_key` is unique). Mismatches, excess money and disputes
   become `payment_exceptions`. See ONLINE_PAYMENTS.md.
+* Payment methods (migration 0038): `payment_accounts` holds each school's bank, wallet and merchant accounts with their order. An account in use is
+  never edited; a replacement archives it, and attempts keep `account_id`. Transfers are attempts with mode `manual` that only staff can confirm.
 * `finance_events` is an append-only log of every insert/update/delete on invoices, payments and refunds (trigger-written).
 * Payments are immutable (amount, receipt, student, invoice, method, time); corrections go through reversal or refund.
 

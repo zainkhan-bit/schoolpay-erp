@@ -20,7 +20,7 @@ const ERRORS: Record<string, string> = {
   paid: "This invoice is already fully paid.",
 };
 
-const OPEN: Record<string, string> = { processing: "Awaiting confirmation", review: "Under review" };
+const OPEN: Record<string, string> = { created: "Reference needed", processing: "Awaiting confirmation", review: "Under review" };
 
 /** Fees and receipts, shared by the parent and student portals. */
 export async function FamilyFees({ sp }: { sp: Record<string, string | string[] | undefined> }) {
@@ -47,14 +47,14 @@ export async function FamilyFees({ sp }: { sp: Record<string, string | string[] 
       and (received_at at time zone ${timezone})::date >= date_trunc('year', ${schoolDate}::date)`,
   ]);
   const outstanding = totals.balance;
-  const [{ demo, options }, attempts] = await Promise.all([
+  const [{ options }, attempts] = await Promise.all([
     checkoutOptions(user.schoolId),
     // Only the person who started a payment can open it; the rest of the family sees the invoice itself change.
-    sql<{ id: string; reference: string; amount: number; gateway: string; status: string; created_at: string; invoice_no: string }[]>`
-      select p.id, p.reference, p.amount, p.gateway, p.status, p.created_at::text, i.invoice_no from payment_intents p join invoices i on i.id = p.invoice_id
-      where i.student_id = ${child.id} and p.school_id = ${user.schoolId} and p.created_by = ${user.id} and p.mode <> 'demo' and p.status in ('processing','review') order by p.created_at desc limit 5`,
+    sql<{ id: string; reference: string; amount: number; gateway: string; status: string; mode: string; created_at: string; invoice_no: string }[]>`
+      select p.id, p.reference, p.amount, p.gateway, p.status, p.mode, p.created_at::text, i.invoice_no from payment_intents p join invoices i on i.id = p.invoice_id
+      where i.student_id = ${child.id} and p.school_id = ${user.schoolId} and p.created_by = ${user.id} and p.mode <> 'demo' and (p.status in ('processing','review') or (p.mode = 'manual' and p.status = 'created' and p.expires_at > now())) order by p.created_at desc limit 5`,
   ]);
-  const checkout = options.length > 0, live = checkout && !demo;
+  const checkout = options.length > 0, live = options.some((o) => o.account.environment !== "demo");
   const days = next ? Math.round((Date.parse(next.due_on) - Date.parse(schoolDate)) / 864e5) : 0;
   const scholarship = concessions.reduce((a, c) => a + c.percent, 0);
 
@@ -83,17 +83,17 @@ export async function FamilyFees({ sp }: { sp: Record<string, string | string[] 
           <Link key="3" href={`/inbox`} className="hover:text-brand">Request an instalment plan from the accounts office</Link>,
         ]}
         quick={[
-          ...(next && checkout ? [{ label: "Pay fees", note: live ? "Card or wallet" : "Demo checkout", href: `${base}/pay/${next.invoice_no}` }] : []),
+          ...(next && checkout ? [{ label: "Pay fees", note: live ? [...new Set(options.map((o) => o.name))].slice(0, 2).join(", ") : "Demo checkout", href: `${base}/pay/${next.invoice_no}` }] : []),
           { label: "Message accounts", note: "Questions about a bill", href: "/inbox" },
           ...(user.role === "parent" ? [{ label: "Attendance", note: "Daily register", href: `/parent/attendance?child=${child.id}` }] : []),
           { label: "Results", note: "Latest report card", href: user.role === "parent" ? `/parent/results?child=${child.id}` : "/student/results" },
         ]}
       >
         {attempts.length > 0 && <Card className="p-6">
-          <CardHeader title="Online payments in progress" subtitle="These are not receipts yet" />
+          <CardHeader title="Payments in progress" subtitle="These are not receipts yet" />
           <div className="mt-4"><SimpleTable head={["Reference", "Started", "Invoice", "Amount", "Status"]} rows={attempts.map((a) => [
             <Link key="r" href={`${base}/pay/${a.invoice_no}/pending?intent=${a.id}`} className="font-bold text-ink hover:text-brand">{a.reference}</Link>,
-            date(a.created_at), a.invoice_no, `${pkr(a.amount)} · ${a.gateway}`, <StatusBadge key="s" status="pending" label={OPEN[a.status]} />,
+            date(a.created_at), a.invoice_no, `${pkr(a.amount)} · ${a.gateway}`, <StatusBadge key="s" status="pending" label={a.mode === "manual" && a.status === "processing" ? "Awaiting verification" : OPEN[a.status]} />,
           ])} /></div>
         </Card>}
         <Card className="p-6" id="history">

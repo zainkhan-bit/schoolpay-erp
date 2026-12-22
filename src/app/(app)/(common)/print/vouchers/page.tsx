@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { batches, PrintToolbar, SchoolBanner } from "@/components/print/print-kit";
 import { requireSchoolUser } from "@/lib/auth";
+import { schoolPaymentText } from "@/lib/checkout";
 import { date, pkr } from "@/lib/format";
 import { countVouchers, loadVouchers, printableSections, schoolHead, type SchoolHead, type Voucher } from "@/lib/queries/print";
 
@@ -19,7 +20,7 @@ export default async function PrintVouchers({ searchParams }: { searchParams: Pr
   const sectionId = Number(sp.section) || undefined;
   const open = sp.open !== "0";
   const page = Math.max(1, Number(sp.page) || 1);
-  const [head, sections, total] = await Promise.all([schoolHead(user.schoolId), printableSections(user), countVouchers(user.schoolId, { period, sectionId, open })]);
+  const [head, pay, sections, total] = await Promise.all([schoolHead(user.schoolId), schoolPaymentText(user.schoolId), printableSections(user), countVouchers(user.schoolId, { period, sectionId, open })]);
   if (sectionId && !sections.some((s) => s.id === sectionId)) notFound();
   const rows = await loadVouchers(user.schoolId, { period, sectionId, open }, (page - 1) * BATCH, BATCH);
   const scope = sectionId ? sections.find((s) => s.id === sectionId)!.label : "Whole school";
@@ -32,7 +33,7 @@ export default async function PrintVouchers({ searchParams }: { searchParams: Pr
       {rows.map((v) => (
         <section key={v.id} className="sheet sheet-landscape" aria-label={`Voucher ${v.invoice_no}`}>
           <div className="grid grid-cols-3">
-            {COPIES.map((c, i) => <div key={c} className={i ? "cut-line pl-4" : "pr-4"}><VoucherCopy v={v} head={head} copy={c} /></div>)}
+            {COPIES.map((c, i) => <div key={c} className={i ? "cut-line pl-4" : "pr-4"}><VoucherCopy v={v} head={head} pay={pay} copy={c} /></div>)}
           </div>
         </section>
       ))}
@@ -40,7 +41,7 @@ export default async function PrintVouchers({ searchParams }: { searchParams: Pr
   );
 }
 
-function VoucherCopy({ v, head, copy }: { v: Voucher; head: SchoolHead; copy: string }) {
+function VoucherCopy({ v, head, pay, copy }: { v: Voucher; head: SchoolHead; pay: Awaited<ReturnType<typeof schoolPaymentText>>; copy: string }) {
   const total = v.amount - v.discount + v.fine;
   const balance = Math.max(0, total - v.paid);
   return (
@@ -68,7 +69,7 @@ function VoucherCopy({ v, head, copy }: { v: Voucher; head: SchoolHead; copy: st
           <tr><td className="cell">After due date</td><td className="cell text-right">{pkr(balance > 0 ? balance + LATE_FINE : 0)}</td></tr>
         </tbody>
       </table>
-      <p className="mt-2 text-[8.5px] text-[#555]">Pay at any HBL branch (account 0042-7788-0001), online from the parent portal, or at the school cash counter. Quote the voucher number.</p>
+      <p className="mt-2 text-[8.5px] text-[#555]">{[...pay.transfers.map((t) => `Transfer to ${t}.`), pay.text || "Pay at the school cash counter."].join(" ")} Quote the voucher number.</p>
       <div className="mt-5 flex justify-between text-[8.5px] text-[#555]"><span className="border-t border-[#999] pt-1">Cashier / bank stamp</span><span className="border-t border-[#999] pt-1">Date received</span></div>
     </div>
   );

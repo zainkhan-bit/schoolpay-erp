@@ -7,7 +7,7 @@ import { audit, requireSchoolUser } from "../auth";
 import { requirePermission } from "../permissions";
 import { sql } from "../db";
 import { applyLateFees } from "../finance";
-import { gatewayForAttempt } from "../gateways";
+import { gatewayForAttempt } from "../payment-accounts";
 import { postRefund, refundAttempt, reverseReceipt, sendRefund } from "../online-payments";
 import { getSetting, saveSetting } from "../settings";
 import { pkr, todayISO } from "../format";
@@ -229,7 +229,7 @@ export async function decideRefund(id: number, decision: "approved" | "rejected"
       await postRefund(tx, id, user.schoolId, { userId: user.id, decided: true });
       return { amount: rf.amount, state: "approved" };
     }
-    const state = gatewayForAttempt(attempt).gateway?.refunds === "api" ? "sending" : "manual";
+    const state = (await gatewayForAttempt(attempt)).gateway?.refunds === "api" ? "sending" : "manual";
     await tx`update refunds set status = 'approved', decided_by = ${user.id}, provider_status = ${state}, sent_at = now() where id = ${id}`;
     return { amount: rf.amount, state };
   });

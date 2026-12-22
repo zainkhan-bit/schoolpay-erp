@@ -10,7 +10,7 @@
 | `CRON_SECRET` | yes (prod) | Bearer secret for `/api/cron/notifications` and `/api/cron/subscriptions` (Vercel Cron sends it) |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` | for email | Sign-in codes, resets, invitations, activation links, alerts. Empty = demo mode |
 | `PAYMENTS_LIVE` | for real payments | `1` = live merchant accounts may be used, and the demo checkout is off |
-| `PAYMENT_WALLET_MERCHANTS` | for real payments | merchant accounts per school, see ONLINE_PAYMENTS.md |
+| `PAYMENT_SECRETS_KEY` | for automatic checkout | encrypts the merchant credentials each school enters, see ONLINE_PAYMENTS.md |
 | `PAYMENT_WEBHOOK_SECRET_JAZZCASH` / `_EASYPAISA` / `_STRIPE` / `_BANK` | per gateway | HMAC secret for `/api/payments/webhook/<provider>` |
 | `WHATSAPP_TOKEN` `WHATSAPP_PHONE_NUMBER_ID` (+ template vars) | for WhatsApp | Meta Cloud API |
 | `ANTHROPIC_API_KEY` | optional | AI assistant |
@@ -43,7 +43,7 @@ Never commit `.env*` files (ignored by `.gitignore`).
 | Rate limiting (DB-backed, multi-instance) | ✅ sign-in, reset, activation, document checks, bulk messages |
 | Account lockout | ✅ 5 failures → 15 minutes |
 | MFA | ✅ TOTP, email OTP, backup codes; per-role requirement |
-| Secrets in logs | ✅ tokens stored hashed; gateway secrets never stored (fingerprint only); webhook payloads contain no card data |
+| Secrets in logs | ✅ tokens stored hashed; merchant credentials stored encrypted, never shown or logged; webhook payloads contain no card data |
 | Tenant isolation | ✅ app layer + composite FKs · ⚠ per-tenant RLS for the app role not yet |
 | Financial audit trail | ✅ `audit_log` (who) + `finance_events` (what changed, trigger-written, append-only) |
 | Idempotency | ✅ counter payments, checkout settlement, webhooks, invoice month generation, admission approval |

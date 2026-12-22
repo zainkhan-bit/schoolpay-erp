@@ -3,7 +3,8 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { allocatePayment, payableInvoice } from "./fees-core";
 import { pkrExact as pkr } from "./format";
-import { fromMinorUnits, GatewayError, gatewayForAttempt, maskPayload, toMinorUnits, type ProviderReport, type RefundResult } from "./gateways";
+import { gatewayForAttempt, noteProviderAnswer, transferKey } from "./payment-accounts";
+import { fromMinorUnits, GatewayError, maskPayload, toMinorUnits, type ProviderReport, type RefundResult } from "./gateways";
 
 /**
  * Online fee payments. An attempt (payment_intents) records what a family tried to pay; a payment is the accounting record.
@@ -12,7 +13,7 @@ import { fromMinorUnits, GatewayError, gatewayForAttempt, maskPayload, toMinorUn
  */
 
 type Tx = TransactionSql;
-export type Via = "simulator" | "webhook" | "notification" | "status_check" | "review";
+export type Via = "simulator" | "webhook" | "notification" | "status_check" | "review" | "staff";
 export type ExceptionKind = "amount_mismatch" | "amount_unconfirmed" | "merchant_mismatch" | "currency_mismatch" | "reference_mismatch" |
   "duplicate_reference" | "excess" | "unmatched" | "dispute" | "provider_refund" | "provider_reversal";
 
@@ -24,7 +25,7 @@ export const EXCEPTIONS: Record<ExceptionKind, string> = {
 
 type Attempt = {
   id: string; school_id: number; invoice_id: number; amount: string; gateway: string; mode: string; merchant_id: string; reference: string | null; method: string;
-  status: string; payment_id: number | null; created_by: number | null; provider_ref: string | null; settled_on: string | null;
+  status: string; payment_id: number | null; created_by: number | null; provider_ref: string | null; settled_on: string | null; account_id: number | null; transfer_ref: string | null;
 };
 export type Applied = { status: string; receipt?: string; replay?: boolean; reason?: ExceptionKind | "missing" };
 
@@ -50,15 +51,15 @@ async function tellAccounts(tx: Tx | typeof sql, schoolId: number, title: string
 }
 
 /** One receipt: payment row, invoice balance and cash book entry. The caller holds the invoice lock and has checked the balance. */
-export async function postOnlinePayment(tx: Tx, p: { schoolId: number; invoiceId: number; studentId: number; amount: string; reference: string; gateway: string; key: string; userId?: number | null }) {
+export async function postOnlinePayment(tx: Tx, p: { schoolId: number; invoiceId: number; studentId: number; amount: string; reference: string; gateway: string; key: string; userId?: number | null; transfer?: "bank" | "online" }) {
   const [{ n }] = await tx<{ n: number }[]>`select nextval('receipt_no_seq')::int as n`;
   const receipt = `RCPT-${String(n).padStart(6, "0")}`;
   const [row] = await tx<{ id: number }[]>`
-    insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, gateway, online_key)
-    values (${p.schoolId}, ${p.invoiceId}, ${p.studentId}, ${receipt}, ${p.amount}, 'online', ${p.reference}, 'completed', ${p.gateway}, ${p.key}) returning id`;
+    insert into payments (school_id, invoice_id, student_id, receipt_no, amount, method, reference, status, gateway, online_key, received_by, reconciled)
+    values (${p.schoolId}, ${p.invoiceId}, ${p.studentId}, ${receipt}, ${p.amount}, ${p.transfer ?? "online"}, ${p.reference}, 'completed', ${p.gateway}, ${p.key}, ${p.transfer ? p.userId ?? null : null}, ${Boolean(p.transfer)}) returning id`;
   await tx`update invoices set paid = paid + ${p.amount}::numeric, status = case when paid + ${p.amount}::numeric >= amount - discount + fine then 'paid' else 'partial' end where id = ${p.invoiceId}`;
   await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-    values (${p.schoolId}, current_date, ${`Online receipt ${receipt} (${p.gateway})`}, 'in', ${p.amount}, 'bank', 'payment', ${row.id}, ${p.userId ?? null})`;
+    values (${p.schoolId}, current_date, ${`${p.transfer ? "Transfer" : "Online"} receipt ${receipt} (${p.gateway})`}, 'in', ${p.amount}, 'bank', 'payment', ${row.id}, ${p.userId ?? null})`;
   return { id: row.id, receipt };
 }
 
@@ -69,9 +70,9 @@ async function post(tx: Tx, a: Attempt, minor: number, providerRef: string, via:
   const due = inv && payableInvoice({ status: inv.status, balance: Number(inv.balance) }) ? toMinorUnits(inv.balance) ?? 0 : 0;
   const applied = Math.min(minor, due), extra = minor - applied;
   const paid = applied > 0 ? await postOnlinePayment(tx, {
-    schoolId: a.school_id, invoiceId: a.invoice_id, studentId: inv.student_id, amount: fromMinorUnits(applied), reference: providerRef, gateway: a.gateway, key: a.id, userId,
+    schoolId: a.school_id, invoiceId: a.invoice_id, studentId: inv.student_id, amount: fromMinorUnits(applied), reference: providerRef, gateway: a.gateway, key: a.id, userId, transfer: a.mode === "manual" ? (a.method === "bank_transfer" ? "bank" : "online") : undefined,
   }) : null;
-  await tx`update payment_intents set status = 'succeeded', payment_id = ${paid?.id ?? null}, settled_via = ${via}, provider_ref = ${providerRef},
+  await tx`update payment_intents set status = 'succeeded', payment_id = ${paid?.id ?? null}, settled_via = ${via}, provider_ref = ${a.mode === "manual" ? null : providerRef},
     confirmed_at = now(), confirmed_amount = ${fromMinorUnits(minor)}, check_count = 0,
     next_check_at = case when mode = 'demo' or settled_on is not null then null else now() + interval '1 day' end where id = ${a.id}`;
   await tx`update payment_exceptions set status = 'resolved', resolution = 'confirmed', reason = 'A later answer from the provider matched.', resolved_at = now() where intent_id = ${a.id} and status = 'open'`;
@@ -91,7 +92,7 @@ async function post(tx: Tx, a: Attempt, minor: number, providerRef: string, via:
   return { status: "succeeded", receipt: paid?.receipt, replay: false, ...(extra > 0 ? { reason: "excess" as const } : {}) };
 }
 
-const attemptColumns = (q: Tx | typeof sql) => q`id, school_id, invoice_id, amount::text, gateway, mode, merchant_id, reference, method, status, payment_id, created_by, provider_ref, settled_on::text`;
+const attemptColumns = (q: Tx | typeof sql) => q`id, school_id, invoice_id, amount::text, gateway, mode, merchant_id, reference, method, status, payment_id, created_by, provider_ref, settled_on::text, account_id, transfer_ref`;
 
 /** Applies what a provider said (already authenticated) to an attempt. */
 export async function applyReport(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
@@ -172,14 +173,14 @@ export async function recheckAttempt(intentId: string, opts: { schoolId?: number
       next_check_at = case when status in ('review') or check_count >= ${CHECKS.length} then null
         when status = 'succeeded' then case when settled_on is null then now() + interval '1 day' end
         else now() + make_interval(mins => (${`{${CHECKS.join(",")}}`}::text::int[])[check_count + 1]) end
-    where id = ${intentId} and mode <> 'demo' ${opts.schoolId ? sql`and school_id = ${opts.schoolId}` : sql``}
+    where id = ${intentId} and mode in ('sandbox','live') ${opts.schoolId ? sql`and school_id = ${opts.schoolId}` : sql``}
       and (${Boolean(opts.force)} or checked_at is null or checked_at < now() - interval '10 seconds')
     returning ${attemptColumns(sql)}, check_count, expires_at < now() - interval '5 minutes' as overdue, expires_at < now() - interval '1 day' as stale`;
   if (!a) {
     const [now] = await sql<{ status: string }[]>`select status from payment_intents where id = ${intentId}`;
     return { status: now?.status ?? "missing", checked: false };
   }
-  const { gateway, problem } = gatewayForAttempt(a);
+  const { gateway, problem, accountId } = await gatewayForAttempt(a);
   if (!gateway) return { status: a.status, checked: false, problem };
   let report: ProviderReport;
   try {
@@ -187,8 +188,10 @@ export async function recheckAttempt(intentId: string, opts: { schoolId?: number
   } catch (e) {
     const message = e instanceof GatewayError ? e.message : "The provider’s answer could not be read.";
     await sql`update payment_intents set provider_message = ${message} where id = ${a.id}`;
+    if (e instanceof GatewayError && (e.code === "unreachable" || e.code === "credentials")) await noteProviderAnswer(accountId, e.code, message);
     return { status: a.status, checked: false, problem: message };
   }
+  await noteProviderAnswer(accountId, "ok");
   // Past its time and not paid: the family may start again. A late confirmation is still accepted.
   if ((report.state === "not_found" && a.overdue) || (report.state === "pending" && a.stale)) report = { ...report, state: "expired" };
   return { ...(await applyReport(a.id, report, "status_check")), checked: true };
@@ -196,7 +199,7 @@ export async function recheckAttempt(intentId: string, opts: { schoolId?: number
 
 /** Background look at attempts whose next check is due. Runs from the cron routes and after ordinary requests. */
 export async function recheckDue(limit = 20) {
-  const due = await sql<{ id: string }[]>`select id from payment_intents where next_check_at <= now() and mode <> 'demo' order by next_check_at limit ${limit}`;
+  const due = await sql<{ id: string }[]>`select id from payment_intents where next_check_at <= now() and mode in ('sandbox','live') order by next_check_at limit ${limit}`;
   const seen: Record<string, number> = {};
   for (let i = 0; i < due.length; i += 4) {
     for (const r of await Promise.all(due.slice(i, i + 4).map((d) => recheckAttempt(d.id).catch((): Checked => ({ status: "error", checked: false }))))) {
@@ -229,6 +232,51 @@ export async function recordNotification(schoolId: number, provider: string, sou
   return { attemptId: a?.id, eventId: event.id, fresh: event.fresh };
 }
 export const finishNotification = (eventId: number, outcome: string) => sql`update payment_webhook_events set outcome = ${outcome}, processed_at = now() where id = ${eventId}`;
+
+// ── Transfers checked by a person ───────────────────────────────────
+
+/** Earlier uses of a transfer reference at this school: posted ones block a second posting, open ones are shown as a warning. */
+export const transferMatches = (q: Tx | typeof sql, schoolId: number, key: string, exceptId: string) => q<{ label: string; posted: boolean }[]>`
+  select coalesce(p.receipt_no, i.reference) as label, i.status = 'succeeded' as posted from payment_intents i left join payments p on p.id = i.payment_id
+    where i.school_id = ${schoolId} and i.transfer_key = ${key} and i.id <> ${exceptId} and i.status in ('processing','succeeded','review')
+  union all select receipt_no, true from payments where school_id = ${schoolId} and status = 'completed' and method <> 'cash' and upper(regexp_replace(reference, '[^A-Za-z0-9]', '', 'g')) = ${key}
+    and split_part(coalesce(online_key, ''), ':', 1) <> ${exceptId} order by posted desc limit 5`;
+
+export type TransferResult = { ok: true; receipt?: string; excess: boolean } | { ok: false; error: string };
+/** Posts a transfer an accountant found in the school's bank or wallet record. `seenBalance` is what the screen showed them. */
+export async function confirmTransfer(id: string, schoolId: number, userId: number, p: { amount: string; receivedOn: string; reference: string; seenBalance: number }): Promise<TransferResult> {
+  const key = transferKey(p.reference);
+  try {
+    return await sql.begin(async (tx): Promise<TransferResult> => {
+      const [a] = await tx<Attempt[]>`select ${attemptColumns(tx)} from payment_intents where id = ${id} and school_id = ${schoolId} and mode = 'manual' for update`;
+      if (!a || a.status !== "processing") return { ok: false, error: "transfer_done" };
+      const [inv] = await tx<{ balance: number }[]>`select case when status in ('unpaid','partial','overdue') then greatest(amount - discount + fine - paid, 0) else 0 end as balance from invoices where id = ${a.invoice_id} for update`;
+      if (Math.abs(Number(inv.balance) - p.seenBalance) > 0.004) return { ok: false, error: "balance_changed" };
+      if ((await transferMatches(tx, schoolId, key, id)).some((m) => m.posted)) return { ok: false, error: "transfer_used" };
+      await tx`update payment_intents set transfer_ref = ${p.reference}, transfer_key = ${key}, settled_on = ${p.receivedOn}, verified_by = ${userId}, verified_at = now(), checked_at = now(), net_amount = ${p.amount} where id = ${id}`;
+      const r = await post(tx, { ...a, transfer_ref: p.reference, settled_on: p.receivedOn }, toMinorUnits(p.amount) ?? 0, p.reference, "staff", userId);
+      return { ok: true, receipt: r.receipt, excess: r.reason === "excess" };
+    });
+  } catch (e) {
+    // Two accountants confirming the same reference on two submissions: the database lets only one through.
+    if ((e as { constraint_name?: string }).constraint_name === "payment_intents_transfer_once") return { ok: false, error: "transfer_used" };
+    throw e;
+  }
+}
+
+export async function rejectTransfer(id: string, schoolId: number, userId: number, reason: string): Promise<TransferResult> {
+  return sql.begin(async (tx): Promise<TransferResult> => {
+    const [a] = await tx<{ created_by: number | null; reference: string; amount: string; transfer_ref: string; invoice_no: string; student: boolean }[]>`
+      update payment_intents p set status = 'failed', provider_message = ${reason}, verified_by = ${userId}, verified_at = now(), checked_at = now() from invoices i
+      where p.id = ${id} and p.school_id = ${schoolId} and p.mode = 'manual' and p.status = 'processing' and i.id = p.invoice_id
+      returning p.created_by, p.reference, p.amount::text, p.transfer_ref, i.invoice_no, exists (select 1 from users u where u.id = p.created_by and u.role = 'student') as student`;
+    if (!a) return { ok: false, error: "transfer_done" };
+    if (a.created_by) await tx`insert into notifications (user_id, title, body, link, category) values (${a.created_by}, 'Transfer not confirmed',
+      ${`${pkr(Number(a.amount))} for invoice ${a.invoice_no} (reference ${a.transfer_ref}) could not be confirmed. Reason: ${reason}`}, ${`/${a.student ? "student" : "parent"}/fees/pay/${a.invoice_no}/pending?intent=${id}`}, 'fees')`;
+    await audit(tx, schoolId, "payment.transfer_rejected", "payment_intent", id, { reference: a.reference, amount: a.amount, reason }, "warning", userId);
+    return { ok: true, excess: false };
+  });
+}
 
 // ── Refunds ─────────────────────────────────────────────────────────
 
@@ -265,11 +313,11 @@ export async function reopenInvoice(tx: Tx, invoiceId: number, schoolId: number,
     where id = ${invoiceId} and school_id = ${schoolId}`;
 }
 
-type RefundAttempt = { school_id: number; gateway: string; mode: string; merchant_id: string; reference: string; method: string };
+type RefundAttempt = { school_id: number; account_id: number | null; gateway: string; mode: string; merchant_id: string; reference: string; method: string };
 /** The gateway attempt whose money a refund returns; undefined for counter and demo payments. */
 export async function refundAttempt(tx: Tx | typeof sql, refundId: number) {
   const [a] = await tx<RefundAttempt[]>`
-    select i.school_id, i.gateway, i.mode, i.merchant_id, coalesce(i.reference, i.id) as reference, i.method from refunds r
+    select i.school_id, i.account_id, i.gateway, i.mode, i.merchant_id, coalesce(i.reference, i.id) as reference, i.method from refunds r
     left join payment_exceptions e on e.id = r.exception_id left join payments p on p.id = r.payment_id
     join payment_intents i on i.id = coalesce(e.intent_id, split_part(p.online_key, ':', 1)) and i.school_id = r.school_id
     where r.id = ${refundId} and i.mode <> 'demo'`;
@@ -280,7 +328,7 @@ export async function refundAttempt(tx: Tx | typeof sql, refundId: number) {
 export async function sendRefund(refundId: number, schoolId: number, userId: number): Promise<RefundResult["state"]> {
   const [r] = await sql<{ amount: string }[]>`select amount::text from refunds where id = ${refundId} and school_id = ${schoolId} and provider_status = 'sending'`;
   const a = await refundAttempt(sql, refundId);
-  const { gateway, problem } = a ? gatewayForAttempt(a) : { gateway: null, problem: "The original payment attempt was not found." };
+  const { gateway, problem } = a ? await gatewayForAttempt(a) : { gateway: null, problem: "The original payment attempt was not found." };
   const result: RefundResult = !r || !a || !gateway ? { state: "failed", message: problem ?? "The refund could not be prepared." }
     : await gateway.requestRefund({ reference: a.reference, amountMinor: toMinorUnits(r.amount) ?? 0, method: a.method }).catch((): RefundResult => ({ state: "unknown", message: "The provider’s answer could not be read." }));
   if (result.state === "confirmed") await sql.begin((tx) => postRefund(tx, refundId, schoolId, { userId }, { ref: result.providerRef, note: result.message }));
@@ -341,7 +389,7 @@ export async function resolveException(id: number, schoolId: number, userId: num
       const receipts: string[] = [];
       for (const line of plan.lines) {
         const key = `${a.id}:extra:${line.id}:${id}`;
-        receipts.push((await postOnlinePayment(tx, { schoolId, invoiceId: line.id, studentId: student_id, amount: line.apply.toFixed(2), reference: a.provider_ref ?? e.reference, gateway: a.gateway, key, userId })).receipt);
+        receipts.push((await postOnlinePayment(tx, { schoolId, invoiceId: line.id, studentId: student_id, amount: line.apply.toFixed(2), reference: a.provider_ref ?? a.transfer_ref ?? e.reference, gateway: a.gateway, key, userId })).receipt);
       }
       const used = Math.min(held, due), left = Math.round((held - used) * 100) / 100;
       await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
@@ -352,7 +400,7 @@ export async function resolveException(id: number, schoolId: number, userId: num
     } else if (action === "post" && a) {
       if (a.status !== "review") return { ok: false, error: "done" } as const;
       await close("posted");
-      const done = await post(tx, a, toMinorUnits(e.amount ?? a.amount) ?? 0, a.provider_ref ?? a.reference ?? a.id, "review", userId);
+      const done = await post(tx, a, toMinorUnits(e.amount ?? a.amount) ?? 0, a.provider_ref ?? a.transfer_ref ?? a.reference ?? a.id, "review", userId);
       note = done.receipt ? `Posted as ${done.receipt}.` : "Posted as money above the balance.";
     } else if (action === "reverse" && a) {
       const taken: string[] = [];

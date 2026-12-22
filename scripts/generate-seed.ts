@@ -610,11 +610,12 @@ cross join lateral (select (array['cash','bank','online','cash','bank','card'])[
 where i.paid > 0;
 drop table _inv;
 `);
-insert("payment_gateways", [
-  { school_id: S, provider: "JazzCash", mode: "live", merchant_id: "MC-CEDAR-221", public_key: "pk_live_jc_…8821", enabled: true, status: "connected" },
-  { school_id: S, provider: "Easypaisa", mode: "live", merchant_id: "EP-77812", public_key: "pk_live_ep_…1290", enabled: true, status: "connected" },
-  { school_id: S, provider: "Stripe", mode: "test", merchant_id: "", public_key: "", enabled: false, status: "not_connected" },
-  { school_id: S, provider: "1LINK / bank transfer", mode: "live", merchant_id: "HBL-0042-778", public_key: "", enabled: true, status: "connected" },
+insert("payment_accounts", [
+  { school_id: S, kind: "checkout", provider: "JazzCash", environment: "demo", merchant_id: "MC-CEDAR-221", state: "enabled", check_state: "ok", priority: 1 },
+  { school_id: S, kind: "bank", provider: "Bank", environment: "manual", label: "Fee collection account", details: JSON.stringify({ bank: "HBL", title: "Cedar School", number: "0042-7788-0001", instructions: "Transfer the exact amount and write the invoice number in the note. We check transfers every working day before 3 PM." }), state: "enabled", check_state: "ok", priority: 2 },
+  { school_id: S, kind: "wallet", provider: "Easypaisa", environment: "manual", label: "Accounts office wallet", details: JSON.stringify({ title: "Cedar School", number: "03451234567", instructions: "Send the exact amount from your Easypaisa app and keep the receipt." }), state: "enabled", check_state: "ok", priority: 3 },
+  { school_id: S, kind: "checkout", provider: "Easypaisa", environment: "demo", merchant_id: "EP-77812", state: "enabled", check_state: "ok", priority: 4 },
+  { school_id: 2, kind: "bank", provider: "Bank", environment: "manual", label: "", details: JSON.stringify({ bank: "Meezan Bank", title: "Beacon Grammar School", number: "0101-2034-5567", instructions: "Transfer the exact amount and quote the invoice number." }), state: "enabled", check_state: "ok", priority: 1 },
 ]);
 insert("refunds", [
   { school_id: S, payment_id: 3, amount: 1500, reason: "Duplicate exam fee charged", status: "pending", requested_by: 5 },
@@ -933,13 +934,13 @@ out.push(`insert into passing_policies (school_id, academic_year_id, percent) se
 out.push(`update teacher_assignments a set starts_on = y.starts_on from academic_years y where y.school_id = a.school_id and y.is_current;`);
 
 // reset sequences
-const tables = ["subscription_plans", "schools", "subscriptions", "platform_invoices", "signup_requests", "campuses", "academic_years", "users", "employees", "classes", "sections", "subjects", "section_subjects", "guardians", "students", "timetable_slots", "calendar_events", "applications", "application_checks", "attendance", "staff_attendance", "biometric_devices", "attendance_exceptions", "exams", "exam_marks", "homework", "homework_submissions", "fee_structures", "concessions", "invoices", "invoice_lines", "payments", "refunds", "expenses", "cash_book", "payment_gateways", "leave_requests", "payroll_runs", "payslips", "books", "book_loans", "routes", "route_stops", "vehicles", "transport_assignments", "trips", "trip_boardings", "trip_incidents", "documents", "document_templates", "notices", "messages", "notifications", "notification_templates", "audit_log", "support_tickets", "support_replies", "complaints", "course_content", "qr_sessions", "attendance_corrections", "exam_schedule"];
+const tables = ["subscription_plans", "schools", "subscriptions", "platform_invoices", "signup_requests", "campuses", "academic_years", "users", "employees", "classes", "sections", "subjects", "section_subjects", "guardians", "students", "timetable_slots", "calendar_events", "applications", "application_checks", "attendance", "staff_attendance", "biometric_devices", "attendance_exceptions", "exams", "exam_marks", "homework", "homework_submissions", "fee_structures", "concessions", "invoices", "invoice_lines", "payments", "refunds", "expenses", "cash_book", "payment_accounts", "leave_requests", "payroll_runs", "payslips", "books", "book_loans", "routes", "route_stops", "vehicles", "transport_assignments", "trips", "trip_boardings", "trip_incidents", "documents", "document_templates", "notices", "messages", "notifications", "notification_templates", "audit_log", "support_tickets", "support_replies", "complaints", "course_content", "qr_sessions", "attendance_corrections", "exam_schedule"];
 const reset = tables.map((t) => `select setval(pg_get_serial_sequence('${t}','id'), coalesce((select max(id) from ${t}), 1));`).join("\n") +
   // admission numbers continue after the seeded ones
   "\ninsert into identity_counters (school_id, kind, last_value) select school_id, 'admission', coalesce(max(nullif(regexp_replace(admission_no, '\\D', '', 'g'), '')::bigint), 1000)::int from students group by school_id on conflict (school_id, kind) do update set last_value = excluded.last_value;" +
   "\nselect assign_institutional_email(id) from users where school_id is not null order by id;";
 
-const truncate = `truncate ${[...tables, "payment_exceptions", "passing_policies", "passing_policy_changes", "teacher_assignments", "sessions", "auth_tokens", "cover_assignments", "notification_jobs", "school_settings", "role_permissions", "ai_messages", "contact_requests", "coordinator_grants", "student_transfers", "restore_requests", "application_files", "learners", "identity_counters", "enrollment_events", "user_identities", "payment_requests", "payment_webhook_events", "finance_events", "subscription_events", "promotion_events", "exam_mark_history"].join(", ")} restart identity cascade;`;
+const truncate = `truncate ${[...tables, "payment_gateways", "payment_proofs", "payment_exceptions", "passing_policies", "passing_policy_changes", "teacher_assignments", "sessions", "auth_tokens", "cover_assignments", "notification_jobs", "school_settings", "role_permissions", "ai_messages", "contact_requests", "coordinator_grants", "student_transfers", "restore_requests", "application_files", "learners", "identity_counters", "enrollment_events", "user_identities", "payment_requests", "payment_webhook_events", "finance_events", "subscription_events", "promotion_events", "exam_mark_history"].join(", ")} restart identity cascade;`;
 
 const sql = `-- Generated by scripts/generate-seed.ts. Do not edit by hand.\nbegin;\n${truncate}\n${out.join("\n\n")}\n${reset}\ncommit;\n`;
 const target = join(process.cwd(), "db", "seed.sql");
