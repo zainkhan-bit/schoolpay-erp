@@ -36,7 +36,7 @@ test("student directory: debounced search, filter chips and bulk actions", async
   const errors = trackErrors(page);
   await signIn(page, "admin@cedar.edu.pk");
   await page.goto("/admin/students");
-  const firstName = (await page.locator("tbody tr").first().locator("td").nth(2).innerText()).trim().split(" ")[0];
+  const firstName = (await page.locator("tbody tr").first().locator("td").nth(2).locator("a").evaluate((a) => a.lastChild!.textContent!)).trim().split(" ")[0];
   await page.fill("#q", firstName);
   // no Filter click: the search applies by itself shortly after typing stops
   await page.waitForURL((u) => u.searchParams.get("q") === firstName);

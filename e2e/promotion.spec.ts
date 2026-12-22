@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import postgres from "postgres";
 import { addDays } from "../src/lib/date-range";
 import { signIn, trackErrors } from "./helpers";
@@ -351,5 +352,15 @@ test("starting the year moves students, and a correction keeps what the new clas
   expect((await enrollments("Kilo"))[1]).toMatchObject({ status: "active", source: "repeat" });
   await page.goto(`/admin/students/${student.Alpha}`);
   await expect(page.getByText("Classes by year")).toBeVisible();
+
+  // the filled-in screens are accessible and fit a phone
+  for (const path of [list(), `/admin/promotions/${(await caseOf("Alpha")).id}`, `/admin/promotions/${(await caseOf("Bravo")).id}`, `/admin/exams/holds?exam=${exam}`]) {
+    await page.goto(path);
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${path} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
   expect(errors).toEqual([]);
 });
