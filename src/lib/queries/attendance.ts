@@ -31,18 +31,20 @@ export async function getSchoolAttendancePct(schoolId: number, onDate: string) {
 
 export async function getSectionsOverview(schoolId: number, onDate: string) {
   return sql<{ id: number; label: string; class_teacher: string | null; students: number; marked: number; present: number; absent: number }[]>`
-    select se.id, c.name || se.name as label, e.name as class_teacher,
-      count(s.id)::int as students,
-      count(a.id)::int as marked,
-      count(a.id) filter (where a.status in ('present','late'))::int as present,
-      count(a.id) filter (where a.status = 'absent')::int as absent
-    from sections se join classes c on c.id = se.class_id
-    left join employees e on e.id = section_teacher_on(se.id, ${onDate})
-    left join (select s.id, ${sectionOn(sql`s.id`, sql`${onDate}::date`, sql`s.section_id`)} as section_id from students s where s.school_id = ${schoolId} and s.status = 'active') s on s.section_id = se.id
-    left join attendance a on a.student_id = s.id and a.on_date = ${onDate}
-    where c.school_id = ${schoolId}
-    group by se.id, c.grade_level, c.name, se.name, e.name
-    order by c.grade_level, se.name`;
+    with roll as materialized (
+      select ${sectionOn(sql`s.id`, sql`${onDate}::date`, sql`s.section_id`)} as section_id, a.status from students s
+      left join attendance a on a.student_id = s.id and a.on_date = ${onDate}
+      where s.school_id = ${schoolId} and s.status = 'active'),
+    counts as materialized (
+      select section_id, count(*)::int as students, count(status)::int as marked, count(*) filter (where status in ('present','late'))::int as present,
+        count(*) filter (where status = 'absent')::int as absent from roll group by section_id),
+    -- The teacher is looked up once per section, before the counts are joined.
+    own as materialized (
+      select se.id, c.name || se.name as label, c.grade_level, se.name, section_teacher_on(se.id, ${onDate}) as teacher_id
+      from sections se join classes c on c.id = se.class_id where c.school_id = ${schoolId})
+    select o.id, o.label, e.name as class_teacher, coalesce(n.students, 0) as students, coalesce(n.marked, 0) as marked, coalesce(n.present, 0) as present, coalesce(n.absent, 0) as absent
+    from own o left join employees e on e.id = o.teacher_id left join counts n on n.section_id = o.id
+    order by o.grade_level, o.name`;
 }
 
 export async function getMonthlyAttendance(studentId: number, months = 1) {

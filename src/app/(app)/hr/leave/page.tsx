@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/form";
 import { ActionList } from "@/components/ui/list";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { Tabs } from "@/components/ui/tabs";
-import { decideLeave, generateRun } from "@/lib/actions/hr";
+import { decideLeave, generateRun, recalculateRun } from "@/lib/actions/hr";
 import { requireSchoolUser } from "@/lib/auth";
 import { date, num, pkr } from "@/lib/format";
 import { getRunSlips, listLeave, listRuns } from "@/lib/queries/hr";
@@ -29,7 +29,9 @@ export default async function LeavePayrollPage({ searchParams }: PageProps<"/hr/
     <>
       <PageHeader title="Leave & payroll" subtitle={run ? `${run.period} payroll · ${run.status}` : "No payroll run yet"} actions={<ButtonLink href={user.role === "school_admin" ? "/admin/payroll" : `/payslips/${slips[0]?.id ?? ""}`} variant="secondary" size="sm">{user.role === "school_admin" ? "Open payroll run" : "Sample payslip"}</ButtonLink>} />
       {sp.decided && <div className="mb-4"><Notice>Leave request {String(sp.decided)}. The employee has been notified.</Notice></div>}
-      {sp.generated && <div className="mb-4"><Notice>Next month’s payroll draft created for principal approval.</Notice></div>}
+      {sp.generated && <div className="mb-4"><Notice>Payroll draft created for principal approval.</Notice></div>}
+      {sp.recalculated && <div className="mb-4"><Notice>Draft worked out again from attendance and salaries.</Notice></div>}
+      {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{sp.error === "future" ? "Payroll is up to date. The next month opens on its first day." : "That payroll could not be prepared."}</Notice></div>}
 
       <StatGrid>
         <StatCard label="Gross payroll" value={pkr(run?.gross ?? 0, { compact: true })} note={run?.period} />
@@ -83,6 +85,7 @@ export default async function LeavePayrollPage({ searchParams }: PageProps<"/hr/
             <CardHeader title="Activity & controls" />
             <ActionList items={[{ label: "Add record", href: "/hr/employees/new" }, { label: "Staff attendance", href: "/hr/attendance" }, { label: "Export employees (CSV)", href: "/hr/employees/export" }]} />
             <form action={generateRun} className="mt-3"><input type="hidden" name="back" value="/hr/leave" /><button className="h-[42px] w-full rounded-12 border border-line text-[12px] font-bold hover:bg-canvas">Prepare next payroll draft</button></form>
+            {run?.status === "draft" && <form action={recalculateRun.bind(null, run.id)} className="mt-2"><input type="hidden" name="back" value="/hr/leave" /><button className="h-[42px] w-full rounded-12 border border-line text-[12px] font-bold hover:bg-canvas">Recalculate {run.period} draft</button></form>}
           </Card>
         </div>
       </div>

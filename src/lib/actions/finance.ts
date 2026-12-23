@@ -12,6 +12,8 @@ import { gatewayForAttempt } from "../payment-accounts";
 import { postRefund, refundAttempt, reverseReceipt, sendRefund } from "../online-payments";
 import { getSetting, saveSetting } from "../settings";
 import { pkr } from "../format";
+import { FEE_KINDS } from "../fee-periods";
+import { feesDue, invoiceLines } from "../fee-run";
 import { closedThrough } from "../month-close";
 import { schoolClock } from "../school-filters";
 import { safePath } from "@/lib/safe-path";
@@ -63,28 +65,32 @@ export async function reversePayment(paymentId: number, form: FormData) {
 }
 
 // ── Invoices ────────────────────────────────────────────────────────────
+const billingForm = (form: FormData) => {
+  const d = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), due_day: z.coerce.number().int().min(1).max(28) }).safeParse(Object.fromEntries(form));
+  return d.success ? { ...d.data, kinds: FEE_KINDS.filter((k) => form.getAll("kinds").includes(k)) } : null;
+};
+
+/** Shows what a run would bill, on the invoices page, before anything is written. */
+export async function previewInvoices(form: FormData) {
+  await fin();
+  const d = billingForm(form);
+  redirect(d ? `/accountant/invoices?preview=${d.month}&due=${d.due_day}&kinds=${d.kinds.join(",")}` : "/accountant/invoices?error=month");
+}
+
 export async function generateInvoices(form: FormData) {
   const user = await fin();
-  const d = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), due_day: z.coerce.number().int().min(1).max(28) }).safeParse(Object.fromEntries(form));
-  if (!d.success) redirect("/accountant/invoices?error=month");
-  const [y, m] = d.data.month.split("-").map(Number);
-  const period = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-  const due = `${d.data.month}-${String(d.data.due_day).padStart(2, "0")}`;
+  const d = billingForm(form);
+  if (!d) redirect("/accountant/invoices?error=month");
+  if (!d.kinds.length) redirect("/accountant/invoices?error=kinds");
+  const due = `${d.month}-${String(d.due_day).padStart(2, "0")}`;
   const made: number[] = [], { today } = await schoolClock(user.schoolId);
-  const n = await heavyWork(() => sql.begin(async (tx) => {
-    // One run at a time per school, so two clicks or two accountants can't bill a month twice. Students who already have an invoice
-    // for the month, for example from their admission, are left out, and a later run only adds those who joined since.
+  const { n, period } = await heavyWork(() => sql.begin(async (tx) => {
+    // One run at a time per school, so two clicks or two accountants can't bill a month twice. What a student was already billed for,
+    // for example at admission, is left out, and a later run only adds what is missing.
     await tx`select pg_advisory_xact_lock(hashtext('schoolpay.invoice_run'), ${user.schoolId})`;
-    const rows = await tx<{ student_id: number; amount: number; discount: number; lines: { d: string; a: number }[] }[]>`
-      select s.id as student_id, sum(f.amount)::float as amount,
-        round(sum(f.amount) * coalesce((select max(c.percent) from concessions c where c.student_id = s.id and c.status = 'approved'), 0) / 100)::float as discount,
-        json_agg(json_build_object('d', f.name, 'a', f.amount)) as lines
-      from students s join sections se on se.id = s.section_id join fee_structures f on f.class_id = se.class_id and f.frequency = 'monthly'
-      where s.school_id = ${user.schoolId} and s.status = 'active'
-        and not exists (select 1 from invoices i where i.student_id = s.id and i.school_id = s.school_id and i.period = ${period} and i.status <> 'void')
-      group by s.id order by s.id`;
-    if (!rows.length) return -1;
-    const numbers = await tx<{ no: string }[]>`select next_invoice_no(${y}) as no from generate_series(1, ${rows.length})`;
+    const { rows, period } = await feesDue(tx, user.schoolId, d.month, d.kinds);
+    if (!rows.length) return { n: -1, period };
+    const numbers = await tx<{ no: string }[]>`select next_invoice_no(${Number(d.month.slice(0, 4))}) as no from generate_series(1, ${rows.length})`;
     // Insert in batches (one round trip per 1,000 students) instead of one query per invoice and line.
     const nos = new Map(rows.map((r, i) => [r.student_id, numbers[i].no]));
     for (let i = 0; i < rows.length; i += 1000) {
@@ -94,10 +100,10 @@ export async function generateInvoices(form: FormData) {
       })))} returning id, student_id`;
       made.push(...ids.map((x) => x.id));
       const byStudent = new Map(ids.map((x) => [x.student_id, x.id]));
-      const lines = chunk.flatMap((r) => r.lines.map((l) => ({ invoice_id: byStudent.get(r.student_id)!, description: l.d, amount: l.a })));
+      const lines = chunk.flatMap((r) => invoiceLines(byStudent.get(r.student_id)!, r.lines));
       for (let j = 0; j < lines.length; j += 5000) await tx`insert into invoice_lines ${tx(lines.slice(j, j + 5000))}`;
     }
-    return rows.length;
+    return { n: rows.length, period };
   }));
   if (n < 0) redirect(`/accountant/invoices?error=exists&period=${encodeURIComponent(period)}`);
   // tell every family that the voucher is out (one alert per child)
@@ -149,27 +155,42 @@ export async function createExpense(form: FormData) {
   redirect(`/accountant/expenses?submitted=${e.id}`);
 }
 
-/** Approve needs a second person when the submitter approves their own request above PKR 50,000. */
+/** Above the school's limit an accountant can't approve their own expense: another person or the school admin does. */
 export async function decideExpense(id: number, decision: "approved" | "rejected", form: FormData) {
   const user = await fin();
   const note = String(form.get("note") ?? "").trim().slice(0, 200);
   const [e] = await sql<{ submitted_by: number | null; amount: number }[]>`select submitted_by, amount::float from expenses where id = ${id} and school_id = ${user.schoolId} and status = 'pending'`;
   if (!e) redirect("/accountant/expenses");
-  if (decision === "approved" && e.submitted_by === user.id && e.amount > 50000 && user.role !== "school_admin") redirect(`/accountant/expenses?error=self&id=${id}`);
+  const { expenseSelfLimit } = await getSetting(user.schoolId, "approvals");
+  if (decision === "approved" && e.submitted_by === user.id && e.amount > expenseSelfLimit && user.role !== "school_admin") redirect(`/accountant/expenses?error=self&id=${id}`);
   if (decision === "rejected" && note.length < 3) redirect(`/accountant/expenses?error=note&id=${id}`);
-  await sql`update expenses set status = ${decision}, approved_by = ${user.id}, decision_note = ${note} where id = ${id}`;
+  const [done] = await sql`update expenses set status = ${decision}, approved_by = ${user.id}, decision_note = ${note} where id = ${id} and school_id = ${user.schoolId} and status = 'pending' returning id`;
+  if (!done) redirect("/accountant/expenses");
   await audit(user, `expense.${decision}`, "expense", id, { note });
   redirect(`/accountant/expenses?${decision}=${id}`);
 }
 
 export async function payExpense(id: number) {
   const user = await fin();
-  const [e] = await sql<{ amount: number; method: string; vendor: string; category: string }[]>`update expenses set status = 'paid' where id = ${id} and school_id = ${user.schoolId} and status = 'approved' returning amount::float, method, vendor, category`;
-  if (e) {
-    await sql`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, school_today(${user.schoolId}), ${`${e.category} · ${e.vendor}`}, 'out', ${e.amount}, ${e.method === "cash" ? "cash" : "bank"}, 'expense', ${id}, ${user.id})`;
-    await audit(user, "expense.paid", "expense", id, { amount: e.amount });
-  }
+  const e = await sql.begin(async (tx) => {
+    const [row] = await tx<{ amount: number; method: string; vendor: string; category: string }[]>`update expenses set status = 'paid' where id = ${id} and school_id = ${user.schoolId} and status = 'approved' returning amount::float, method, vendor, category`;
+    if (row) await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${user.schoolId}, school_today(${user.schoolId}), ${`${row.category} · ${row.vendor}`}, 'out', ${row.amount}, ${row.method === "cash" ? "cash" : "bank"}, 'expense', ${id}, ${user.id})`;
+    return row;
+  });
+  if (!e) redirect("/accountant/expenses");
+  await audit(user, "expense.paid", "expense", id, { amount: e.amount });
   redirect(`/accountant/expenses?paid=${id}`);
+}
+
+/** How much an accountant may approve alone. Set by the school admin. */
+export async function saveApprovalLimits(form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const d = z.object({ expense: z.coerce.number().min(0).max(50_000_000), concession: z.coerce.number().min(0).max(100) }).safeParse(Object.fromEntries(form));
+  if (!d.success) redirect("/accountant/expenses?error=limits");
+  const limits = { expenseSelfLimit: d.data.expense, concessionSelfPercent: d.data.concession };
+  await saveSetting(user.schoolId, "approvals", limits);
+  await audit(user, "finance.approval_limits_saved", "school", user.schoolId, limits, "warning");
+  redirect("/accountant/expenses?limits=1");
 }
 
 // ── Reconciliation ──────────────────────────────────────────────────────
@@ -273,7 +294,7 @@ export async function requestConcession(form: FormData) {
   if (!d.success) redirect(`/accountant/concessions?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
   const [s] = await sql<{ id: number }[]>`select id from students where school_id = ${user.schoolId} and admission_no = ${adm} and status = 'active'`;
   if (!s) redirect("/accountant/concessions?error=student");
-  const auto = user.role === "school_admin" || d.data.percent <= 25;
+  const auto = user.role === "school_admin" || d.data.percent <= (await getSetting(user.schoolId, "approvals")).concessionSelfPercent;
   await sql`insert into concessions (school_id, student_id, kind, percent, reason, status, approved_by) values (${user.schoolId}, ${s.id}, ${d.data.kind}, ${d.data.percent}, ${d.data.reason}, ${auto ? "approved" : "pending"}, ${auto ? user.id : null})`;
   await audit(user, "concession.requested", "student", adm, { ...d.data, auto });
   redirect(`/accountant/concessions?${auto ? "approved" : "pending"}=1`);

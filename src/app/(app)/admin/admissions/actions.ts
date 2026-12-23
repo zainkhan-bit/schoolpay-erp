@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { FEE_KINDS } from "@/lib/fee-periods";
+import { feesDue, invoiceLines } from "@/lib/fee-run";
+import { schoolClock } from "@/lib/school-filters";
 import { checkLimit } from "@/lib/subscription";
 import { queueDirect } from "@/lib/delivery";
 
@@ -41,6 +44,7 @@ export async function approveApplication(ref: string) {
   if (pending.n > 0) redirect(`/admin/admissions/${ref}?error=checks`);
   if (!(await checkLimit(user.schoolId, "students")).ok) redirect(`/admin/admissions/${ref}?error=plan_limit`);
 
+  const { today } = await schoolClock(user.schoolId);
   const studentId = await sql.begin(async (tx) => {
     // Claim the application first so a double click or a second admin can't enrol the same child twice,
     // and number admissions under a per-school lock so two approvals at once can't collide.
@@ -64,17 +68,14 @@ export async function approveApplication(ref: string) {
       values (${user.schoolId}, '', (select coalesce(max(roll_no), 0) + 1 from students where section_id = ${section?.id ?? null}),
         ${a.student_name}, ${a.gender}, ${a.date_of_birth}, ${section?.id ?? null}, ${guardianId}, ${a.address}) returning id`;
     await tx`update applications set student_id = ${st.id} where id = ${a.id}`;
-    // first fee invoice: this month's tuition from the fee structure
-    const lines = await tx<{ name: string; amount: number }[]>`
-      select name, amount from fee_structures where school_id = ${user.schoolId} and class_id = ${a.applying_class_id} and frequency in ('monthly','once','yearly')`;
-    const total = lines.reduce((s, l) => s + Number(l.amount), 0);
-    if (total > 0) {
+    // The first invoice: this month's fees, the current term's and year's, and the one-time ones.
+    const { rows: [fees], period } = await feesDue(tx, user.schoolId, today.slice(0, 7), FEE_KINDS, { studentId: st.id, classId: a.applying_class_id });
+    if (fees) {
       const [inv] = await tx<{ id: number }[]>`
-        insert into invoices (school_id, student_id, invoice_no, period, issued_on, due_on, amount, status)
-        values (${user.schoolId}, ${st.id}, 'INV-' || lpad(nextval(pg_get_serial_sequence('invoices','id'))::text, 6, '0'),
-          to_char(school_today(${user.schoolId}), 'FMMonth YYYY'), school_today(${user.schoolId}), school_today(${user.schoolId}) + 10, ${total}, 'unpaid') returning id`;
+        insert into invoices (school_id, student_id, invoice_no, period, issued_on, due_on, amount, discount, status)
+        values (${user.schoolId}, ${st.id}, next_invoice_no(${Number(today.slice(0, 4))}), ${period}, ${today}, ${today}::date + 10, ${fees.amount}, ${fees.discount}, 'unpaid') returning id`;
       await tx`update applications set initial_invoice_id = ${inv.id} where id = ${a.id}`;
-      for (const l of lines) await tx`insert into invoice_lines (invoice_id, description, amount) values (${inv.id}, ${l.name}, ${l.amount})`;
+      await tx`insert into invoice_lines ${tx(invoiceLines(inv.id, fees.lines))}`;
     }
     return st.id;
   });

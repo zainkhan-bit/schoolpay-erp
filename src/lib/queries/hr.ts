@@ -67,17 +67,16 @@ export async function getRunSlips(runId: number, q?: string) {
   const like = q ? `%${q}%` : null;
   return sql<SlipRow[]>`
     select p.id, e.id as employee_id, e.name, e.employee_no, e.designation, e.department, p.basic, p.allowances, p.deductions, p.net, p.status,
-      e.status = 'on_leave' as on_leave,
-      (select count(*) from staff_attendance sa where sa.employee_id = e.id and sa.status = 'absent' and sa.on_date > current_date - 30)::int as absences
+      e.status = 'on_leave' as on_leave, p.absence_days as absences
     from payslips p join employees e on e.id = p.employee_id where p.run_id = ${runId}
       ${like ? sql`and (e.name ilike ${like} or e.employee_no ilike ${like})` : sql``}
     order by (p.status = 'held') desc, e.name`;
 }
 
 export async function getPayslip(id: number) {
-  const [s] = await sql<(SlipRow & { period: string; run_status: string; paid_on: string | null; school_id: number; school: string; user_id: number | null; cnic: string; joined_on: string })[]>`
-    select p.id, e.id as employee_id, e.name, e.employee_no, e.designation, e.department, p.basic, p.allowances, p.deductions, p.net, p.status, false as on_leave, 0 as absences,
-      r.period, r.status as run_status, r.paid_on::text, r.school_id, sc.name as school, e.user_id, e.cnic, e.joined_on::text
+  const [s] = await sql<(SlipRow & { tax: number; absence_deduction: number; period: string; run_status: string; paid_on: string | null; school_id: number; school: string; user_id: number | null; cnic: string; joined_on: string })[]>`
+    select p.id, e.id as employee_id, e.name, e.employee_no, e.designation, e.department, p.basic, p.allowances, p.deductions, p.net, p.status, false as on_leave, p.absence_days as absences, p.tax::float, p.absence_deduction::float,
+      r.period, r.status as run_status, coalesce(p.paid_on, case when p.status = 'paid' then r.paid_on end)::text as paid_on, r.school_id, sc.name as school, e.user_id, e.cnic, e.joined_on::text
     from payslips p join payroll_runs r on r.id = p.run_id join employees e on e.id = p.employee_id join schools sc on sc.id = r.school_id
     where p.id = ${id}`;
   return s;

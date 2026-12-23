@@ -10,6 +10,7 @@ import { getSetting } from "@/lib/settings";
 import { saveLateFee } from "@/lib/actions/finance";
 import { SubmitButton } from "@/components/ui/submit";
 import { sql } from "@/lib/db";
+import { termCount } from "@/lib/fee-periods";
 import { pkr } from "@/lib/format";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 
@@ -26,10 +27,11 @@ export default async function FeeStructure({ searchParams }: PageProps<"/account
     from classes c where c.school_id = ${user.schoolId} order by c.grade_level`;
   const cls = classes.find((c) => c.id === Number(sp.class)) ?? classes[0];
   const lines = await sql<{ id: number; name: string; amount: number; frequency: keyof typeof FREQ }[]>`select id, name, amount::float, frequency from fee_structures where class_id = ${cls.id} and school_id = ${user.schoolId} order by frequency, name`;
-  const yearly = lines.reduce((a, l) => a + l.amount * (l.frequency === "monthly" ? 12 : l.frequency === "termly" ? 3 : 1), 0);
+  const [year] = await sql<{ terms: string }[]>`select terms from academic_years where school_id = ${user.schoolId} and is_current order by starts_on desc limit 1`;
+  const yearly = lines.reduce((a, l) => a + l.amount * (l.frequency === "monthly" ? 12 : l.frequency === "termly" ? termCount(year?.terms ?? "") : l.frequency === "once" ? 0 : 1), 0);
   return (
     <>
-      <PageHeader title="Fee structure" subtitle="Fee heads per class. Monthly heads are billed when invoices are generated." />
+      <PageHeader title="Fee structure" subtitle="Fee heads per class. An invoice run bills monthly heads each month, term heads once a term, yearly heads once a year and one-time heads to new students." />
       {sp.saved && <div className="mb-4"><Notice>Fee head saved. It applies to the next invoices you generate.</Notice></div>}
       {sp.removed && <div className="mb-4"><Notice>Fee head removed.</Notice></div>}
       {sp.error === "late_fee" && <div className="mb-4"><Notice tone="coral">Late fee must be 0–100,000 and the grace period 0–90 days.</Notice></div>}

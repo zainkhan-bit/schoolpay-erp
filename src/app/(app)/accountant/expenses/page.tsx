@@ -6,14 +6,15 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { StatCard } from "@/components/ui/stat";
 import { Tabs } from "@/components/ui/tabs";
-import { createExpense, decideExpense, payExpense } from "@/lib/actions/finance";
+import { createExpense, decideExpense, payExpense, saveApprovalLimits } from "@/lib/actions/finance";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dayMonth, pkr, todayISO } from "@/lib/format";
+import { getSetting } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Expenses · School Pay" };
 const CATEGORIES = ["Utilities", "Academics", "Transport fuel", "Maintenance", "Stationery", "IT & software", "Events", "Sports", "Cleaning", "Library", "Office"];
-const ERR: Record<string, string> = { category: "Choose a category.", vendor: "Enter the vendor.", amount: "Enter an amount.", spent_on: "Choose the date.", self: "Expenses over PKR 50,000 need approval from someone other than the requester.", note: "Give a reason when rejecting." };
+const ERR: Record<string, string> = { category: "Choose a category.", vendor: "Enter the vendor.", amount: "Enter an amount.", spent_on: "Choose the date.", self: "This expense is above the amount an accountant may approve alone. Someone other than the requester has to approve it.", limits: "Enter an amount and a percentage from 0 to 100.", note: "Give a reason when rejecting." };
 const TONE: Record<string, "amber" | "blue" | "mint" | "coral"> = { pending: "amber", approved: "blue", paid: "mint", rejected: "coral" };
 
 export default async function ExpensesPage({ searchParams }: PageProps<"/accountant/expenses">) {
@@ -21,16 +22,17 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/account
   const sp = await searchParams;
   const status = (["pending", "approved", "paid", "rejected", "all"] as const).find((s) => s === sp.status) ?? "all";
   const [k] = await sql<{ month: number; month_n: number; pending: number; pending_n: number; salaries: number; last: number }[]>`
-    select coalesce(sum(amount) filter (where spent_on >= date_trunc('month', current_date) and status <> 'rejected'),0)::float as month,
-      count(*) filter (where spent_on >= date_trunc('month', current_date) and status <> 'rejected')::int as month_n,
+    select coalesce(sum(amount) filter (where spent_on >= date_trunc('month', current_date) and status <> 'rejected' and category <> 'Salaries'),0)::float as month,
+      count(*) filter (where spent_on >= date_trunc('month', current_date) and status <> 'rejected' and category <> 'Salaries')::int as month_n,
       coalesce(sum(amount) filter (where status = 'pending'),0)::float as pending, count(*) filter (where status = 'pending')::int as pending_n,
       (select coalesce(sum(ps.net),0) from payslips ps join payroll_runs r on r.id = ps.run_id where r.school_id = ${user.schoolId} and r.created_at >= date_trunc('month', now()) - interval '1 month')::float as salaries,
-      coalesce(sum(amount) filter (where spent_on >= date_trunc('month', current_date) - interval '1 month' and spent_on < date_trunc('month', current_date) and status <> 'rejected'),0)::float as last
+      coalesce(sum(amount) filter (where spent_on >= date_trunc('month', current_date) - interval '1 month' and spent_on < date_trunc('month', current_date) and status <> 'rejected' and category <> 'Salaries'),0)::float as last
     from expenses where school_id = ${user.schoolId}`;
   const rows = await sql<{ id: number; category: string; vendor: string; description: string; amount: number; spent_on: string; method: string; status: string; decision_note: string; by: string | null }[]>`
     select e.id, e.category, e.vendor, e.description, e.amount::float, e.spent_on::text, e.method, e.status, e.decision_note, u.name as by
     from expenses e left join users u on u.id = e.submitted_by where e.school_id = ${user.schoolId} ${status === "all" ? sql`` : sql`and e.status = ${status}`}
     order by e.status = 'pending' desc, e.spent_on desc, e.id desc limit 60`;
+  const limits = await getSetting(user.schoolId, "approvals");
   const variance = k.last ? ((k.month - k.last) / k.last) * 100 : 0;
   const total = k.month + k.salaries;
   return (
@@ -40,6 +42,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/account
       {sp.submitted && <div className="mb-4"><Notice>Expense submitted for approval.</Notice></div>}
       {sp.approved && <div className="mb-4"><Notice>Expense approved. Pay it when the voucher is ready.</Notice></div>}
       {sp.rejected && <div className="mb-4"><Notice>Expense rejected.</Notice></div>}
+      {sp.limits && <div className="mb-4"><Notice>Approval limits saved.</Notice></div>}
       {sp.paid && <div className="mb-4"><Notice>Expense paid and posted to the cash book.</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="This month" value={pkr(k.month, { compact: true })} note={`${k.month_n} expenses`} />
@@ -72,6 +75,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/account
             ))}
           </ul>
         </Card>
+        <div className="space-y-6">
         <Card className="h-fit p-6" id="new">
           <CardHeader title="New expense" subtitle="Goes to approval before payment" />
           <form action={createExpense} className="mt-4 space-y-3">
@@ -86,6 +90,17 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/account
             <Button className="w-full">Submit expense</Button>
           </form>
         </Card>
+        {user.role === "school_admin" && (
+          <Card className="p-6">
+            <CardHeader title="Approval limits" subtitle="What an accountant may approve without a second person. 0 means never." />
+            <form action={saveApprovalLimits} className="mt-4 space-y-3">
+              <FormField label="Own expense, up to (PKR)" name="expense"><Input id="expense" name="expense" type="number" min={0} defaultValue={limits.expenseSelfLimit} required /></FormField>
+              <FormField label="Concession, up to (%)" name="concession"><Input id="concession" name="concession" type="number" min={0} max={100} defaultValue={limits.concessionSelfPercent} required /></FormField>
+              <Button size="sm" variant="secondary">Save limits</Button>
+            </form>
+          </Card>
+        )}
+        </div>
       </div>
     </>
   );

@@ -17,6 +17,10 @@ export const DEFAULTS = {
     /** Printed on fee vouchers and shown when no payment method is available. */
     paymentInstructions: string;
   },
+  /** Taken from every salary besides unpaid absences. 0 until the school sets it: tax and EOBI depend on the person and the year. */
+  payroll: { deductionPercent: 0, deductionLabel: "Income tax & EOBI", absenceDeduction: true } as { deductionPercent: number; deductionLabel: string; absenceDeduction: boolean },
+  /** What an accountant may approve alone. Anything above needs the school admin (or, for an expense, another person). 0 = always. */
+  approvals: { expenseSelfLimit: 50_000, concessionSelfPercent: 25 } as { expenseSelfLimit: number; concessionSelfPercent: number },
   identity: { admissionFormat: "ADM-{SEQ}" } as { admissionFormat: string },
   security: { mfaRequiredRoles: ["school_admin"], sessionTimeoutMinutes: 30, passwordMinLength: 10, ipAllowlist: [], retentionYears: 7, automaticRetention: false } as Security,
 };

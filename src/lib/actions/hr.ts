@@ -11,7 +11,9 @@ import { ensureInstitutionalEmail } from "@/lib/identity";
 import { checkLimit } from "@/lib/subscription";
 import { emailInvite } from "@/lib/mailer";
 import { loginRolesFor } from "@/lib/login-roles";
+import { bookSalaries, payrollMonths, writeSlips } from "@/lib/payroll";
 import { safePath } from "@/lib/safe-path";
+import { getSetting, saveSetting } from "@/lib/settings";
 
 const HR = ["school_admin", "hr_officer"] as const;
 const back = (form: FormData, fallback: string) => {
@@ -24,14 +26,14 @@ async function notifyEmployee(employeeId: number, title: string, body: string, l
   if (e?.user_id) await sql`insert into notifications (user_id, title, body, link) values (${e.user_id}, ${title}, ${body}, ${link})`;
 }
 
-/** Slip level: approve (pending in an approved run), hold or release. */
+/** Hold a payslip, or release it. A payslip released after its run was paid is then paid on its own. */
 export async function setSlipStatus(slipId: number, status: "pending" | "held", form: FormData) {
   const user = await requireSchoolUser([...HR]);
-  const [s] = await sql`select p.id from payslips p join payroll_runs r on r.id = p.run_id where p.id = ${slipId} and r.school_id = ${user.schoolId} and p.status <> 'paid'`;
-  if (s) {
-    await sql`update payslips set status = ${status} where id = ${slipId}`;
-    await audit(user, status === "held" ? "payroll.slip_held" : "payroll.slip_released", "payslip", slipId);
-  }
+  const [s] = await sql`
+    update payslips p set status = ${status} from payroll_runs r, employees e
+    where p.id = ${slipId} and r.id = p.run_id and e.id = p.employee_id and r.school_id = ${user.schoolId} and p.status <> 'paid'
+      and (${user.role === "school_admin"} or e.user_id is distinct from ${user.id}) returning p.id`;
+  if (s) await audit(user, status === "held" ? "payroll.slip_held" : "payroll.slip_released", "payslip", slipId);
   revalidatePath("/admin/payroll");
   redirect(back(form, "/admin/payroll"));
 }
@@ -39,8 +41,8 @@ export async function setSlipStatus(slipId: number, status: "pending" | "held", 
 /** Principal approval of the whole run (only the school admin can approve). */
 export async function approveRun(runId: number, form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
-  await sql`update payroll_runs set status = 'approved', approved_by = ${user.id} where id = ${runId} and school_id = ${user.schoolId} and status = 'draft'`;
-  await audit(user, "payroll.run_approved", "payroll_run", runId);
+  const [r] = await sql`update payroll_runs set status = 'approved', approved_by = ${user.id} where id = ${runId} and school_id = ${user.schoolId} and status = 'draft' returning id`;
+  if (r) await audit(user, "payroll.run_approved", "payroll_run", runId);
   revalidatePath("/admin/payroll");
   redirect(withParam(back(form, "/admin/payroll"), "approved=1"));
 }
@@ -53,18 +55,10 @@ export async function payRun(runId: number, form: FormData) {
     const [r] = await tx<{ period: string }[]>`select period from payroll_runs
       where id = ${runId} and school_id = ${user.schoolId} and status = 'approved' for update`;
     if (!r) return false;
-    const [{ total, count }] = await tx<{ total: number; count: number }[]>`
-      with u as (update payslips set status = 'paid' where run_id = ${runId} and status = 'pending' returning net) select coalesce(sum(net), 0)::float as total, count(*)::int as count from u`;
-    if (!count) return false;
-    await tx`update payroll_runs set status = 'paid', paid_on = current_date where id = ${runId}`;
-    const [ex] = await tx<{ id: number }[]>`
-      insert into expenses (school_id, category, vendor, description, amount, spent_on, method, status, submitted_by, approved_by)
-      values (${user.schoolId}, 'Salaries', 'Staff payroll', ${`Salaries ${r.period}`}, ${total}, current_date, 'bank', 'paid', ${user.id}, ${user.id}) returning id`;
-    await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-      values (${user.schoolId}, school_today(${user.schoolId}), ${`Salaries ${r.period}`}, 'out', ${total}, 'bank', 'expense', ${ex.id}, ${user.id})`;
-    await tx`insert into notifications (user_id, title, body, link)
-      select e.user_id, 'Salary recorded', ${`Your payslip for ${r.period} is ready.`}, '/payslips/' || p.id
-      from payslips p join employees e on e.id = p.employee_id where p.run_id = ${runId} and p.status = 'paid' and e.user_id is not null`;
+    const paid = await tx<{ id: number; net: number }[]>`update payslips set status = 'paid', paid_on = school_today(${user.schoolId}) where run_id = ${runId} and status = 'pending' returning id, net::float`;
+    if (!paid.length) return false;
+    await tx`update payroll_runs set status = 'paid', paid_on = school_today(${user.schoolId}) where id = ${runId}`;
+    await bookSalaries(tx, user.schoolId, user.id, `Salaries ${r.period}`, r.period, paid.reduce((a, p) => a + p.net, 0), paid.map((p) => p.id));
     return true;
   });
   if (!recorded) redirect(withParam(back(form, "/admin/payroll"), "error=approve"));
@@ -73,22 +67,67 @@ export async function payRun(runId: number, form: FormData) {
   redirect(withParam(back(form, "/admin/payroll"), "paid=1"));
 }
 
-/** Create next month's draft run from active staff; unpaid absences in the last 30 days are deducted at basic/30 a day. */
+/** Pay one payslip that was on hold when its run was paid, with an expense and a cash-book entry of its own. */
+export async function paySlip(slipId: number, form: FormData) {
+  const user = await requireSchoolUser([...HR, "accountant"]);
+  await requirePermission(user, "payroll.approve");
+  const paid = await sql.begin(async (tx) => {
+    const [p] = await tx<{ net: number; period: string; name: string }[]>`
+      update payslips p set status = 'paid', paid_on = school_today(${user.schoolId}) from payroll_runs r, employees e
+      where p.id = ${slipId} and p.status = 'pending' and r.id = p.run_id and r.school_id = ${user.schoolId} and r.status = 'paid' and e.id = p.employee_id
+        and (${user.role === "school_admin"} or e.user_id is distinct from ${user.id})
+      returning p.net::float, r.period, e.name`;
+    if (p) await bookSalaries(tx, user.schoolId, user.id, `Salary ${p.period} · ${p.name}`, p.period, p.net, [slipId]);
+    return p;
+  });
+  if (!paid) redirect(withParam(back(form, "/admin/payroll"), "error=slip"));
+  await audit(user, "payroll.slip_paid", "payslip", slipId, { amount: paid.net }, "warning");
+  revalidatePath("/admin/payroll");
+  redirect(withParam(back(form, "/admin/payroll"), "slip_paid=1"));
+}
+
+/** Create a month's draft run from the staff who worked in it. Future months can't be prepared: their attendance doesn't exist yet. */
 export async function generateRun(form: FormData) {
   const user = await requireSchoolUser([...HR]);
-  const [p] = await sql<{ period: string }[]>`
-    select to_char(coalesce((select max(to_date(period, 'FMMonth YYYY')) from payroll_runs where school_id = ${user.schoolId}) + interval '1 month', date_trunc('month', current_date)), 'FMMonth YYYY') as period`;
-  const [run] = await sql<{ id: number }[]>`insert into payroll_runs (school_id, period) values (${user.schoolId}, ${p.period}) on conflict do nothing returning id`;
-  if (!run) redirect(withParam(back(form, "/admin/payroll"), "error=exists"));
-  await sql`
-    insert into payslips (run_id, employee_id, basic, allowances, deductions, net)
-    select ${run.id}, e.id, e.basic_salary, e.allowances, d.ded, e.basic_salary + e.allowances - d.ded
-    from employees e cross join lateral (
-      select round(e.basic_salary * 0.05 + e.basic_salary / 30 * (select count(*) from staff_attendance sa where sa.employee_id = e.id and sa.status = 'absent' and sa.on_date > current_date - 30)) as ded) d
-    where e.school_id = ${user.schoolId} and e.status <> 'resigned'`;
-  await audit(user, "payroll.run_generated", "payroll_run", run.id, { period: p.period });
+  const url = back(form, "/admin/payroll"), months = await payrollMonths(user.schoolId);
+  const asked = String(form.get("month") ?? ""), month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : months.next;
+  if (!month || month > months.current) redirect(withParam(url, "error=future"));
+  const rules = await getSetting(user.schoolId, "payroll");
+  const run = await sql.begin(async (tx) => {
+    const [r] = await tx<{ id: number; period: string }[]>`
+      insert into payroll_runs (school_id, period) values (${user.schoolId}, to_char(${`${month}-01`}::date, 'FMMonth YYYY')) on conflict do nothing returning id, period`;
+    if (r) await writeSlips(tx, user.schoolId, r.id, month, rules);
+    return r;
+  });
+  if (!run) redirect(withParam(url, "error=exists"));
+  await audit(user, "payroll.run_generated", "payroll_run", run.id, { period: run.period });
   revalidatePath("/admin/payroll");
-  redirect(withParam(back(form, "/admin/payroll").replace(/run=\d+/, ""), `run=${run.id}&generated=1`));
+  redirect(withParam(url.replace(/run=\d+/, ""), `run=${run.id}&generated=1`));
+}
+
+/** Work a draft out again after attendance, salaries or the payroll rules changed. */
+export async function recalculateRun(runId: number, form: FormData) {
+  const user = await requireSchoolUser([...HR]);
+  const rules = await getSetting(user.schoolId, "payroll");
+  const done = await sql.begin(async (tx) => {
+    const [r] = await tx<{ month: string }[]>`select to_char(to_date(period, 'FMMonth YYYY'), 'YYYY-MM') as month from payroll_runs where id = ${runId} and school_id = ${user.schoolId} and status = 'draft' for update`;
+    if (r) await writeSlips(tx, user.schoolId, runId, r.month, rules);
+    return !!r;
+  });
+  if (done) await audit(user, "payroll.run_recalculated", "payroll_run", runId);
+  revalidatePath("/admin/payroll");
+  redirect(withParam(back(form, "/admin/payroll"), done ? "recalculated=1" : "error=draft"));
+}
+
+/** What is taken from salaries besides absences. Applies to drafts made or recalculated from now on. */
+export async function savePayrollRules(form: FormData) {
+  const user = await requireSchoolUser(["school_admin"]);
+  const d = z.object({ percent: z.coerce.number().min(0).max(50), label: z.string().trim().min(3).max(40) }).safeParse(Object.fromEntries(form));
+  if (!d.success) redirect("/admin/payroll?error=rules");
+  const rules = { deductionPercent: d.data.percent, deductionLabel: d.data.label, absenceDeduction: form.get("absence") === "on" };
+  await saveSetting(user.schoolId, "payroll", rules);
+  await audit(user, "payroll.rules_saved", "school", user.schoolId, rules, "warning");
+  redirect("/admin/payroll?rules=1");
 }
 
 export async function decideLeave(id: number, decision: "approved" | "rejected", form: FormData) {
