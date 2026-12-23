@@ -10,6 +10,7 @@ export { hashToken, SESSION_COOKIE };
 import { kickDeliveries } from "./delivery";
 import { roleConfig, type Role } from "./roles";
 import { effectiveSubscription, type SubscriptionState } from "./subscription-core";
+import { todayISO } from "./format";
 
 const SESSION_DAYS = 7;
 /** Wrong passwords for one account from one network before that network has to wait. */
@@ -101,7 +102,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     locale: row.locale,
     subscription: row.subscription,
     ...(() => {
-      const e = effectiveSubscription({ status: row.subscription, renewsOn: row.renews_on, graceDays: row.grace_days ?? 7, schoolStatus: row.school_status, today: new Date().toISOString().slice(0, 10) });
+      const e = effectiveSubscription({ status: row.subscription, renewsOn: row.renews_on, graceDays: row.grace_days ?? 7, schoolStatus: row.school_status, today: todayISO() });
       return { subscriptionState: e.state, readOnly: row.school_id !== null && e.readOnly };
     })(),
   };

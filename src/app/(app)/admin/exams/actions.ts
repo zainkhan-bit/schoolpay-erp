@@ -18,14 +18,14 @@ export async function createExam(form: FormData) {
   const final = form.get("is_final") === "on";
   const e = await sql.begin(async (tx) => {
     const [row] = await tx<{ id: number }[]>`insert into exams (school_id, name, term, starts_on, ends_on, is_final) values (${user.schoolId}, ${d.data.name}, ${d.data.term}, ${d.data.starts_on}, ${d.data.ends_on}, ${final}) returning id`;
+    // a blank sheet for every student and subject they take
+    await tx`
+      insert into exam_marks (exam_id, student_id, subject_id, max_marks)
+      select ${row.id}, s.id, ss.subject_id, ${d.data.max_marks} from students s join section_subjects ss on ss.section_id = s.section_id
+      where s.school_id = ${user.schoolId} and s.status = 'active'`;
     return row;
   }).catch((err: { code?: string }) => { if (err.code === "23505" && final) return null; throw err; });
   if (!e) redirect("/admin/exams?error=final");
-  // a blank sheet for every student and subject they take
-  await sql`
-    insert into exam_marks (exam_id, student_id, subject_id, max_marks)
-    select ${e.id}, s.id, ss.subject_id, ${d.data.max_marks} from students s join section_subjects ss on ss.section_id = s.section_id
-    where s.school_id = ${user.schoolId} and s.status = 'active'`;
   await audit(user, "exam.created", "exam", e.id, { name: d.data.name, final });
   revalidatePath("/admin/exams");
   redirect(`/admin/exams?exam=${e.id}&created=1`);

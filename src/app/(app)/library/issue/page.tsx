@@ -10,7 +10,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { saveLibraryRules, issueBook, renewLoan, returnLoan } from "@/lib/actions/library";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dayMonth, pkr } from "@/lib/format";
+import { dayMonth, pkr, todayISO } from "@/lib/format";
 import { findMembers, getLibraryStats, listBooks, listLoans } from "@/lib/queries/library";
 import { can } from "@/lib/permissions";
 import { getSetting } from "@/lib/settings";
@@ -70,7 +70,7 @@ export default async function IssueReturnPage({ searchParams }: PageProps<"/libr
                   <tr key={l.id} className="border-b border-line last:border-0">
                     <td className="px-4 py-3"><Link className="font-bold text-ink hover:text-brand" href={`/library/issue?member=${l.kind}-${l.student_id ?? l.employee_id}`}>{l.member_ref} · {l.member.split(" ")[0]}</Link></td>
                     <td>{l.title}</td><td className="text-muted">{dayMonth(l.due_on)}</td>
-                    <td>{l.returned_on ? <Badge tone="gray">{l.fine > 0 ? `Returned · ${pkr(l.fine)}` : "Returned"}</Badge> : l.days_late ? <Badge tone="coral">Overdue · {pkr(l.days_late * rules.finePerDay)}</Badge> : l.due_on === new Date().toISOString().slice(0, 10) ? <Badge tone="amber">Due today</Badge> : <Badge tone="blue">Issued</Badge>}</td>
+                    <td>{l.returned_on ? <Badge tone="gray">{l.fine > 0 ? `Returned · ${pkr(l.fine)}` : "Returned"}</Badge> : l.days_late ? <Badge tone="coral">Overdue · {pkr(l.days_late * rules.finePerDay)}</Badge> : l.due_on === todayISO() ? <Badge tone="amber">Due today</Badge> : <Badge tone="blue">Issued</Badge>}</td>
                     <td className="px-4 text-right">
                       {!l.returned_on && (
                         <div className="flex items-center justify-end gap-3">

@@ -8,6 +8,7 @@ import { audit, requireSchoolUser } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { sql } from "@/lib/db";
 import { getGeofences, saveGeofences } from "@/lib/queries/staff-attendance";
+import { todayISO } from "@/lib/format";
 
 /** School admins and HR manage QR sessions; coordinators need the staff grant. */
 async function manager(back: string) {
@@ -126,7 +127,7 @@ export async function correctStaffAttendance(form: FormData) {
   }).safeParse(Object.fromEntries(form));
   const back = "/hr/attendance/corrections";
   if (!d.success) redirect(`${back}?error=${String(d.error.issues[0]?.path[0] ?? "form")}#new`);
-  if (d.data.on_date > new Date().toISOString().slice(0, 10)) redirect(`${back}?error=on_date#new`);
+  if (d.data.on_date > todayISO()) redirect(`${back}?error=on_date#new`);
   if (d.data.field === "status" && !["present", "late", "absent", "leave"].includes(d.data.new_value)) redirect(`${back}?error=new_value#new`);
   if (d.data.field !== "status" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.data.new_value)) redirect(`${back}?error=new_value#new`);
   const [e] = await sql`select 1 from employees where id = ${d.data.employee_id} and school_id = ${user.schoolId}`;

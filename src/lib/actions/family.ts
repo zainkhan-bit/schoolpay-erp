@@ -5,6 +5,7 @@ import { z } from "zod";
 import { canViewStudent } from "../access";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
+import { addDays } from "../date-range";
 import { todayISO } from "../format";
 
 // ── Leave ───────────────────────────────────────────────────────────────
@@ -15,7 +16,7 @@ export async function requestLeave(studentId: number, form: FormData) {
   const d = z.object({ from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), reason: z.string().trim().min(5).max(300) }).safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`${back}&error=${String(d.error.issues[0]?.path[0] ?? "form")}#leave`);
   if (d.data.to_date < d.data.from_date) redirect(`${back}&error=range#leave`);
-  if (d.data.from_date < new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)) redirect(`${back}&error=past#leave`);
+  if (d.data.from_date < addDays(todayISO(), -7)) redirect(`${back}&error=past#leave`);
   const [l] = await sql<{ id: number }[]>`insert into student_leave (school_id, student_id, from_date, to_date, reason, requested_by) values (${user.schoolId}, ${studentId}, ${d.data.from_date}, ${d.data.to_date}, ${d.data.reason}, ${user.id}) returning id`;
   await sql`insert into notifications (user_id, title, body, link)
     select e.user_id, 'Leave request', (select full_name from students where id = ${studentId}) || ': ' || ${d.data.from_date} || ' to ' || ${d.data.to_date}, '/teacher/attendance'
