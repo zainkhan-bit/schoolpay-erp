@@ -7,14 +7,21 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { StatCard } from "@/components/ui/stat";
 import { Tabs } from "@/components/ui/tabs";
-import { generateInvoices, markOverdue, remindFamilies } from "@/lib/actions/finance";
+import { generateInvoices, markOverdue, previewInvoices, remindFamilies } from "@/lib/actions/finance";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { FEE_KINDS, type FeeKind } from "@/lib/fee-periods";
+import { feesDue } from "@/lib/fee-run";
 import { dayMonth, pkr } from "@/lib/format";
 import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Invoices & reminders · School Pay" };
-const ERR: Record<string, string> = { month: "Choose a billing month.", exists: "Every student with a monthly fee already has an invoice for that month.", select: "Select at least one family." };
+const ERR: Record<string, string> = { month: "Choose a billing month.", exists: "Nothing left to bill: every student already has these fees for that month.", kinds: "Choose at least one kind of fee.", select: "Select at least one family." };
+
+const KIND: Record<FeeKind, [label: string, note: string]> = {
+  monthly: ["Monthly fees", "less approved concessions"], termly: ["Term fees", "once a term"], yearly: ["Yearly fees", "once an academic year"],
+  once: ["One-time fees", "students who joined this year"], transport: ["Transport", "monthly fee of the bus route"],
+};
 
 export default async function InvoicesPage({ searchParams }: PageProps<"/accountant/invoices">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
@@ -38,6 +45,10 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
     order by bool_or(i.status = 'overdue') desc, sum(i.amount - i.discount + i.fine - i.paid) desc limit 60`;
   const [[latest], [o], families] = await Promise.all([q0, q1, q2]);
   const nextMonth = new Date(); nextMonth.setMonth(nextMonth.getMonth() + 1);
+  const month = typeof sp.preview === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.preview) ? sp.preview : null;
+  const kinds = month && typeof sp.kinds === "string" ? FEE_KINDS.filter((k) => String(sp.kinds).split(",").includes(k)) : [...FEE_KINDS];
+  const plan = month ? await sql.begin((tx) => feesDue(tx, user.schoolId, month, kinds)) : null;
+  const lines = plan?.rows.flatMap((r) => r.lines) ?? [], total = plan?.rows.reduce((a, r) => a + r.amount - r.discount, 0) ?? 0;
   const pct = latest?.billed ? Math.round((100 * latest.collected) / latest.billed) : 0;
   return (
     <>
@@ -75,12 +86,27 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
           </form>
         </Card>
         <Card className="h-fit p-6">
-          <CardHeader title="Generate invoices" subtitle="Monthly fees from the fee structure, less approved concessions" />
+          <CardHeader title="Generate invoices" subtitle="What each student still has to be billed for in the month" />
           <form action={generateInvoices} className="mt-4 space-y-3">
-            <FormField label="Billing month" name="month"><Input id="month" name="month" type="month" defaultValue={nextMonth.toISOString().slice(0, 7)} required /></FormField>
-            <FormField label="Due day" name="due_day"><Select id="due_day" name="due_day" defaultValue="10">{[5, 10, 15, 20].map((d) => <option key={d} value={d}>{d}th of the month</option>)}</Select></FormField>
+            <FormField label="Billing month" name="month"><Input id="month" name="month" type="month" defaultValue={month ?? nextMonth.toISOString().slice(0, 7)} required /></FormField>
+            <FormField label="Due day" name="due_day"><Select id="due_day" name="due_day" defaultValue={typeof sp.due === "string" ? sp.due : "10"}>{[5, 10, 15, 20].map((d) => <option key={d} value={d}>{d}th of the month</option>)}</Select></FormField>
+            <fieldset><legend className="text-[11px] font-bold text-muted">Include</legend>
+              {FEE_KINDS.map((k) => <label key={k} className="mt-2 flex items-start gap-2 text-[12px] text-ink"><input type="checkbox" name="kinds" value={k} defaultChecked={kinds.includes(k)} className="mt-[2px]" /><span>{KIND[k][0]} <span className="text-muted">· {KIND[k][1]}</span></span></label>)}
+            </fieldset>
+            <Button formAction={previewInvoices} variant="secondary" className="w-full">Preview</Button>
             <Button className="w-full">Generate invoices</Button>
           </form>
+          {plan && (
+            <div className="mt-4 rounded-12 bg-canvas p-4 text-[12px]" data-testid="invoice-preview">
+              <p className="font-bold text-ink">{plan.period}: {plan.rows.length.toLocaleString()} invoices, {pkr(total)}</p>
+              <ul className="mt-2 space-y-1">
+                {FEE_KINDS.map((k) => { const of = lines.filter((l) => l.kind === k); return of.length ? <li key={k} className="flex justify-between"><span>{KIND[k][0]}{k === "termly" ? `, term ${plan.term}` : ""}</span><span>{pkr(of.reduce((a, l) => a + l.a, 0))}</span></li> : null; })}
+                {plan.rows.some((r) => r.discount > 0) && <li className="flex justify-between"><span>Concessions</span><span>−{pkr(plan.rows.reduce((a, r) => a + r.discount, 0))}</span></li>}
+              </ul>
+              {!plan.year && <p className="mt-2 text-muted">No academic year covers this month, so term and yearly fees are left out. Set it in School setup.</p>}
+              <p className="mt-2 text-muted">Nothing is billed until you press Generate invoices.</p>
+            </div>
+          )}
           <div className="mt-4 flex flex-wrap gap-2"><ButtonLink href="/accountant/fee-structure" size="sm" variant="secondary">Fee structure</ButtonLink><ButtonLink href="/accountant/concessions" size="sm" variant="secondary">Concessions</ButtonLink></div>
         </Card>
       </div>

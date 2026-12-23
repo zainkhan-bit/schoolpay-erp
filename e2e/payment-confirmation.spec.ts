@@ -23,6 +23,8 @@ test.beforeEach(async ({ page }) => { await signInAs(page, a.parent); });
 test("a parent who never comes back still gets the payment, the receipt and an alert", async ({ page }) => {
   const { inv, reference } = await atProvider(page, 5200);
   await page.click('button:has-text("Pay, then close the browser")');
+  // Closing while that page is still loading once hung the test, and isn't what is tested here.
+  await expect(page.getByRole("heading", { name: "Payment complete" })).toBeVisible();
   await page.close();
   await expect.poll(async () => (await a.state(inv.id)).status, { timeout: 20_000 }).toBe("paid");
   const s = await a.state(inv.id);

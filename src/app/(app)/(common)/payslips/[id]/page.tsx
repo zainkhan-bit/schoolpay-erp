@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { PrintButton } from "@/components/ui/print-button";
 import { requireUser } from "@/lib/auth";
 import { date, num, pkr } from "@/lib/format";
+import { getSetting } from "@/lib/settings";
 import { getPayslip } from "@/lib/queries/hr";
 
 export const metadata: Metadata = { title: "Payslip · School Pay" };
@@ -15,8 +16,9 @@ export default async function PayslipPage({ params }: PageProps<"/payslips/[id]"
   if (!s || s.school_id !== user.schoolId) notFound();
   if (!["school_admin", "hr_officer", "accountant"].includes(user.role) && s.user_id !== user.id) notFound();
   const gross = s.basic + s.allowances;
-  const tax = Math.round(s.basic * 0.05);
-  const other = s.deductions - tax;
+  const other = s.deductions - s.tax - s.absence_deduction;
+  const { deductionLabel } = await getSetting(s.school_id, "payroll");
+  const deductions: [string, number][] = [[deductionLabel, s.tax], [s.absences ? `Absence (${s.absences} day${s.absences === 1 ? "" : "s"})` : "Absence", s.absence_deduction], ...(other > 0 ? [["Other", other] as [string, number]] : [])];
   return (
     <>
       <div className="no-print"><PageHeader title={`Payslip · ${s.period}`} subtitle={`${s.name} · ${s.employee_no}`} actions={<PrintButton>Print / save PDF</PrintButton>} /></div>
@@ -34,7 +36,7 @@ export default async function PayslipPage({ params }: PageProps<"/payslips/[id]"
           <table className="w-full text-[12px]"><thead><tr className="border-b border-line text-left text-[10px] text-muted uppercase"><th className="py-2">Earnings</th><th className="text-right">PKR</th></tr></thead>
             <tbody><tr><td className="py-2">Basic salary</td><td className="text-right">{num(s.basic)}</td></tr><tr><td className="py-2">Allowances</td><td className="text-right">{num(s.allowances)}</td></tr><tr className="border-t border-line font-bold"><td className="py-2">Gross</td><td className="text-right">{num(gross)}</td></tr></tbody></table>
           <table className="w-full text-[12px]"><thead><tr className="border-b border-line text-left text-[10px] text-muted uppercase"><th className="py-2">Deductions</th><th className="text-right">PKR</th></tr></thead>
-            <tbody><tr><td className="py-2">Income tax & EOBI</td><td className="text-right">{num(Math.min(tax, s.deductions))}</td></tr><tr><td className="py-2">Absence & other</td><td className="text-right">{num(Math.max(0, other))}</td></tr><tr className="border-t border-line font-bold"><td className="py-2">Total</td><td className="text-right">{num(s.deductions)}</td></tr></tbody></table>
+            <tbody>{deductions.map(([label, amount]) => <tr key={label}><td className="py-2">{label}</td><td className="text-right">{num(amount)}</td></tr>)}<tr className="border-t border-line font-bold"><td className="py-2">Total</td><td className="text-right">{num(s.deductions)}</td></tr></tbody></table>
         </div>
         <div className="mt-6 flex items-center justify-between rounded-12 bg-mint px-5 py-4"><span className="text-[12px] font-bold text-brand uppercase">Net pay</span><span className="text-[24px] font-bold text-brand">{pkr(s.net)}</span></div>
         <p className="mt-6 text-[10px] text-muted">This is a computer-generated payslip and does not need a signature.</p>

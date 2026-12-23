@@ -8,6 +8,7 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { decideConcession, requestConcession } from "@/lib/actions/finance";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { getSetting } from "@/lib/settings";
 import { date } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Concessions · School Pay" };
@@ -16,6 +17,7 @@ const KIND = { sibling: "Sibling", merit: "Merit scholarship", need: "Financial 
 export default async function Concessions({ searchParams }: PageProps<"/accountant/concessions">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const sp = await searchParams;
+  const { concessionSelfPercent: limit } = await getSetting(user.schoolId, "approvals");
   const rows = await sql<{ id: number; full_name: string; admission_no: string; kind: keyof typeof KIND; percent: number; reason: string; status: string; created_at: string }[]>`
     select c.id, s.full_name, s.admission_no, c.kind, c.percent::float, c.reason, c.status, c.created_at::text from concessions c join students s on s.id = c.student_id
     where c.school_id = ${user.schoolId} order by c.status = 'pending' desc, c.created_at desc limit 80`;
@@ -26,7 +28,7 @@ export default async function Concessions({ searchParams }: PageProps<"/accounta
     <>
       <PageHeader title="Concessions" subtitle={`${rows.filter((r) => r.status === "approved").length} approved · ${pending.length} awaiting approval`} />
       {sp.approved && <div className="mb-4"><Notice>Concession approved. It applies to the next invoices generated.</Notice></div>}
-      {sp.pending && <div className="mb-4"><Notice>Concessions above 25% need a school administrator’s approval. Request sent.</Notice></div>}
+      {sp.pending && <div className="mb-4"><Notice>Concessions above {limit}% need a school administrator’s approval. Request sent.</Notice></div>}
       {sp.decided && <div className="mb-4"><Notice>Concession {String(sp.decided)}.</Notice></div>}
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{sp.error === "student" ? "Choose a student from the list." : "Choose a type, a percentage between 1 and 100, and a reason."}</Notice></div>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -45,7 +47,7 @@ export default async function Concessions({ searchParams }: PageProps<"/accounta
           </ul>
         </Card>
         <Card className="h-fit p-6">
-          <CardHeader title="New concession" subtitle="Up to 25% is approved immediately" />
+          <CardHeader title="New concession" subtitle={limit > 0 ? `Up to ${limit}% is approved immediately` : "The school admin approves every concession"} />
           <form action={requestConcession} className="mt-4 space-y-3">
             <FormField label="Student" name="student"><StudentPicker students={students} /></FormField>
             <div className="grid grid-cols-2 gap-3">
