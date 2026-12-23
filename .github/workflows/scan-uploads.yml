@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts
+      - run: scripts/fresh-signatures.sh ${{ job.services.clamav.id }}
       - run: npm run scan:work
         env:
           SCAN_SITE: ${{ vars.APP_URL || 'https://schoolpay-erp.vercel.app' }}
