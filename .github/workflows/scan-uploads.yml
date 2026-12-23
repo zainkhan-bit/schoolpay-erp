@@ -11,7 +11,8 @@ permissions: { contents: read, id-token: write }
 concurrency: { group: scan-uploads }
 jobs:
   scan:
-    if: vars.SCAN_UPLOADS != '0' && github.ref == 'refs/heads/main' && github.repository == 'zainkhan-bit/schoolpay-erp'
+    # A variable that was never set counts as 0 in a plain comparison, so it is made a text first.
+    if: format('{0}', vars.SCAN_UPLOADS) != '0' && github.ref == 'refs/heads/main' && github.repository == 'zainkhan-bit/schoolpay-erp'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
