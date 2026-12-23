@@ -1,16 +1,17 @@
 # The virus scanner without a server of its own: ClamAV runs here for a few minutes, checks what is waiting, and stops (docs/UPLOAD_SCANNING.md).
-# It does nothing until the repository variable SCAN_UPLOADS is 1 and the secret SCAN_DATABASE_URL is set.
+# The files come through the website, which recognises this file on the main branch by GitHub's signature, so no secret is needed.
+# To stop it, set the repository variable SCAN_UPLOADS to 0.
 # Only counts are printed: the log of a public repository is public.
 name: Scan uploads
 on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
-permissions: { contents: read }
+permissions: { contents: read, id-token: write }
 concurrency: { group: scan-uploads }
 jobs:
   scan:
-    if: vars.SCAN_UPLOADS == '1' && github.ref == 'refs/heads/main'
+    if: vars.SCAN_UPLOADS != '0' && github.ref == 'refs/heads/main' && github.repository == 'zainkhan-bit/schoolpay-erp'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -26,6 +27,5 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run scan:work
         env:
-          DATABASE_URL: ${{ secrets.SCAN_DATABASE_URL }}
-          DB_SCHEMA: schoolpay
+          SCAN_SITE: ${{ vars.APP_URL || 'https://schoolpay-erp.vercel.app' }}
           CLAMD_HOST: 127.0.0.1

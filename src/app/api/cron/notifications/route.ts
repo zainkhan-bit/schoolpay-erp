@@ -1,4 +1,4 @@
-import { cronAuthorized } from "@/lib/cron-auth";
+import { scheduler } from "@/lib/cron-auth";
 import { applyStudentRetention } from "@/lib/student-retention";
 import { asWorker, sql, withSchool } from "@/lib/db";
 import { flushDeliveries, linkBase } from "@/lib/delivery";
@@ -13,11 +13,12 @@ export const maxDuration = 60;
 
 /**
  * Daily backstop: runs scheduled campaigns for every school, rechecks open online payments and drains the email/WhatsApp queue.
- * Schedulers call it with "Authorization: Bearer $CRON_SECRET".
+ * Who may call it: src/lib/cron-auth.ts.
  */
 export async function GET(req: Request) {
-  if (!cronAuthorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
-  return Response.json(await runJob("notifications", sendDue));
+  const by = await scheduler(req);
+  if (!by) return Response.json({ error: "unauthorized" }, { status: 401 });
+  return Response.json(await runJob("notifications", by, sendDue));
 }
 
 async function sendDue() {

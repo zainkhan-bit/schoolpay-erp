@@ -1,4 +1,4 @@
-import { cronAuthorized } from "@/lib/cron-auth";
+import { scheduler } from "@/lib/cron-auth";
 import { asWorker, sql, withSchool } from "@/lib/db";
 import { runJob } from "@/lib/jobs";
 import { runSubscriptionLifecycle } from "@/lib/subscription";
@@ -10,8 +10,9 @@ export const maxDuration = 60;
 
 /** Daily: subscription lifecycle (renewal invoices, past due, expiry → read-only) and school late fees. */
 export async function GET(req: Request) {
-  if (!cronAuthorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
-  return Response.json(await runJob("subscriptions", daily));
+  const by = await scheduler(req);
+  if (!by) return Response.json({ error: "unauthorized" }, { status: 401 });
+  return Response.json(await runJob("subscriptions", by, daily));
 }
 
 async function daily() {

@@ -49,36 +49,49 @@ type Tx = postgres.TransactionSql;
 /** Runs `work` in one transaction that may read quarantine. */
 export type InQuarantine = <T>(work: (tx: Tx) => Promise<T>) => Promise<T>;
 
-export async function scanDue(quarantine: InQuarantine, scanner: Scanner, opts: { limit?: number; only?: number } = {}) {
+/** A file taken for scanning. `attempts` is part of the claim: only the newest one may write the result. */
+export type Claim = { id: number; attempts: number; data: Buffer | null };
+export type Outcome = Verdict | { error: string };
+export type State = "clean" | "blocked" | "failed" | "retry";
+/** Where the scanner gets its files: the database itself, or the website's /api/scan (scripts/scan-worker.ts). */
+export type Queue = { claim: () => Promise<Claim | undefined>; settle: (file: Pick<Claim, "id" | "attempts">, outcome: Outcome, version: string) => Promise<State | null> };
+
+export const databaseQueue = (quarantine: InQuarantine, only?: number): Queue => ({
+  claim: () => quarantine(async (tx) => {
+    const [f] = await tx<Claim[]>`
+      update uploads u set attempts = attempts + 1, next_try_at = now() + ${LEASE}::interval
+      where id = (select id from uploads where status = 'pending' and next_try_at <= now() ${only ? tx`and id = ${only}` : tx``} order by next_try_at limit 1 for update skip locked)
+      returning id, attempts, (select data from upload_files where upload_id = u.id) as data`;
+    return f;
+  }),
+  // Only the claim that is still current may write the result, so a slow scanner can't overrule a later one.
+  settle: ({ id, attempts }, outcome, version) => quarantine(async (tx) => {
+    const [{ there }] = await tx<{ there: boolean }[]>`select exists (select 1 from upload_files where upload_id = ${id}) as there`;
+    const status = !there ? "failed" : !("error" in outcome) ? (outcome.clean ? "clean" : "blocked") : attempts >= MAX_ATTEMPTS ? "failed" : "retry";
+    const finding = "error" in outcome ? outcome.error : outcome.clean ? "" : outcome.finding, wait = RETRY_MINUTES[Math.min(attempts, RETRY_MINUTES.length) - 1];
+    const saved = status === "retry"
+      ? await tx`update uploads set finding = ${finding}, next_try_at = now() + make_interval(mins => ${wait}) where id = ${id} and status = 'pending' and attempts = ${attempts}`
+      : await tx`update uploads set status = ${status}, finding = ${finding}, scanner = ${version}, scanned_at = now() where id = ${id} and status = 'pending' and attempts = ${attempts}`;
+    return saved.count ? status : null;
+  }),
+});
+
+export async function scanDue(queue: Queue, scanner: Scanner, opts: { limit?: number } = {}) {
   const done = { clean: 0, blocked: 0, retry: 0, failed: 0 };
   let version = "";
   for (let n = 0; n < (opts.limit ?? 20); n++) {
-    const file = await quarantine(async (tx) => {
-      const [f] = await tx<{ id: number; attempts: number; data: Buffer | null }[]>`
-        update uploads u set attempts = attempts + 1, next_try_at = now() + ${LEASE}::interval
-        where id = (select id from uploads where status = 'pending' and next_try_at <= now() ${opts.only ? tx`and id = ${opts.only}` : tx``} order by next_try_at limit 1 for update skip locked)
-        returning id, attempts, (select data from upload_files where upload_id = u.id) as data`;
-      return f;
-    });
+    const file = await queue.claim();
     if (!file) break;
-    let status: "clean" | "blocked" | "failed" | "pending" = "pending", finding = "";
+    let outcome: Outcome;
     try {
       if (!file.data) throw new Error("The file is missing");
       version ||= await scannerVersion(scanner);
-      const v = await scanBytes(scanner, file.data);
-      if (v.clean) status = "clean"; else { status = "blocked"; finding = v.finding; }
-    } catch (e) {
-      finding = e instanceof Error ? e.message.slice(0, 120) : "Error";
-      if (file.attempts >= MAX_ATTEMPTS || !file.data) status = "failed";
-    }
-    // Only the claim that is still current may write the result, so a slow scanner can't overrule a later one.
-    const wait = RETRY_MINUTES[Math.min(file.attempts, RETRY_MINUTES.length) - 1];
-    const saved = await quarantine((tx) => status === "pending"
-      ? tx`update uploads set finding = ${finding}, next_try_at = now() + make_interval(mins => ${wait}) where id = ${file.id} and status = 'pending' and attempts = ${file.attempts}`
-      : tx`update uploads set status = ${status}, finding = ${finding}, scanner = ${version}, scanned_at = now() where id = ${file.id} and status = 'pending' and attempts = ${file.attempts}`);
-    if (saved.count) done[status === "pending" ? "retry" : status]++;
+      outcome = await scanBytes(scanner, file.data);
+    } catch (e) { outcome = { error: e instanceof Error ? e.message.slice(0, 120) : "Error" }; }
+    const state = await queue.settle(file, outcome, version);
+    if (state) done[state]++;
     // The scanner itself is away: the other files would only use up their tries.
-    if (status === "pending") break;
+    if (state === "retry") break;
   }
   return done;
 }

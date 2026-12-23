@@ -32,16 +32,17 @@ An invoice fixes the plan, plan name, price, cycle, months and service period wh
 
 | Job | Address | How often | Late after |
 | --- | --- | --- | --- |
-| Payment rechecks | `/api/cron/payments` | every minute to 5 minutes | 30 minutes |
+| Payment rechecks | `/api/cron/payments` | every 5 minutes | 30 minutes |
 | Messages, scheduled reports | `/api/cron/notifications` | every 5 minutes, at least daily | 26 hours |
 | Subscriptions, late fees | `/api/cron/subscriptions` | daily | 26 hours |
 
-Each needs `Authorization: Bearer $CRON_SECRET`. Every run is recorded in `job_runs` for 30 days.
+`src/lib/cron-auth.ts` decides who may start them. Every run is recorded in `job_runs` for 30 days, with who started it (`by`: `database`, `github`, or `secret` for Vercel and any other scheduler with `CRON_SECRET`).
 
-**Scheduler.** Vercel's free plan runs a job once a day, which is too slow for payments. Use one of these:
+**Schedulers.** One is the main one, the others are spares. Overlapping runs are safe: a payment attempt, a message and a renewal invoice are each claimed once in the database (`e2e/multi-instance.spec.ts` starts every job four times at once).
 
-1. `scripts/supabase-scheduler.sql`: Supabase's own scheduler (pg_cron and pg_net), every minute. Recommended. Run it once in the SQL editor after filling in the address and the secret.
-2. `.github/workflows/scheduled-jobs.yml`: every 5 minutes, often late, and GitHub pauses it in quiet repositories. Starts working when the repository variable `APP_URL` and the secret `CRON_SECRET` are set. Good as a second scheduler. Running both is safe.
+1. **Main: `scripts/supabase-scheduler.sql`**, inside the database (pg_cron and pg_net): payments and messages every 5 minutes, subscriptions at 01:10 in Pakistan. Run it once in the SQL editor after migration 0051. It makes its own key, so there is no secret to copy.
+2. **Spare: `vercel.json`**, once a day, the most the free plan allows. Uses `CRON_SECRET` from Vercel's settings.
+3. **Spare: `.github/workflows/scheduled-jobs.yml`**, often hours late. Needs no secret. *Actions, Scheduled jobs, Run workflow* starts the jobs by hand.
 
 **Monitoring.** `/api/health` answers `"jobs": "ok"` or `"late"`. The monitor names the job (docs/MONITORING.md). `/platform/audit` shows the last good run of each job. Accountants see a notice on Reconciliation when a payment waits for a check that should have run 30 minutes ago.
 

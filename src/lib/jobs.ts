@@ -1,16 +1,17 @@
 import "server-only";
 import { asWorker, sql } from "./db";
+import type { Scheduler } from "./cron-auth";
 import { jobState, JOBS, type JobName } from "./jobs-core";
 
-/** Runs a scheduled job and records the run, so a scheduler that stops or a job that keeps failing is noticed. */
-export async function runJob<T extends object>(job: JobName, fn: () => Promise<T>): Promise<T> {
+/** Runs a scheduled job and records the run and who started it, so a scheduler that stops or a job that keeps failing is noticed. */
+export async function runJob<T extends object>(job: JobName, by: Scheduler, fn: () => Promise<T>): Promise<T> {
   const [{ id }] = await asWorker(() => sql<{ id: number }[]>`insert into job_runs (job) values (${job}) returning id`);
   try {
     const result = await fn();
-    await asWorker(() => sql`update job_runs set finished_at = now(), ok = true, result = ${sql.json(result as never)} where id = ${id}`);
+    await asWorker(() => sql`update job_runs set finished_at = now(), ok = true, result = ${sql.json({ ...result, by } as never)} where id = ${id}`);
     return result;
   } catch (e) {
-    await asWorker(() => sql`update job_runs set finished_at = now(), ok = false, result = ${sql.json({ error: e instanceof Error ? e.name : "Error" })} where id = ${id}`);
+    await asWorker(() => sql`update job_runs set finished_at = now(), ok = false, result = ${sql.json({ error: e instanceof Error ? e.name : "Error", by })} where id = ${id}`);
     throw e;
   } finally {
     await asWorker(() => sql`delete from job_runs where job = ${job} and started_at < now() - interval '30 days'`);

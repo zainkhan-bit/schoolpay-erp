@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { asWorker, sql } from "./db";
-import { scanDue, scannerFromEnv } from "./scan-core";
+import { databaseQueue, scanDue, scannerFromEnv } from "./scan-core";
 import { UPLOAD_STATES, type UploadStatus } from "./upload-rules";
 
 const quarantine = <T>(work: (tx: Parameters<Parameters<typeof sql.begin>[1]>[0]) => Promise<T>) => asWorker(() => sql.begin(work as never)) as Promise<T>;
@@ -10,8 +10,10 @@ const quarantine = <T>(work: (tx: Parameters<Parameters<typeof sql.begin>[1]>[0]
 /** Scans what is due if this server can reach a scanner. Otherwise scripts/scan-worker.ts does it next to the scanner. */
 export async function scanUploads(opts: { limit?: number; only?: number } = {}) {
   const scanner = scannerFromEnv();
-  return scanner ? scanDue(quarantine, scanner, opts) : null;
+  return scanner ? scanDue(databaseQueue(quarantine, opts.only), scanner, opts) : null;
 }
+/** For a scanner outside that comes to the website for its files (src/app/api/scan). */
+export const uploadQueue = databaseQueue(quarantine);
 export const cleanUploads = () => asWorker(async () => (await sql<{ r: object }[]>`select clean_uploads() as r`)[0].r);
 
 /** Scans right after the answer was sent, so the person who uploaded doesn't wait. A failure is tried again by the scheduled job. */
