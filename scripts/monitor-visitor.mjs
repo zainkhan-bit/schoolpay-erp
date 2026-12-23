@@ -30,11 +30,11 @@ export function hiddenFields(form) {
 }
 
 /** Signs in through the real form. Next.js accepts it without JavaScript when its hidden fields are sent along. */
-export async function signIn(config, who, password) {
+export async function signIn(config, who, password, email = `${who}@monitor.schoolpay.invalid`) {
   const open = visitor(config), page = await open("/login"), form = page.text.match(/<form[\s\S]*?name="password"[\s\S]*?<\/form>/)?.[0];
   if (page.status !== 200 || !form) throw new Failure(page.status === 200 ? "showed no sign-in form" : `answered ${page.status}`, page.reference);
   const body = hiddenFields(form);
-  body.set("email", `${who}@monitor.schoolpay.invalid`);
+  body.set("email", email);
   body.set("password", password);
   const home = await open("/login", { method: "POST", body, headers: { origin: new URL(config.url).origin } });
   if (home.status !== 200 || home.path !== `/${who}`) throw new Failure(home.path.startsWith("/login") ? "did not accept the monitoring account" : `answered ${home.status}`, home.reference);

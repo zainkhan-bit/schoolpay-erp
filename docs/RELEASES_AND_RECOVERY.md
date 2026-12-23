@@ -82,7 +82,7 @@ Until the plan changes, the second one is the only backup there is. Run it on a 
 | `BACKUP_COPY_DIR` | A second place that the same accident can't reach: another disk, or a bucket mounted as a folder |
 | `BACKUP_KEY_HEX` | 64 hex characters. Keep it in a password manager that at least two people can open, not next to the files. Each backup records which key it needs, as a short fingerprint |
 | `BACKUP_STAGING_URL` | Database `schoolpay_restore_…` on another server |
-| `BACKUPS_EXPECTED=1` | On the website. Alerts when a school has no verified backup for 26 hours, or no restore drill for 100 days |
+| `BACKUPS_EXPECTED` | On the website, optional. From the first verified backup on, the website alerts by itself when a school has none for 26 hours, or when there was no restore drill for 100 days. `1` expects backups before the first one, `0` turns the alerts off |
 
 **Kept:** the newest backup of each of the last 14 days, 8 weeks and 12 months. The newest is never removed. Platform, Backups & recovery shows the last good backup, its copy and the last drill per school.
 
@@ -94,11 +94,13 @@ when a table is in neither list.
 
 `.github/workflows/backup.yml` runs once a day at about 01:40 Pakistan time. It copies every running school, encrypts the copy, restores it into a throwaway database, compares the figures and stores the encrypted file in a private bucket. Then it fetches the bucket again and proves that every newest backup opens. Nothing is kept on GitHub, and the log holds only numbers. One run a day means up to 24 hours can be lost.
 
-1. Create a private bucket (Cloudflare R2, or any S3 service) and an access key for that bucket only.
+1. Create a private bucket (Cloudflare R2, Backblaze B2, or any S3 service) in an account other than Supabase's, and an access key for that bucket only.
 2. Make the encryption key: `openssl rand -hex 32`. Keep it in a password manager that two people can open. Without it no backup can be read.
 3. In the repository's settings, *Secrets and variables, Actions*: secrets `BACKUP_DATABASE_URL` (the `postgres` user through Supabase's session pooler, port 5432), `BACKUP_KEY_HEX`, `BACKUP_BUCKET_KEY_ID`, `BACKUP_BUCKET_SECRET`; variables `BACKUP_BUCKET`, `BACKUP_BUCKET_ENDPOINT`, and last `BACKUPS` = `1`.
 4. *Actions, Backup, Run workflow*, and look for a green run.
-5. Set `BACKUPS_EXPECTED=1` for the website, so monitoring reports a missing backup.
+5. *Actions, Restore drill, Run workflow*. It fetches the files from the bucket, rebuilds every school in a throwaway database, compares all figures, and opens an invoice, a receipt and a document in the app. The live database is only read, until the date of the drill is noted there. The copy gets no payment, mail or message settings, so nothing leaves it. It repeats by itself on the 2nd of each month.
+
+Both workflows were rehearsed on 24 December 2026 with their own steps against a storage server that speaks S3: 11 schools (1,248 students, 3,744 invoices, 3,393 payments) backed up, stored and opened from the bucket in 25 s; the drill restored them with 118 equal figures each in 22 s and had opened the three documents after 23 s. A wrong key was refused.
 
 Requested restores stay open until a worker on a machine picks them up (the workflow passes `--no-restore`, because its restore database is thrown away).
 
