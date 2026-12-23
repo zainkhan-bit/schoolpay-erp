@@ -46,8 +46,9 @@ test("approved leave asks the admin for cover; the substitute is told and sees t
   // Deterministic fixture: add a period for another teacher while the demo substitute is free.
   const [pick] = await sql<{ day: string; emp: number; name: string; school: number; period: number; slot: number }[]>`
     with day as (
-      select d::date as on_date from generate_series(current_date + 2, current_date + 6, '1 day') d
-      where extract(isodow from d) between 1 and 5 order by d limit 1
+      select d::date as on_date from generate_series(current_date + 2, current_date + 14, '1 day') d
+      where extract(isodow from d) between 1 and 5
+        and not exists (select 1 from calendar_events c where c.school_id = 1 and c.kind = 'holiday' and d::date between c.starts_at::date and coalesce(c.ends_at, c.starts_at)::date) order by d limit 1
     ), lesson as (
       select ts.section_id, e.id as teacher_id, e.name, e.school_id, ts.room
       from timetable_slots ts join employees e on e.id = ts.teacher_id

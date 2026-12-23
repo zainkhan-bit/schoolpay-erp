@@ -19,7 +19,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/admin
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
   const [cfg, sections] = await Promise.all([getTimetableConfig(user.schoolId), listSectionsWithClass(user.schoolId)]);
-  const sectionId = Number(sp.section) || sections[0]?.id;
+  const sectionId = (sections.find((s) => s.id === Number(sp.section)) ?? sections[0])?.id;
   const rows = sectionId ? await sql<{ subject_id: number; name: string; difficulty: keyof typeof BOUNDS; periods: number; teacher: string | null }[]>`
     select ss.subject_id, su.name, su.difficulty, ss.periods_per_week as periods, e.name as teacher
     from section_subjects ss join subjects su on su.id = ss.subject_id left join employees e on e.id = ss.teacher_id

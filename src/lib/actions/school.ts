@@ -8,9 +8,10 @@ import { startAcademicYear } from "@/lib/promotion";
 import { schoolClock } from "@/lib/school-filters";
 import { sql } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
-import { periodPrice, planChangeBlocker } from "@/lib/subscription";
+import { checkLimit, periodPrice, planChangeBlocker } from "@/lib/subscription";
 import { emailInvite } from "@/lib/mailer";
 import { getSetting, saveSetting } from "@/lib/settings";
+import { closeStudentAccess } from "@/lib/student-access";
 import { typeMatches } from "@/lib/file-type";
 
 const fail = (path: string, e: z.ZodError) => redirect(`${path}${path.includes("?") ? "&" : "?"}error=${String(e.issues[0]?.path[0] ?? "form")}`);
@@ -132,6 +133,9 @@ const userSchema = z.object({
   access_expires_on: z.union([z.literal(""), z.iso.date()]).default(""),
 });
 
+/** A login for a new person counts towards the plan's staff limit, like an employee record does. */
+const staffLimitReached = async (schoolId: number) => !(await checkLimit(schoolId, "staff")).ok;
+
 async function upsertStaffUser(schoolId: number, data: z.infer<typeof userSchema>, status: "invited" | "active", password?: string) {
   const [{ taken }] = await sql<{ taken: boolean }[]>`select email_in_use(${data.email}) as taken`;
   if (taken) return null;
@@ -150,6 +154,7 @@ export async function inviteUser(form: FormData) {
   const d = userSchema.safeParse(Object.fromEntries(form));
   if (!d.success) return fail("/admin/users/invite", d.error);
   if (d.data.access_expires_on && d.data.access_expires_on <= new Date().toISOString().slice(0, 10)) redirect("/admin/users/invite?error=access_expires_on");
+  if (await staffLimitReached(user.schoolId)) redirect("/admin/users/invite?error=limit");
   const id = await upsertStaffUser(user.schoolId, d.data, "invited");
   if (!id) redirect("/admin/users/invite?error=email_taken");
   const token = await createToken(id, "reset", 7 * 24 * 60);
@@ -165,6 +170,7 @@ export async function createUser(form: FormData) {
   if (!d.success) return fail("/admin/users/new", d.error);
   const min = (await getSetting(user.schoolId, "security")).passwordMinLength;
   if (d.data.status === "active" && (d.data.password.length < min || !/[A-Za-z]/.test(d.data.password) || !/\d/.test(d.data.password))) redirect(`/admin/users/new?error=password&min=${min}`);
+  if (await staffLimitReached(user.schoolId)) redirect("/admin/users/new?error=limit");
   const id = await upsertStaffUser(user.schoolId, d.data, d.data.status === "active" ? "active" : "invited", d.data.status === "active" ? d.data.password : undefined);
   if (!id) redirect("/admin/users/new?error=email_taken");
   let link = "";
@@ -344,7 +350,10 @@ export async function transferStudent(studentId: number, form: FormData) {
     await tx`insert into student_transfers (school_id, student_id, kind, from_campus_id, to_campus_id, effective_on, reason, dues, created_by)
       values (${user.schoolId}, ${s.id}, ${d.data.kind}, ${s.campus_id}, ${to}, ${d.data.effective_on}, ${d.data.reason}, ${s.dues}, ${user.id})`;
     if (d.data.kind === "transfer") await tx`update students set campus_id = ${to} where id = ${s.id}`;
-    else await tx`update students set status = 'transferred' where id = ${s.id}`;
+    else {
+      await tx`update students set status = 'transferred' where id = ${s.id}`;
+      await closeStudentAccess(tx, user.schoolId, s.id);
+    }
   });
   await audit(user, `student.${d.data.kind}`, "student", s.id, { to, dues: s.dues }, "warning");
   revalidatePath("/admin/students");

@@ -52,7 +52,7 @@ export default async function Gradebook({ searchParams }: PageProps<"/teacher/gr
       <Card className="p-5">
         <CardHeader title="Score entry" subtitle={locked ? "Results are published. Marks are read-only." : "Type AB for absent"} />
         <p className={`mt-2 text-[12px] ${policy.percent === null ? "text-[#8a5a12]" : "text-muted"}`}>Maximum marks: <b className="text-ink">{max}</b> · <Threshold policy={policy} max={max} />{policy.missing === "setup" && " Ask the school office to set the passing percentage for this academic year."}</p>
-        <MarksSheet examId={exam.id} sectionId={pair.sectionId} subjectId={pair.subjectId} rows={rows} back={back} scale={scale} readOnly={locked} />
+        <MarksSheet examId={exam.id} sectionId={pair.sectionId} subjectId={pair.subjectId} rows={rows} back={back} scale={scale} readOnly={locked} fixedMax />
       </Card>
     </>
   );

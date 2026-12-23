@@ -192,7 +192,13 @@ export async function saveMarks(examId: number, sectionId: number, subjectId: nu
   const sep = back.includes("?") ? "&" : "?";
   if (!ok) redirect(`${back}${sep}error=access`);
   if (ok.status === "published" && user.role === "teacher") redirect(`${back}${sep}error=published`);
-  const max = Math.min(1000, Math.max(1, Number(form.get("max_marks")) || 100));
+  // The maximum belongs to the paper: one value for the whole class, set by the exam office. A teacher's form can't change it.
+  const paper = sql`em.exam_id = ${examId} and em.subject_id = ${subjectId} and em.student_id in (
+    select r.student_id from exam_roster r join sections rs on rs.id = r.section_id
+    where r.exam_id = ${examId} and rs.class_id = (select class_id from sections where id = ${sectionId}))`;
+  const [stored] = await sql<{ max: number | null }[]>`select max(em.max_marks)::float as max from exam_marks em where ${paper}`;
+  const asked = Math.min(1000, Math.max(1, Number(form.get("max_marks")) || 100));
+  const max = user.role === "teacher" ? stored?.max ?? 100 : asked;
   let bad = 0;
   const rows: { student_id: number; marks: number | null; remarks: string }[] = [];
   for (const [k, v] of form.entries()) {
@@ -205,15 +211,16 @@ export async function saveMarks(examId: number, sectionId: number, subjectId: nu
     rows.push({ student_id: studentId, marks, remarks: (raw === "AB" ? "Absent" : String(form.get(`r_${studentId}`) ?? "")).slice(0, 200) });
   }
   // The whole sheet in one statement; only students who sat the exam in this section are written.
-  if (rows.length) {
-    await sql`
+  if (rows.length) await sql.begin(async (tx) => {
+    if (user.role !== "teacher") await tx`update exam_marks em set max_marks = ${max} where ${paper} and em.max_marks <> ${max} and coalesce(em.marks, 0) <= ${max}`;
+    await tx`
       insert into exam_marks (exam_id, student_id, subject_id, marks, max_marks, remarks, entered_by)
       select ${examId}, s.student_id, ${subjectId}, r.marks, ${max}, r.remarks, ${user.id}
       from jsonb_to_recordset(${sql.json(rows)}) as r(student_id int, marks numeric, remarks text)
       join exam_roster s on s.exam_id = ${examId} and s.student_id = r.student_id and s.section_id = ${sectionId}
       on conflict (exam_id, student_id, subject_id) do update set marks = excluded.marks, max_marks = excluded.max_marks, remarks = excluded.remarks, entered_by = excluded.entered_by
       ${scope === "own" ? sql`where exam_marks.entered_by = ${user.id}` : sql``}`;
-  }
+  });
   await audit(user, "exam.marks_saved", "exam", examId, { sectionId, subjectId, rejected: bad });
   // correcting a published final result can change who should have been promoted
   if (ok.status === "published" && rows.length) promotionNote(await reevaluateExam(user.schoolId!, examId, user.id, rows.map((r) => r.student_id)));

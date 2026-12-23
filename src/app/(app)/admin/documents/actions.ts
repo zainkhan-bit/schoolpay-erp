@@ -62,9 +62,10 @@ export async function generateIdCards(form: FormData) {
 
 export async function approveDocument(id: number) {
   const user = await requireSchoolUser(["school_admin"]);
-  await sql`update documents set status = 'issued', issued_at = now(), issued_by = ${user.id} where id = ${id} and school_id = ${user.schoolId} and status = 'draft'`;
+  const approved = await sql`update documents set status = 'issued', issued_at = now(), issued_by = ${user.id} where id = ${id} and school_id = ${user.schoolId} and status = 'draft' returning id`;
+  if (!approved.length) redirect("/admin/documents");
   const [d] = await sql<{ user_id: number | null; title: string; serial_no: string }[]>`
-    select coalesce(g.user_id, s.user_id) as user_id, d.title, d.serial_no from documents d left join students s on s.id = d.student_id left join guardians g on g.id = s.guardian_id where d.id = ${id}`;
+    select coalesce(g.user_id, s.user_id) as user_id, d.title, d.serial_no from documents d left join students s on s.id = d.student_id left join guardians g on g.id = s.guardian_id where d.id = ${id} and d.school_id = ${user.schoolId}`;
   if (d?.user_id) await sql`insert into notifications (user_id, title, body, link) values (${d.user_id}, 'Document ready', ${`${d.title} has been issued.`}, ${`/documents/${d.serial_no}`})`;
   await audit(user, "document.approved", "document", id);
   revalidatePath("/admin/documents");
