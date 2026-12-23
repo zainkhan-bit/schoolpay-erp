@@ -21,7 +21,7 @@ Jobs and payment callbacks may run in several instances at once: each row is cla
 | Who | Connections |
 | --- | --- |
 | One Vercel instance | 5 (`DB_POOL_MAX`), closed after 5 idle seconds |
-| One cluster | 12 for all workers together (`DB_POOL_BUDGET`), 3 to 10 each |
+| One cluster | 9 for all workers together (`DB_POOL_BUDGET`), 3 to 10 each |
 | Scheduled jobs | none of their own: they are requests to the website |
 | Backup worker, scan worker, monitor setup | 1 or 2 each, directly |
 
@@ -126,8 +126,23 @@ At 400 sessions, attendance morning (439 / 1103), fee due day (236 / 161) and re
 
 **Why 500 fails.** The processor: three app workers, the database and the load script used all 4 cores. No statement was slow. Asking for the attendance checks in parallel made no difference, so it was not kept.
 
-**More connections were the danger, not the help.** With 10 connections per worker (30), the 512 MB database ran out of memory at 300 sessions and restarted twice; with 1 GB it survived, but 400 sessions were three times slower than with 12. Every connection keeps about 20 MB of its own. `npm run start:cluster` therefore shares **12** connections among its workers now (`DB_POOL_BUDGET`).
+**More connections were the danger, not the help.** With 10 connections per worker (30), the 512 MB database ran out of memory at 300 sessions and restarted twice; with 1 GB it survived, but 400 sessions were three times slower than with 12. Every connection keeps about 20 MB of its own. `npm run start:cluster` therefore shares only a few connections among its workers (`DB_POOL_BUDGET`): 12 after this run, 9 since the one below.
 On Vercel each instance takes up to 5, so the number of instances decides. Connect through Supabase's transaction pooler (port 6543), which holds the number of real connections down.
+
+**Run again on 24 December 2026**, same data, release 124d748, exports, jobs and double presses included:
+
+| 512 MB database | Sessions | Requests/s | Reads | Writes | |
+| --- | --- | --- | --- | --- | --- |
+| 12 connections, mixed for 158 s | 400 | 123 | 361 | 716 | passed |
+| 12, attendance / fees / results | 400 | 94 / 95 / 100 | 1069 / 406 / 276 | 1981 / 271 / none | passed |
+| 12, mixed | 500 | | | | *failed*: the database ran out of memory and restarted |
+| **9, mixed for 157 s** | **400** | **121** | **659** | **1931** | **passed**, 959 payments and 140 registers right |
+| 9, attendance | 400 | 102 | 510 | 1627 | passed, 280 registers right |
+| 9, mixed | 500 | 97 | 2073 | 4059 | *failed*: too slow, no errors, no restart |
+
+A connection grows to 23 MB within a minute, because it remembers the plans of its statements. 12 of them, 224 MB of shared buffers and the rest fill 512 MB to the edge, and the first attendance run right after the data was loaded did end in a restart. 9 leave about 70 MB free. Turning off PostgreSQL's JIT changed nothing.
+
+**Vercel allows load tests only on its Enterprise plan, after asking** ([policy](https://vercel.com/kb/guide/what-s-vercel-s-policy-regarding-load-testing-deployments)). A staging project on Hobby or Pro can be used to try a release, not for this test.
 
 **This is still not the live system.** Vercel's instances, the network between Vercel and Supabase and Supabase's shared processor were not part of it.
 
@@ -146,4 +161,4 @@ On Vercel each instance takes up to 5, so the number of instances decides. Conne
 In production the monitor runs every 5 minutes, so an alert can take that much longer. The uptime service on `/api/health` is faster for a full outage.
 
 **What these numbers don't say.** They hold for this computer and this data. The live site has more app instances and a shared database processor, so its own capacity is still unknown.
-Measure it on a staging project with the same Supabase size before promising a number. Never run the script against the live site.
+Watch the first busy days in Supabase's reports (memory, connections, processor) before promising a number. Never run the script against the live site.
