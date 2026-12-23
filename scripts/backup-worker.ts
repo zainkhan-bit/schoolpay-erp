@@ -218,6 +218,29 @@ async function check() {
   if (!latest.length) { console.log("No verified backup yet"); process.exitCode = 1; }
 }
 
+/** Rebuilds the newest backup of every school in the staging database and compares it with the figures noted at the backup. The source is only read. */
+async function drill(report: string) {
+  const latest = await source<{ id: number; school_id: number; storage_ref: string; checksum: string; captured_at: Date; totals: Totals }[]>`
+    select distinct on (school_id) id, school_id, storage_ref, checksum, captured_at, totals from tenant_backups where status = 'verified' order by school_id, captured_at desc`;
+  if (!latest.length) throw new Error("No verified backup yet");
+  const done = [];
+  for (const b of latest) {
+    try {
+      const manifest = JSON.parse(openBackup(await fetchArtifact(b), key, `${b.school_id}:${b.id}`).toString("utf8")) as Snapshot;
+      if (manifest.schoolId !== b.school_id) throw new Error("School mismatch");
+      const schema = freshSchema(), found = await stagedCopy(manifest, schema, true), wrong = differences(b.totals, found);
+      if (wrong.length) throw new Error(`${wrong.length} figures differ from the backup's record`);
+      done.push({ backup: b.id, school: b.school_id, schema, captured: b.captured_at });
+      // Counts only: the log of a public repository is public.
+      console.log(`School ${b.school_id}, backup ${b.id} of ${b.captured_at.toISOString()}: ${Object.keys(found).length} figures equal, ${["students", "invoices", "payments", "upload_files"].map((t) => `${manifest.tables[t].count} ${t}`).join(", ")}`);
+    } catch (error) {
+      console.error(`School ${b.school_id}, backup ${b.id} could not be restored (${error instanceof Error && "code" in error ? error.code : error instanceof Error ? error.message : "verification"})`);
+      process.exitCode = 1;
+    }
+  }
+  await writeFile(report, JSON.stringify(done));
+}
+
 async function runBackup() {
   const [job] = await source<Job[]>`
     update tenant_backups set status='running', started_at=now(), attempt_id=${randomUUID()}, worker_note=null
@@ -286,6 +309,7 @@ async function main() {
     const storage = await lstat(directory!);
     if (!storage.isDirectory() || (storage.mode & 0o077) !== 0) throw new Error("Backup directory must be private (0700)");
     if (process.argv.includes("--check")) return await check();
+    if (process.argv.includes("--drill")) return await drill(process.env.DRILL_REPORT!);
     if (process.argv.includes("--daily")) await askForDaily();
     // One school's failure must not cost the others their backup, so the queue is worked to its end.
     while (await runBackup());

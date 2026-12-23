@@ -1,0 +1,48 @@
+# Once a month: takes the newest backups out of the private bucket, rebuilds the schools in a throwaway database, compares every figure,
+# and opens an invoice, a receipt and a document in the app (docs/RELEASES_AND_RECOVERY.md). The live database is only read, until the date
+# of the drill is noted there. It uses the secrets and variables of backup.yml. Only counts and times are printed.
+name: Restore drill
+on:
+  schedule:
+    - cron: "10 22 1 * *" # 03:10 on the 2nd in Karachi
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: backup }
+jobs:
+  drill:
+    if: vars.BACKUPS == '1' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      staging:
+        image: postgres:17
+        env: { POSTGRES_USER: schoolpay, POSTGRES_PASSWORD: throwaway, POSTGRES_DB: schoolpay_restore_drill }
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U schoolpay" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Fetch the backups
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_BUCKET_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_BUCKET_SECRET }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ENDPOINT: ${{ vars.BACKUP_BUCKET_ENDPOINT }}
+          BUCKET: ${{ vars.BACKUP_BUCKET }}
+        run: |
+          mkdir -m 700 /home/runner/schoolpay-backups
+          aws s3 sync "s3://$BUCKET" /home/runner/schoolpay-backups --endpoint-url "$ENDPOINT" --only-show-errors
+      - name: Restore, compare and open in the app
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          DB_SCHEMA: schoolpay
+          BACKUP_STAGING_URL: postgres://schoolpay:throwaway@127.0.0.1:5432/schoolpay_restore_drill
+          BACKUP_KEY_HEX: ${{ secrets.BACKUP_KEY_HEX }}
+          BACKUP_PRIVATE_DIR: /home/runner/schoolpay-backups
+        run: node scripts/restore-drill.mjs

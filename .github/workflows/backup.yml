@@ -29,6 +29,9 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_BUCKET_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_BUCKET_SECRET }}
       AWS_DEFAULT_REGION: auto
+      # Newer versions of the aws command add checksums that some S3 services refuse. Each backup file carries its own.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       ENDPOINT: ${{ vars.BACKUP_BUCKET_ENDPOINT }}
       BUCKET: ${{ vars.BACKUP_BUCKET }}
     steps:
