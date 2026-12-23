@@ -43,6 +43,18 @@ export async function checkLimit(schoolId: number, kind: LimitKind, adding = 1):
   return { ok: false, message: `Your ${e.plan.name} plan allows ${max!.toLocaleString()} ${LABEL[kind]} and you have ${e.usage[kind].toLocaleString()}. Upgrade the plan in Billing to add more.` };
 }
 
+/** Megabytes of uploaded documents the school keeps, and what its plan allows (null: no limit). */
+export async function getStorage(schoolId: number) {
+  const [r] = await sql<{ used: number; max: number | null }[]>`select coalesce((select sum(size) from uploads where school_id = ${schoolId} and removed_at is null), 0)::float / 1048576 as used, p.max_storage_mb as max
+    from schools sc left join subscriptions sub on sub.school_id = sc.id left join subscription_plans p on p.id = coalesce(sub.plan_id, sc.plan_id) where sc.id = ${schoolId}`;
+  return { used: r?.used ?? 0, max: r?.max ?? null };
+}
+/** Asked before staff add a document. Applicants and families are never refused for it: their papers and payment proofs have to arrive. */
+export async function storageFull(schoolId: number, bytes: number) {
+  const { used, max } = await getStorage(schoolId);
+  return !withinLimit(used, max, bytes / 1048576);
+}
+
 /** Usage that a new plan must fit before a downgrade is allowed. */
 export async function planChangeBlocker(schoolId: number, planId: number) {
   const [plan] = await sql<{ max_students: number; max_staff: number | null; max_campuses: number }[]>`select max_students, max_staff, max_campuses from subscription_plans where id = ${planId}`;

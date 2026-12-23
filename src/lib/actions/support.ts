@@ -6,6 +6,7 @@ import { z } from "zod";
 import { audit, requireUser } from "@/lib/auth";
 import { typeMatches } from "../file-type";
 import { DOCUMENT_TYPES, MAX_DOCUMENT } from "../upload-rules";
+import { storageFull } from "../subscription";
 import { scanSoon } from "../uploads";
 import { sql } from "@/lib/db";
 import { COMPLAINT_CATEGORIES, TICKET_CATEGORIES } from "@/lib/support-categories";
@@ -29,6 +30,10 @@ async function readAttachment(form: FormData) {
   return typeMatches(data, f.type) ? { name: f.name.slice(0, 120), data } : null;
 }
 
+/** A school whose plan has no space left can still write to support, only without a file. */
+const noSpace = async (user: { role: string; schoolId: number | null }, att: { data: Buffer } | undefined) =>
+  Boolean(att && user.schoolId && !["parent", "student"].includes(user.role) && (await storageFull(user.schoolId, att.data.length)));
+
 export async function createTicket(form: FormData) {
   const user = await requireUser();
   if (!user.schoolId) redirect("/support");
@@ -42,6 +47,7 @@ export async function createTicket(form: FormData) {
   if (/password\s*[:=]|\b\d{5}-\d{7}-\d\b/i.test(d.data.body)) redirect("/support/new?error=sensitive");
   const att = await readAttachment(form);
   if (att === null) redirect("/support/new?error=attachment");
+  if (await noSpace(user, att)) redirect("/support/new?error=storage");
   const [{ recent }] = await sql<{ recent: number }[]>`select count(*)::int as recent from support_tickets where user_id = ${user.id} and created_at > now() - interval '1 hour'`;
   if (recent >= 5) redirect("/support/new?error=rate");
   const t = await sql.begin(async (tx) => {
@@ -62,6 +68,7 @@ export async function replyTicket(id: number, form: FormData) {
   if (body.length < 2 || body.length > 4000) redirect(`/support/${id}?error=body#reply`);
   const att = await readAttachment(form);
   if (att === null) redirect(`/support/${id}?error=attachment#reply`);
+  if (await noSpace(user, att)) redirect(`/support/${id}?error=storage#reply`);
   await sql.begin(async (tx) => {
     const [reply] = await tx<{ id: number }[]>`insert into support_replies (ticket_id, user_id, body, attachment_name)
       values (${id}, ${user.id}, ${body}, ${att?.name ?? ""}) returning id`;

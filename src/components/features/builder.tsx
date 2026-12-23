@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { Card, CardHeader } from "@/components/ui/card";
+import { plain, type Say } from "@/lib/family-language";
 
 /** Figma 57–61 builder frame: form on the left, workflow checklist and validation card on the right. */
-export function BuilderLayout({ children, steps, summary, actions, preview }: {
+export function BuilderLayout({ children, steps, summary, actions, preview, t = plain }: {
+  t?: Say;
   children: ReactNode;
   steps: { label: string; done: boolean }[];
   summary: [string, ReactNode][];
@@ -17,9 +19,9 @@ export function BuilderLayout({ children, steps, summary, actions, preview }: {
       </div>
       <div className="space-y-6">
         <Card className="p-5">
-          <CardHeader title="Workflow checklist" subtitle="Required checks and next actions" />
+          <CardHeader title={t("Workflow checklist")} subtitle={t("Required checks and next actions")} />
           <dl className="mt-4 space-y-2 border-b border-line pb-4 text-[12px]">
-            {summary.map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="text-muted">{k}</dt><dd className="text-right font-bold text-ink">{v}</dd></div>)}
+            {summary.map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="text-muted">{k}</dt><dd className="text-end font-bold text-ink">{v}</dd></div>)}
           </dl>
           <ol className="mt-4 space-y-3">
             {steps.map((s, i) => (
@@ -31,9 +33,9 @@ export function BuilderLayout({ children, steps, summary, actions, preview }: {
           </ol>
         </Card>
         <Card className="p-5">
-          <CardHeader title="Review & validation" subtitle="Required fields must be completed. Changes are recorded in the audit log." />
+          <CardHeader title={t("Review & validation")} subtitle={t("Required fields must be completed. Changes are recorded in the audit log.")} />
           <div className="mt-4 flex flex-wrap gap-2">{actions}</div>
-          <p className="mt-4 text-[11px] text-muted">Need help? Contact your school administrator.</p>
+          <p className="mt-4 text-[11px] text-muted">{t("Need help? Contact your school administrator.")}</p>
         </Card>
       </div>
     </div>

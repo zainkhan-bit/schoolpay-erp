@@ -13,8 +13,8 @@ const PARENTS: [RegExp, string | null][] = [
   [/^\/report-cards\/[^/]+\/[^/]+$/, null],
 ];
 
-/** "Back" link to the section this page belongs to, shown on every page except the workspace home. */
-export function BackLink({ home, links }: { home: string; links: { href: string; label: string }[] }) {
+/** "Back" link (in the person's language) to the section this page belongs to, shown on every page except the workspace home. */
+export function BackLink({ home, links, texts }: { home: string; links: { href: string; label: string }[]; texts: { back: string; to: string } }) {
   const pathname = usePathname();
   const router = useRouter();
   if (pathname === home) return null;
@@ -43,8 +43,8 @@ export function BackLink({ home, links }: { home: string; links: { href: string;
       }}
       className="press mb-2 inline-flex items-center gap-1 rounded-8 text-[12px] font-bold text-brand hover:underline"
     >
-      <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-      {useHistory || !label ? "Back" : `Back to ${label}`}
+      <svg aria-hidden className="rtl:rotate-180" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+      {useHistory || !label ? texts.back : texts.to.replace("{page}", label)}
     </Link>
   );
 }

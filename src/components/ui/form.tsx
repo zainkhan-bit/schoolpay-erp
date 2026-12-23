@@ -8,7 +8,7 @@ export function Label({ children, htmlFor, hint }: { children: ReactNode; htmlFo
   return (
     <label htmlFor={htmlFor} className="mb-[6px] block text-[10px] font-bold text-muted uppercase">
       {children}
-      {hint && <span className="ml-1 font-normal normal-case">{hint}</span>}
+      {hint && <span className="ms-1 font-normal normal-case">{hint}</span>}
     </label>
   );
 }

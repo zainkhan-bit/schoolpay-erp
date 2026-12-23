@@ -167,6 +167,28 @@ test("a login made by the admin works at once and only with its own role", async
   await page.context().close();
 });
 
+test("a full plan storage stops staff attachments, not the ticket", async () => {
+  const [plan] = await db<{ id: number }[]>`insert into subscription_plans (name, price_monthly, max_students, max_campuses, max_storage_mb, features, is_active) values (${s.run}, 1, 500, 5, 100, '{}', false) returning id`;
+  await db`update subscriptions set plan_id = ${plan.id} where school_id = ${s.id}`;
+  await db`insert into uploads (school_id, kind, file_name, size, sha256) values (${s.id}, 'admission', 'big.pdf', ${100 * 1048576}, 'x')`;
+  await admin.goto("/admin/billing");
+  await expect(admin.getByLabel("Plan usage")).toContainText("100 / 100");
+  await admin.goto("/admin/uploads");
+  await expect(admin.locator("main")).toContainText("Your plan’s storage of 100 MB is full");
+  const send = async (file: boolean) => {
+    await admin.goto("/support/new");
+    await admin.selectOption("[name=category]", { index: 1 });
+    await admin.fill("[name=subject]", "Printer question"); await admin.fill("[name=body]", "The voucher does not fit on the page.");
+    if (file) await admin.setInputFiles("[name=attachment]", { name: "page.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+    await admin.locator("main form").filter({ has: admin.locator("[name=subject]") }).locator("button[type=submit], button:not([type])").first().click();
+  };
+  await send(true);
+  await admin.waitForURL(/error=storage/);
+  await expect(admin.locator("main")).toContainText("Your plan’s storage is full");
+  await send(false);
+  await admin.waitForURL(/created=1/);
+});
+
 test("staff check in and out with the school's code, on the school's clock", async ({ browser }) => {
   const t = await s.teacher("Scan Teacher"), page = await open(browser, t.email);
   await admin.goto("/hr/attendance/qr");
