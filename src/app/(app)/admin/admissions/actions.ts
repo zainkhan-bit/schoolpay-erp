@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, requireSchoolUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 import { FEE_KINDS } from "@/lib/fee-periods";
 import { feesDue, invoiceLines } from "@/lib/fee-run";
 import { schoolClock } from "@/lib/school-filters";
@@ -31,12 +31,14 @@ export async function toggleCheck(ref: string, form: FormData) {
   // The duplicate check says what the search found; ticking it means a person has looked at that.
   const same = await findDuplicates(user.schoolId, a);
   const found = same.length ? `${same.length} similar: ${same.map((s) => `${s.full_name} (${s.admission_no})`).join(", ").slice(0, 160)}` : "No match found";
-  await sql`
-    update application_checks set done = not done,
-      result = case when done then 'Pending' when label = 'Duplicate check' then ${found} else 'Verified' end
-    where id = ${checkId} and application_id = ${a.id}`;
-  await sql`update applications set status = 'under_review', reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status = 'submitted'`;
-  await audit(user, "admission.check_toggled", "application", ref, { check_id: checkId });
+  await together(async () => {
+    await sql`
+      update application_checks set done = not done,
+        result = case when done then 'Pending' when label = 'Duplicate check' then ${found} else 'Verified' end
+      where id = ${checkId} and application_id = ${a.id}`;
+    await sql`update applications set status = 'under_review', reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status = 'submitted'`;
+    await audit(user, "admission.check_toggled", "application", ref, { check_id: checkId });
+  });
   revalidatePath(`/admin/admissions/${ref}`);
 }
 

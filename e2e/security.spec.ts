@@ -1,6 +1,7 @@
 /** Security checks: data separation between schools, families and roles; lockouts; rate limits; headers. */
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import postgres from "postgres";
+import { signIn } from "./helpers";
 import { createHash, randomBytes } from "node:crypto";
 
 const sql = postgres(process.env.DATABASE_URL ?? "postgres://schoolpay:schoolpay@localhost/schoolpay", { onnotice: () => {}, max: 2 });
@@ -170,4 +171,34 @@ test("document checks are rate limited per network", async ({ request }) => {
   for (let i = 0; i < 31; i++) last = await (await request.get(`/check/NOPE${i}`, { headers: { "x-forwarded-for": ip } })).text();
   expect(last).toContain("Too many checks");
   await sql`delete from rate_limits where key like ${`%${ip}`}`;
+});
+
+test("only the page's own scripts run", async ({ page }) => {
+  const refused: string[] = [], nonces = new Set<string>();
+  page.on("console", (m) => { if (/content security policy/i.test(m.text())) refused.push(m.text()); });
+  page.on("pageerror", (e) => refused.push(String(e)));
+  await signIn(page, "admin@cedar.edu.pk");
+  for (const path of ["/admin", "/admin/finance", "/admin/students", "/admin/attendance", "/print", "/account", "/pricing", "/offline", "/check", "/no-such-page"]) {
+    const res = await page.goto(path), policy = res!.headers()["content-security-policy"];
+    const nonce = policy.match(/'nonce-([0-9a-f]{32})'/)?.[1];
+    expect(policy.match(/script-src[^;]*/)![0], path).not.toContain("unsafe-inline");
+    expect(nonce, path).toBeTruthy();
+    nonces.add(nonce!);
+    // every script in the page as it was sent carries this answer's nonce
+    const scripts = (await res!.text()).match(/<script\b[^>]*>/g) ?? [];
+    expect(scripts.filter((s) => !s.includes(`nonce="${nonce}"`)), path).toEqual([]);
+  }
+  expect(nonces.size).toBe(10);
+  expect(refused).toEqual([]);
+  // Markup that slips into a page stays without effect.
+  await page.goto("/admin");
+  await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.innerHTML = `<img src="/none.png" onerror="window.hit = 'handler'">`;
+    document.body.append(box);
+    const inline = document.createRange().createContextualFragment("<script>window.hit = 'inline'</" + "script>");
+    document.body.append(inline);
+  });
+  await expect.poll(() => refused.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as unknown as { hit?: string }).hit)).toBeUndefined();
 });

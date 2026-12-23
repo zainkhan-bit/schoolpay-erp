@@ -57,3 +57,27 @@ it("an error keeps its code and constraint, and loses the values PostgreSQL quot
     expect(await all(() => app.sql`select ${secret}::text::int`)).toMatchObject({ code: "22P02", message: "invalid input syntax for type integer" });
   });
 });
+
+it("work done together is saved as one, also when other functions do part of it", async () => {
+  const { sql, together, withSchool, asAuth } = app;
+  const count = async (like: string) => (await sql<{ n: number }[]>`select count(*)::int as n from notes where body like ${like}`)[0].n;
+  const helper = (body: string) => sql.begin((tx) => tx`insert into notes (school_id, body) values (app_school(), ${body})`);
+  await withSchool(3, async () => {
+    await expect(together(async () => { await sql`insert into notes (school_id, body) values (3, 'half-1')`; await helper("half-2"); throw new Error("stopped"); })).rejects.toThrow("stopped");
+    expect(await count("half-%")).toBe(0);
+
+    let late: Promise<number> | undefined, inside = 0;
+    const answer = await together(async () => {
+      await sql`insert into notes (school_id, body) values (3, 'whole-1')`;
+      await together(() => helper("whole-2"));
+      inside = await count("whole-%");
+      // An inner step may fail and be caught without losing the rest.
+      await helper("whole-1").catch(() => {});
+      // Another scope has other rights, so it works on its own connection and doesn't see unfinished work.
+      expect(await asAuth(() => sql`select app_scope() as scope, (select count(*)::int from notes where body like 'whole-%') as n`)).toMatchObject([{ scope: "auth", n: 0 }]);
+      late = new Promise((done) => setTimeout(() => done(count("whole-%")), 200));
+      return "saved";
+    });
+    expect([answer, inside, await count("whole-%"), await late]).toEqual(["saved", 2, 2, 2]);
+  });
+});

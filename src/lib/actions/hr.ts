@@ -6,7 +6,7 @@ import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { randomBytes } from "node:crypto";
 import { requirePermission } from "@/lib/permissions";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
 import { checkLimit } from "@/lib/subscription";
 import { keepLink } from "@/lib/flash-link";
@@ -133,30 +133,32 @@ export async function savePayrollRules(form: FormData) {
 
 export async function decideLeave(id: number, decision: "approved" | "rejected", form: FormData) {
   const user = await requireSchoolUser([...HR]);
-  const [l] = await sql<{ employee_id: number; from_date: string; to_date: string; kind: string }[]>`
-    update leave_requests set status = ${decision}, decided_by = ${user.id} where id = ${id} and school_id = ${user.schoolId} and status = 'pending'
-    returning employee_id, from_date::text, to_date::text, kind`;
-  if (l) {
-    if (decision === "approved") {
-      await sql`
-        insert into staff_attendance (school_id, employee_id, on_date, status, source)
-        select ${user.schoolId}, ${l.employee_id}, d::date, 'leave', 'leave' from generate_series(${l.from_date}::date, ${l.to_date}::date, '1 day') d
-        where extract(isodow from d) < 7
-        on conflict (employee_id, on_date) do update set status = 'leave', source = 'leave'`;
-      // A teacher with lessons needs cover: tell the school admin and coordinators who manage staff.
-      const [t] = await sql<{ name: string; slots: number }[]>`
-        select e.name, (select count(*) from timetable_slots ts where ts.teacher_id = e.id)::int as slots from employees e where e.id = ${l.employee_id}`;
-      if (t && t.slots > 0) {
+  await together(async () => {
+    const [l] = await sql<{ employee_id: number; from_date: string; to_date: string; kind: string }[]>`
+      update leave_requests set status = ${decision}, decided_by = ${user.id} where id = ${id} and school_id = ${user.schoolId} and status = 'pending'
+      returning employee_id, from_date::text, to_date::text, kind`;
+    if (l) {
+      if (decision === "approved") {
         await sql`
-          insert into notifications (user_id, title, body, link)
-          select u.id, 'Arrange cover', ${`${t.name} is on ${l.kind} leave from ${l.from_date} to ${l.to_date}. Choose substitutes for their lessons.`}, ${`/cover?date=${l.from_date}`}
-          from users u left join coordinator_grants g on g.user_id = u.id
-          where u.school_id = ${user.schoolId} and u.status = 'active' and (u.role = 'school_admin' or (u.role = 'coordinator' and g.staff))`;
+          insert into staff_attendance (school_id, employee_id, on_date, status, source)
+          select ${user.schoolId}, ${l.employee_id}, d::date, 'leave', 'leave' from generate_series(${l.from_date}::date, ${l.to_date}::date, '1 day') d
+          where extract(isodow from d) < 7
+          on conflict (employee_id, on_date) do update set status = 'leave', source = 'leave'`;
+        // A teacher with lessons needs cover: tell the school admin and coordinators who manage staff.
+        const [t] = await sql<{ name: string; slots: number }[]>`
+          select e.name, (select count(*) from timetable_slots ts where ts.teacher_id = e.id)::int as slots from employees e where e.id = ${l.employee_id}`;
+        if (t && t.slots > 0) {
+          await sql`
+            insert into notifications (user_id, title, body, link)
+            select u.id, 'Arrange cover', ${`${t.name} is on ${l.kind} leave from ${l.from_date} to ${l.to_date}. Choose substitutes for their lessons.`}, ${`/cover?date=${l.from_date}`}
+            from users u left join coordinator_grants g on g.user_id = u.id
+            where u.school_id = ${user.schoolId} and u.status = 'active' and (u.role = 'school_admin' or (u.role = 'coordinator' and g.staff))`;
+        }
       }
+      await notifyEmployee(l.employee_id, `Leave ${decision}`, `Your ${l.kind} leave from ${l.from_date} to ${l.to_date} was ${decision}.`, "/account");
+      await audit(user, `leave.${decision}`, "leave_request", id);
     }
-    await notifyEmployee(l.employee_id, `Leave ${decision}`, `Your ${l.kind} leave from ${l.from_date} to ${l.to_date} was ${decision}.`, "/account");
-    await audit(user, `leave.${decision}`, "leave_request", id);
-  }
+  });
   revalidatePath("/hr/leave");
   redirect(withParam(back(form, "/hr/leave"), `decided=${decision}`));
 }
@@ -222,11 +224,15 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
   if (v.account_role && v.email && empId) {
     const [{ taken }] = await sql<{ taken: boolean }[]>`select email_in_use(${v.email}) as taken`;
     if (taken) return { errors: { email: ["A login already uses this email."] }, message: "Employee saved, but the login could not be created." };
-    const [u] = await sql<{ id: number }[]>`
-      insert into users (school_id, name, email, phone, password_hash, role, status) values (${user.schoolId}, ${v.name}, ${v.email.toLowerCase()}, ${v.phone}, ${await hashPassword(randomBytes(18).toString("hex"))}, ${v.account_role}, 'invited') returning id`;
-    await sql`update employees set user_id = ${u.id} where id = ${empId}`;
-    await ensureInstitutionalEmail(u.id);
-    await audit(user, "user.invited", "user", u.id, { role: v.account_role });
+    const email = v.email.toLowerCase(), role = v.account_role, hash = await hashPassword(randomBytes(18).toString("hex"));
+    const u = await together(async () => {
+      const [u] = await sql<{ id: number }[]>`
+      insert into users (school_id, name, email, phone, password_hash, role, status) values (${user.schoolId}, ${v.name}, ${email}, ${v.phone}, ${hash}, ${role}, 'invited') returning id`;
+      await sql`update employees set user_id = ${u.id} where id = ${empId}`;
+      await ensureInstitutionalEmail(u.id);
+      await audit(user, "user.invited", "user", u.id, { role });
+      return u;
+    });
     const token = await createToken(u.id, "reset", 60 * 24 * 7);
     await emailInvite(u.id, token);
     revalidatePath("/hr/employees");
@@ -240,22 +246,24 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
 /** Manual staff register for a date (biometric entries can be overridden). */
 export async function saveStaffAttendance(onDate: string, form: FormData) {
   const user = await requireSchoolUser([...HR]);
-  let n = 0;
-  for (const [k, v] of form.entries()) {
-    if (!k.startsWith("st_") || !v) continue;
-    const empId = Number(k.slice(3));
-    const [old] = await sql<{ status: string }[]>`select status from staff_attendance where employee_id = ${empId} and on_date = ${onDate} and school_id = ${user.schoolId}`;
-    if (old && old.status !== String(v)) {
-      await sql`insert into attendance_corrections (school_id, employee_id, on_date, field, old_value, new_value, reason, actor_id)
-        values (${user.schoolId}, ${empId}, ${onDate}, 'status', ${old.status}, ${String(v)}, 'Manual override in the staff register', ${user.id})`;
+  await together(async () => {
+    let n = 0;
+    for (const [k, v] of form.entries()) {
+      if (!k.startsWith("st_") || !v) continue;
+      const empId = Number(k.slice(3));
+      const [old] = await sql<{ status: string }[]>`select status from staff_attendance where employee_id = ${empId} and on_date = ${onDate} and school_id = ${user.schoolId}`;
+      if (old && old.status !== String(v)) {
+        await sql`insert into attendance_corrections (school_id, employee_id, on_date, field, old_value, new_value, reason, actor_id)
+          values (${user.schoolId}, ${empId}, ${onDate}, 'status', ${old.status}, ${String(v)}, 'Manual override in the staff register', ${user.id})`;
+      }
+      await sql`
+        insert into staff_attendance (school_id, employee_id, on_date, status, check_in, source)
+        select ${user.schoolId}, id, ${onDate}, ${String(v)}, case when ${String(v)} in ('present','late') then localtime(0) end, 'manual' from employees where id = ${empId} and school_id = ${user.schoolId}
+        on conflict (employee_id, on_date) do update set status = excluded.status, source = case when staff_attendance.status = excluded.status then staff_attendance.source else 'manual' end`;
+      n++;
     }
-    await sql`
-      insert into staff_attendance (school_id, employee_id, on_date, status, check_in, source)
-      select ${user.schoolId}, id, ${onDate}, ${String(v)}, case when ${String(v)} in ('present','late') then localtime(0) end, 'manual' from employees where id = ${empId} and school_id = ${user.schoolId}
-      on conflict (employee_id, on_date) do update set status = excluded.status, source = case when staff_attendance.status = excluded.status then staff_attendance.source else 'manual' end`;
-    n++;
-  }
-  await audit(user, "staff_attendance.saved", "date", onDate, { count: n });
+    await audit(user, "staff_attendance.saved", "date", onDate, { count: n });
+  });
   revalidatePath("/hr/attendance");
   redirect(`/hr/attendance?date=${onDate}&saved=1`);
 }

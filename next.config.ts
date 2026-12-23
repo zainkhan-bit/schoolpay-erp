@@ -19,27 +19,14 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle; `npm run start:cluster` runs one copy per CPU core behind a shared port.
   output: "standalone",
   poweredByHeader: false,
-  // Browser security headers on every response.
+  // Read by src/lib/csp.ts, fixed at build time.
+  env: { PAYMENT_PAGES: PAYMENT_PAGES.join(" ") },
+  // Browser security headers on every response. The content policy changes with each answer, so src/proxy.ts sets it.
   async headers() {
-    const csp = [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "font-src 'self' data:",
-      "connect-src 'self'",
-      "frame-src 'self' https://www.openstreetmap.org",
-      "frame-ancestors 'none'",
-      "object-src 'none'",
-      "base-uri 'self'",
-      `form-action 'self' ${PAYMENT_PAGES.join(" ")}`,
-      "upgrade-insecure-requests",
-    ].join("; ");
     return [
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { audit } from "../auth";
 import { requireCoverManager } from "../cover-access";
 import { autoAssign } from "../cover-core";
-import { sql } from "../db";
+import { sql, together } from "../db";
 import { coverageText, isCoverage, type Kind } from "../assignments-core";
 import { assignTeacher, coverageCounts, endAssignment, getAssignment, takesLessons, type AssignmentInput, type Preview } from "../assignments";
 import { loadCoverPlan, type PlanPeriod } from "../queries/cover";
@@ -29,14 +29,17 @@ async function notifyCover(teacherId: number, day: string, p: PlanPeriod, note: 
  */
 async function bookCover(user: { id: number; schoolId: number }, day: string, p: PlanPeriod, teacherId: number, note: string) {
   const assignmentId = p.assignment?.employeeId === teacherId ? p.assignment.id : null;
-  const r = await sql`
+  const booked = await together(async () => {
+    const r = await sql`
     insert into cover_assignments (school_id, slot_id, on_date, absent_teacher_id, cover_teacher_id, assigned_by, note, assignment_id)
     values (${user.schoolId}, ${p.slotId}, ${day}, ${p.absentTeacherId}, ${teacherId}, ${user.id}, ${note}, ${assignmentId})
     on conflict (slot_id, on_date) do update set cover_teacher_id = excluded.cover_teacher_id, assigned_by = excluded.assigned_by, note = excluded.note, assignment_id = excluded.assignment_id, created_at = now()
-      where cover_assignments.cover_teacher_id is not distinct from ${p.bookedId}`.catch((e: unknown) => { if (doubleBooked(e)) return null; throw e; });
-  if (!r?.count) return false;
-  // the assignment's own teacher takes back a lesson staff had removed from it
-  if (assignmentId) await sql`update teacher_assignments set skips = skips - ${`${day}:${p.slotId}`}::text where id = ${assignmentId}`;
+      where cover_assignments.cover_teacher_id is not distinct from ${p.bookedId}`;
+    // the assignment's own teacher takes back a lesson staff had removed from it
+    if (r.count && assignmentId) await sql`update teacher_assignments set skips = skips - ${`${day}:${p.slotId}`}::text where id = ${assignmentId}`;
+    return r.count > 0;
+  }).catch((e: unknown) => { if (doubleBooked(e)) return false; throw e; });
+  if (!booked) return false;
   await notifyCover(teacherId, day, p, note);
   return true;
 }

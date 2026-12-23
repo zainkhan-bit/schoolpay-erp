@@ -57,7 +57,11 @@ function getPool(): postgres.Sql {
  */
 type Scope = { school: number } | { scope: "auth" | "public" | "worker" };
 const scopes = new AsyncLocalStorage<Scope>();
-const within = <T>(scope: Scope, fn: () => T | PromiseLike<T>): Promise<T> => scopes.run(scope, async () => await fn());
+// Another scope never joins an open transaction: it would run with that transaction's rights.
+const within = <T>(scope: Scope, fn: () => T | PromiseLike<T>): Promise<T> => {
+  const run = () => scopes.run(scope, async () => await fn());
+  return JSON.stringify(scopes.getStore()) === JSON.stringify(scope) ? run() : joined.exit(run);
+};
 
 /** One school, for work no person is doing: a job, or a provider callback after its payment attempt was found. */
 export const withSchool = <T>(schoolId: number, fn: () => T | PromiseLike<T>) => within({ school: schoolId }, fn);
@@ -67,6 +71,18 @@ export const asAuth = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "auth
 export const asPublic = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "public" }, fn);
 /** Finds work across schools (due payments, queued messages, subscriptions). Do the work itself with withSchool. */
 export const asWorker = <T>(fn: () => T | PromiseLike<T>) => within({ scope: "worker" }, fn);
+
+/** The transaction that `together` has open for the work running now. */
+const joined = new AsyncLocalStorage<{ tx: postgres.TransactionSql; open: boolean }>();
+const current = () => { const j = joined.getStore(); return j?.open ? j.tx : undefined; };
+/**
+ * Everything written inside is saved together or not at all, also by the functions it calls. Call `redirect` after it, not inside: a
+ * redirect is thrown, and whatever is thrown undoes the work. Slow things such as hashing a password belong before it.
+ */
+export const together = <T>(fn: () => Promise<T>): Promise<T> => current() ? fn() : sql.begin(async (tx) => {
+  const j = { tx, open: true };
+  try { return await joined.run(j, fn); } finally { j.open = false; } // work started here that outlives it gets a connection of its own
+}) as Promise<T>;
 
 const longWork = new AsyncLocalStorage<true>();
 /** Statements inside may take as long as a job's. Only for work that src/lib/bounded.ts keeps small. */
@@ -164,9 +180,12 @@ function scoped<T>(real: postgres.Sql, value: T): T {
  * `next build` can collect route configuration on hosts where DATABASE_URL is only set at runtime.
  */
 export const sql = new Proxy(function () {} as unknown as postgres.Sql, {
-  apply: (_target, _this, args) => { const real = getPool(); return scoped(real, (real as unknown as (...a: unknown[]) => unknown)(...args)); },
+  apply: (_target, _this, args) => { const tx = current(); if (tx) return (tx as unknown as (...a: unknown[]) => unknown)(...args); const real = getPool(); return scoped(real, (real as unknown as (...a: unknown[]) => unknown)(...args)); },
   get: (_target, prop) => {
     const real = getPool();
+    const tx = current();
+    if (prop === "begin" && tx) return (fn: (inner: postgres.TransactionSql) => unknown) => tx.savepoint((inner) => fn(inner as postgres.TransactionSql));
+    if (prop === "unsafe" && tx) return tx.unsafe.bind(tx);
     if (prop === "begin") return async (fn: (tx: postgres.TransactionSql) => unknown) => {
       const context = await enter();
       return connections.run(() => real.begin(async (tx) => { await tx.unsafe(context); return fn(tx); })).catch((e) => { throw withoutValues(e); });

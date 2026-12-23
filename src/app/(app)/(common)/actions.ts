@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 import { getSetting } from "@/lib/settings";
 import { canMessage } from "@/lib/messaging";
 import { rateLimit } from "@/lib/rate-limit";
@@ -45,10 +45,13 @@ export async function changePassword(form: FormData) {
   if (next.length < minLen || !/[A-Za-z]/.test(next) || !/\d/.test(next)) redirect(`/account?error=weak&min=${minLen}#password`);
   if (next !== confirm) redirect("/account?error=mismatch#password");
   if (next === current) redirect("/account?error=same#password");
-  await sql`update users set password_hash = ${await hashPassword(next)} where id = ${user.id}`;
-  // Every other device is signed out; this one stays signed in.
-  await sql`delete from sessions where user_id = ${user.id} and id <> ${user.sessionId}`;
-  await audit(user, "account.password_changed", "user", user.id, {}, "warning");
+  const hash = await hashPassword(next);
+  await together(async () => {
+    await sql`update users set password_hash = ${hash} where id = ${user.id}`;
+    // Every other device is signed out; this one stays signed in.
+    await sql`delete from sessions where user_id = ${user.id} and id <> ${user.sessionId}`;
+    await audit(user, "account.password_changed", "user", user.id, {}, "warning");
+  });
   redirect("/account?saved=password#password");
 }
 
