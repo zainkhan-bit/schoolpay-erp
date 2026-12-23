@@ -8,7 +8,7 @@ import { DataTable } from "@/components/ui/table";
 import { SubmitButton } from "@/components/ui/submit";
 import { generateQr, invalidateQr } from "@/lib/actions/staff-attendance";
 import { sql } from "@/lib/db";
-import { dateTime, time } from "@/lib/format";
+import { dateTime, time, todayISO } from "@/lib/format";
 import { listQrSessions, qrSvg } from "@/lib/queries/staff-attendance";
 
 const MODE: Record<string, string> = { check_in: "Check-in only", check_out: "Check-out only", both: "Check-in / check-out" };
@@ -28,7 +28,7 @@ export async function QrAttendance({ schoolId, base, campusScope, sp }: { school
       {sp.invalidated && <div className="mb-4"><Notice>Session invalidated. The code no longer works.</Notice></div>}
       <form action={generateQr.bind(null, base)} className="mb-6">
         <BuilderLayout
-          summary={[["Active sessions", active.length], ["Scans today", sessions.filter((s) => s.created_at.slice(0, 10) === new Date().toISOString().slice(0, 10)).reduce((a, s) => a + s.scans, 0)], ["QR status", shown ? "Generated" : "Not generated"]]}
+          summary={[["Active sessions", active.length], ["Scans today", sessions.filter((s) => s.created_at.slice(0, 10) === todayISO()).reduce((a, s) => a + s.scans, 0)], ["QR status", shown ? "Generated" : "Not generated"]]}
           steps={[{ label: "Choose campus and mode", done: Boolean(shown) }, { label: "Session validity", done: Boolean(shown) }, { label: "Show code in full screen", done: Boolean(shown) }, { label: "Staff scan from their own account", done: Boolean(shown?.scans) }]}
           actions={<SubmitButton>Generate QR session</SubmitButton>}
           preview={shown && svg ? (

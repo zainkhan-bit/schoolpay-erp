@@ -1,4 +1,5 @@
-const TZ = "Asia/Karachi";
+/** The clock on the wall of the schools. Pages show it, and src/lib/db.ts gives it to PostgreSQL, so "today" is the same day everywhere. */
+export const TZ = "Asia/Karachi";
 
 export function pkr(amount: number | null | undefined, opts: { compact?: boolean } = {}) {
   const n = Number(amount ?? 0);

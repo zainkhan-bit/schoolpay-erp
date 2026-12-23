@@ -6,7 +6,7 @@ import { ActionList, RecordList, RecordRow } from "@/components/ui/list";
 import { Ring } from "@/components/ui/ring";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { remindBorrower } from "@/lib/actions/library";
-import { num, pct, pkr } from "@/lib/format";
+import { num, pct, pkr, todayISO } from "@/lib/format";
 import { getLibraryStats, listLoans } from "@/lib/queries/library";
 import { getSetting } from "@/lib/settings";
 
@@ -33,7 +33,7 @@ export async function LibraryOverview({ schoolId, base, reminded }: { schoolId: 
               <RecordRow
                 key={l.id}
                 item={<>{l.member}<span className="block text-[10px] font-normal text-muted">{l.member_ref}</span></>}
-                detail={`${l.title} · ${l.days_late ? `${l.days_late} days late · ${pkr(l.days_late * rules.finePerDay)}` : `due ${l.due_on === new Date().toISOString().slice(0, 10) ? "today" : l.due_on}`}`}
+                detail={`${l.title} · ${l.days_late ? `${l.days_late} days late · ${pkr(l.days_late * rules.finePerDay)}` : `due ${l.due_on === todayISO() ? "today" : l.due_on}`}`}
                 status={l.days_late ? <Badge tone="coral">Overdue</Badge> : <Badge tone="amber">Due</Badge>}
                 action={<form action={remindBorrower.bind(null, l.id)}><input type="hidden" name="back" value={base} /><button className={link}>{l.days_late ? "Contact →" : "Remind →"}</button></form>}
               />

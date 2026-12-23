@@ -16,6 +16,7 @@ import { forgetFailures } from "@/lib/rate-limit";
 import { getSetting, saveSetting } from "@/lib/settings";
 import { closeStudentAccess } from "@/lib/student-access";
 import { typeMatches } from "@/lib/file-type";
+import { todayISO } from "../format";
 
 const fail = (path: string, e: z.ZodError) => redirect(`${path}${path.includes("?") ? "&" : "?"}error=${String(e.issues[0]?.path[0] ?? "form")}`);
 const admin = () => requireSchoolUser(["school_admin"]);
@@ -156,7 +157,7 @@ export async function inviteUser(form: FormData) {
   const user = await admin();
   const d = userSchema.safeParse(Object.fromEntries(form));
   if (!d.success) return fail("/admin/users/invite", d.error);
-  if (d.data.access_expires_on && d.data.access_expires_on <= new Date().toISOString().slice(0, 10)) redirect("/admin/users/invite?error=access_expires_on");
+  if (d.data.access_expires_on && d.data.access_expires_on <= todayISO()) redirect("/admin/users/invite?error=access_expires_on");
   if (await staffLimitReached(user.schoolId)) redirect("/admin/users/invite?error=limit");
   const id = await upsertStaffUser(user.schoolId, d.data, "invited");
   if (!id) redirect("/admin/users/invite?error=email_taken");
@@ -378,7 +379,7 @@ export async function saveAnnouncement(form: FormData) {
     intent: z.enum(["publish", "draft"]),
   }).safeParse(Object.fromEntries(form));
   if (!d.success) return fail(`/admin/announcements${form.get("id") ? `?edit=${form.get("id")}` : ""}`, d.error);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const status = d.data.intent === "draft" ? "draft" : d.data.publish_on && d.data.publish_on > today ? "scheduled" : "published";
   const when = status === "draft" ? null : d.data.publish_on && d.data.publish_on > today ? `${d.data.publish_on}T08:00:00+05:00` : new Date().toISOString();
   let id = d.data.id;

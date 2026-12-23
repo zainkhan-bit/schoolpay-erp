@@ -4,6 +4,7 @@ import { toCsv } from "@/lib/csv";
 import { sql } from "@/lib/db";
 import { parseIds } from "@/lib/ids";
 import { exportStudents, readStudentFilter, type StudentExportRow } from "@/lib/queries/students";
+import { todayISO } from "@/lib/format";
 
 /** CSV of the ticked students (ids=1,2,3), or of everyone matching the directory's filters. Scoped to the admin's own school. */
 export const GET = bounded(async (req: Request) => {
@@ -33,5 +34,5 @@ export const GET = bounded(async (req: Request) => {
     ["Admission no", "Name", "Gender", "Date of birth", "Class", "Roll no", "Status", "Guardian", "Phone", "Email", "Admission date"],
     rows.map((r) => [r.admission_no, r.full_name, r.gender, r.date_of_birth, r.class_label, r.roll_no, r.status, r.guardian_name, r.guardian_phone, r.guardian_email, r.admitted_on]),
   );
-  return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="students-${new Date().toISOString().slice(0, 10)}.csv"`, "cache-control": "no-store" } });
+  return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="students-${todayISO()}.csv"`, "cache-control": "no-store" } });
 });

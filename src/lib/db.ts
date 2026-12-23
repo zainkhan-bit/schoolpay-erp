@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import postgres from "postgres";
+import { TZ } from "./format";
 import { Lane } from "./lane";
 
 declare global {
@@ -94,7 +95,8 @@ export function withoutValues(e: unknown) {
 async function enter(): Promise<string> {
   const scope = scopes.getStore(), statement = longWork.getStore() || (scope && "scope" in scope && scope.scope === "worker") ? LIMITS.long : LIMITS.statement;
   // Set in the transaction, because a transaction pooler does not keep settings made on the connection.
-  return `set local statement_timeout = ${statement}; set local lock_timeout = ${Math.min(statement, LIMITS.lock)}; set local idle_in_transaction_session_timeout = 60000; ${await context()}`;
+  // The zone matters for current_date and localtime: servers run on UTC, where a school morning before 05:00 is still yesterday.
+  return `set local timezone = '${TZ}'; set local statement_timeout = ${statement}; set local lock_timeout = ${Math.min(statement, LIMITS.lock)}; set local idle_in_transaction_session_timeout = 60000; ${await context()}`;
 }
 async function context(): Promise<string> {
   const scope = scopes.getStore();
