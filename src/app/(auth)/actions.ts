@@ -11,7 +11,9 @@ import {
   destroySession,
   hashPassword,
   hashToken,
+  LOCK_SECONDS,
   MAX_FAILED_LOGINS,
+  MAX_FAILED_LOGINS_EVERYWHERE,
   verifyPassword,
 } from "@/lib/auth";
 import { asAuth, asPublic, sql } from "@/lib/db";
@@ -21,7 +23,7 @@ import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/m
 import { normalizeBackupCode, verifyTotp } from "@/lib/totp";
 import { DEMO_COOKIE, MFA_COOKIE, pendingChallenge } from "@/lib/mfa";
 import { roleConfig, type Role } from "@/lib/roles";
-import { limitByIp, rateLimit } from "@/lib/rate-limit";
+import { clientIp, countFailure, failures, forgetFailures, limitByIp, rateLimit } from "@/lib/rate-limit";
 import { safePath } from "@/lib/safe-path";
 import { showCodesOnScreen } from "@/lib/mailer";
 import { cookies } from "next/headers";
@@ -47,8 +49,8 @@ async function loginStep(_: FormState, form: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { email, password, next } = parsed.data;
-  // Throttle guessing: per network and per account, on top of the temporary lockout below.
-  if (!(await limitByIp("login", 30, 900)) || !(await rateLimit(`login:email:${email}`, 15, 900))) redirect("/login?error=too_many");
+  // Throttle guessing per network, and per network and account, on top of the temporary lockout below.
+  if (!(await limitByIp("login", 30, 900)) || !(await rateLimit(`login:email:${email}:${await clientIp()}`, 15, 900))) redirect("/login?error=too_many");
   const userId = await resolveLogin(email);
 
   const [user] = await sql<{ id: number; role: Role; school_id: number | null; status: string; failed_logins: number; password_hash: string; mfa_enabled: boolean; school_status: string | null; onboarded: boolean; expired: boolean; totp: boolean; locked: boolean }[]>`
@@ -65,21 +67,26 @@ async function loginStep(_: FormState, form: FormData): Promise<FormState> {
     await audit(null, "auth.failed_login", "user", email, {}, "warning");
     redirect("/login?error=invalid");
   }
-  if (user.status === "locked" || user.locked) redirect("/account-locked");
+  // Wrong passwords first lock the network they come from, so a stranger can't keep the owner out by guessing.
+  // The whole account locks only when many networks guess at once.
+  const failKey = `login-fail:${user.id}:${await clientIp()}`;
+  if (user.status === "locked" || user.locked || (await failures(failKey, LOCK_SECONDS)) >= MAX_FAILED_LOGINS) redirect("/account-locked");
   if (user.status !== "active" || user.expired) redirect("/login?error=invalid");
 
   if (!(await verifyPassword(password, user.password_hash))) {
-    const [{ failed_logins }] = await sql<{ failed_logins: number }[]>`
-      update users set failed_logins = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS} then 0 else failed_logins + 1 end,
-        locked_until = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS} then now() + interval '15 minutes' else locked_until end
-      where id = ${user.id} returning case when locked_until > now() then ${MAX_FAILED_LOGINS} else failed_logins end as failed_logins`;
-    await audit({ id: user.id, schoolId: user.school_id }, "auth.failed_login", "user", user.id, { attempts: failed_logins }, "warning");
-    if (failed_logins >= MAX_FAILED_LOGINS) {
-      await audit({ id: user.id, schoolId: user.school_id }, "auth.locked", "user", user.id, { minutes: 15 }, "critical");
+    const here = await countFailure(failKey, LOCK_SECONDS);
+    const [{ locked }] = await sql<{ locked: boolean }[]>`
+      update users set failed_logins = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS_EVERYWHERE} then 0 else failed_logins + 1 end,
+        locked_until = case when failed_logins + 1 >= ${MAX_FAILED_LOGINS_EVERYWHERE} then now() + make_interval(secs => ${LOCK_SECONDS}) else locked_until end
+      where id = ${user.id} returning coalesce(locked_until > now(), false) as locked`;
+    await audit({ id: user.id, schoolId: user.school_id }, "auth.failed_login", "user", user.id, { attempts: here }, "warning");
+    if (locked || here >= MAX_FAILED_LOGINS) {
+      await audit({ id: user.id, schoolId: user.school_id }, "auth.locked", "user", user.id, { minutes: LOCK_SECONDS / 60, scope: locked ? "account" : "network" }, "critical");
       redirect("/account-locked");
     }
     redirect("/login?error=invalid");
   }
+  await forgetFailures(failKey);
   if (user.school_status === "suspended") redirect("/login?error=suspended");
 
   const safeNext = safePath(next, user.onboarded ? roleConfig[user.role].home : "/welcome");
@@ -258,6 +265,7 @@ async function resetPasswordStep(_: FormState, form: FormData): Promise<FormStat
     activated_at = coalesce(activated_at, case when status = 'invited' then now() end), email_verified_at = coalesce(email_verified_at, now()), failed_logins = 0, locked_until = null
     where id = ${res.userId}`;
   await sql`delete from sessions where user_id = ${res.userId}`;
+  await forgetFailures(`login-fail:${res.userId}:`);
   await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
   const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
   if (u) await sendSecurityEmail(u.email, u.name, "Your password was changed", "The password for your School Pay account was just reset, and every device was signed out.");

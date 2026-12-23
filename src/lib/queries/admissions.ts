@@ -28,10 +28,19 @@ export async function getApplication(schoolId: number, ref: string) {
   if (!a) return null;
   const checks = await sql<{ id: number; label: string; result: string; done: boolean }[]>`
     select id, label, result, done from application_checks where application_id = ${a.id} order by sort, id`;
-  const [dup] = await sql<{ n: number }[]>`
-    select count(*)::int as n from students where school_id = ${schoolId} and lower(full_name) = lower(${a.student_name})
-      and (date_of_birth = ${a.date_of_birth} or ${a.date_of_birth}::date is null)`;
-  return { app: a, checks, possibleDuplicates: dup.n };
+  return { app: a, checks, duplicates: (await findDuplicates(schoolId, a)).filter((d) => d.id !== a.student_id) };
+}
+
+/** Students already on record who may be the same child: the same name, with the same birthday, guardian phone or CNIC, or with no birthday to compare. */
+export async function findDuplicates(schoolId: number, a: Pick<Application, "student_name" | "date_of_birth" | "guardian_phone" | "guardian_cnic">) {
+  const digits = (v: string | null) => (v ?? "").replace(/\D/g, "").slice(-10);
+  return sql<{ id: number; full_name: string; admission_no: string; status: string }[]>`
+    select s.id, s.full_name, s.admission_no, s.status::text as status from students s left join guardians g on g.id = s.guardian_id
+    where s.school_id = ${schoolId} and lower(regexp_replace(trim(s.full_name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(${a.student_name}), '\\s+', ' ', 'g'))
+      and (${a.date_of_birth}::date is null or s.date_of_birth is null or s.date_of_birth = ${a.date_of_birth}::date
+        or (${digits(a.guardian_phone)} <> '' and right(regexp_replace(g.phone, '\\D', '', 'g'), 10) = ${digits(a.guardian_phone)})
+        or (${digits(a.guardian_cnic)} <> '' and right(regexp_replace(g.cnic, '\\D', '', 'g'), 10) = ${digits(a.guardian_cnic)}))
+    order by s.id limit 5`;
 }
 
 export async function admissionCounts(schoolId: number) {

@@ -8,9 +8,10 @@ import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { RecordList, RecordRow } from "@/components/ui/list";
 import { StatCard } from "@/components/ui/stat";
 import { SubmitButton } from "@/components/ui/submit";
-import { extendLicense, setSchoolStatus, setSyncStatus } from "@/lib/actions/platform";
+import { extendLicense, setSchoolStatus } from "@/lib/actions/platform";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { keptLink } from "@/lib/flash-link";
 import { ago, date, dateTime, num, todayISO } from "@/lib/format";
 import { listTenants } from "@/lib/queries/platform";
 
@@ -37,16 +38,14 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
   const identity = !!(info.phone && info.email);
   const mfaAll = admins.length > 0 && admins.every((a) => a.mfa_enabled);
   const err = typeof sp.error === "string" ? ERRORS[sp.error] : undefined;
-  const invite = typeof sp.invite === "string" ? sp.invite : "";
+  const invite = sp.created ? await keptLink(`school-${id}`) : null;
 
   return (
     <>
       <PageHeader title={t.name} subtitle="Tenant settings, licence controls and account health" actions={<><ButtonLink size="sm" variant="secondary" href="/platform/schools">All schools</ButtonLink><ButtonLink size="sm" variant="secondary" href={`/platform/billing?school=${id}`}>Subscription & billing</ButtonLink></>} />
-      {sp.created && <div className="mb-4"><Notice>Tenant provisioned with a 14-day trial. {sp.delivery === "sent" && "Principal invitation sent."}{sp.delivery === "demo" && "The principal invitation is in demo mode."}{sp.delivery === "failed" && "Principal invitation delivery failed."}{invite && sp.delivery !== "sent" && <> Send the principal this one-time link to set their password (valid 7 days): <code className="break-all font-bold">/reset-password?token={invite}</code></>}</Notice></div>}
+      {sp.created && <div className="mb-4"><Notice>Tenant provisioned with a 14-day trial. {sp.delivery === "sent" && "Principal invitation sent."}{sp.delivery === "demo" && "The principal invitation is in demo mode."}{sp.delivery === "failed" && "Principal invitation delivery failed."}{invite && sp.delivery !== "sent" && <> Send the principal this one-time link to set their password (valid 7 days): <code className="break-all font-bold">{invite}</code></>}</Notice></div>}
       {sp.status && <div className="mb-4"><Notice tone={sp.status === "suspended" ? "amber" : "mint"}>School {String(sp.status) === "suspended" ? "suspended. All its users were signed out" : "reactivated"}.</Notice></div>}
       {sp.extended && <div className="mb-4"><Notice>Licence extended by {String(sp.extended)} days.</Notice></div>}
-      {sp.backup && <div className="mb-4"><Notice>Backup request recorded. The snapshot needs storage and integrity verification before restore.</Notice></div>}
-      {sp.sync && <div className="mb-4"><Notice>Sync status set to {String(sp.sync)}.</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Students" value={num(t.students)} note={`${counts.sections} sections`} />
         <StatCard label="Staff users" value={num(t.staff)} note={`${counts.teachers} teachers`} tone="blue" />
@@ -60,8 +59,7 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
             <RecordList>
               <RecordRow item="School identity" detail={`${info.email ?? "No email"} · ${info.phone ?? "No phone"} · /${info.slug}`} status={<StatusBadge status={identity ? "completed" : "pending"} label={identity ? "Complete" : "Incomplete"} />} action={<span className="text-muted">School admin edits</span>} />
               <RecordRow item="Principal account" detail={admins.length ? admins.map((a) => `${a.email}${a.mfa_enabled ? " · MFA" : ""}`).join(", ") : "No admin account"} status={<StatusBadge status={admins.some((a) => a.status === "active") ? "active" : "pending"} />} action={admins[0]?.last_login_at ? <span className="text-muted">{ago(admins[0].last_login_at)}</span> : <span className="text-muted">Never signed in</span>} />
-              <RecordRow item="Offline sync" detail={`${counts.devices} biometric device(s)${counts.last_sync ? ` · ${ago(counts.last_sync)}` : ""}`} status={<StatusBadge status={t.sync_status} />} action={
-                <form action={setSyncStatus.bind(null, id, t.sync_status === "healthy" ? "degraded" : "healthy")}><button className="font-bold text-brand">{t.sync_status === "healthy" ? "Flag issue →" : "Mark resolved →"}</button></form>} />
+              <RecordRow item="Offline sync" detail={`${counts.devices} biometric device(s)${counts.last_sync ? ` · ${ago(counts.last_sync)}` : ""}`} status={<StatusBadge status={t.sync_status} />} action={<span className="text-muted">From device imports</span>} />
               <RecordRow item="Parent portal" detail={`${num(counts.families)} linked families`} status={<StatusBadge status={counts.families ? "active" : "pending"} />} action={<span className="text-muted">—</span>} />
               <RecordRow item="Notifications & payments" detail={`${counts.templates} templates · ${counts.gateways} gateway(s) connected`} status={<StatusBadge status={counts.templates ? "active" : "pending"} />} action={<span className="text-muted">—</span>} />
               <RecordRow item="Backup status" detail="Not verified by this application" status={<StatusBadge status="pending" label="Unverified" />} action={<span className="text-muted">Check infrastructure</span>} />

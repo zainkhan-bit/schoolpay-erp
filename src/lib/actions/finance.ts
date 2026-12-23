@@ -136,11 +136,13 @@ export async function remindFamilies(form: FormData) {
     from guardians g join students s on s.guardian_id = g.id join invoices i on i.student_id = s.id and i.status in ('unpaid','partial','overdue')
     where g.school_id = ${user.schoolId} and g.id in ${sql(ids)} group by g.id`;
   const notes = rows.filter((r) => r.user_id).map((r) => ({ user_id: r.user_id!, title: "Fee reminder", body: `Dear ${r.name}, ${pkr(r.balance)} is outstanding. Pay online from the Fees page.`, link: "/parent/fees" }));
-  if (notes.length) await sql`insert into notifications ${sql(notes)}`;
-  await sql`insert into notification_jobs (school_id, channel, audience, title, body, scheduled_for, status, recipients, delivered, created_by, sent_at)
-    values (${user.schoolId}, 'sms', 'outstanding', 'Fee reminder (selected families)', 'Manual reminder from the receivables queue', now(), 'sent', ${rows.length}, 0, ${user.id}, now())`;
-  await audit(user, "invoices.reminders_sent", "guardian", ids.join(","), { count: rows.length });
-  redirect(`/accountant/invoices?reminded=${rows.length}`);
+  await sql.begin(async (tx) => {
+    if (notes.length) await tx`insert into notifications ${tx(notes)}`;
+    await tx`insert into notification_jobs (school_id, channel, audience, title, body, scheduled_for, status, recipients, delivered, created_by, sent_at)
+      values (${user.schoolId}, 'push', 'outstanding', 'Fee reminder (selected families)', 'Manual reminder from the receivables queue', now(), 'sent', ${rows.length}, ${notes.length}, ${user.id}, now())`;
+  });
+  await audit(user, "invoices.reminders_sent", "guardian", ids.join(","), { count: rows.length, delivered: notes.length });
+  redirect(`/accountant/invoices?reminded=${notes.length}&without=${rows.length - notes.length}`);
 }
 
 // ── Expenses ────────────────────────────────────────────────────────────

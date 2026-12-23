@@ -10,6 +10,7 @@ import { deleteAnnouncement, saveAnnouncement } from "@/lib/actions/school";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateTime, num } from "@/lib/format";
+import { publishDueNotices } from "@/lib/notices";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 
 export const metadata: Metadata = { title: "Announcements · School Pay" };
@@ -21,6 +22,7 @@ type Row = { id: number; title: string; body: string; audience: string; pinned: 
 export default async function AnnouncementsPage({ searchParams }: PageProps<"/admin/announcements">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
+  await publishDueNotices(user.schoolId);
   const rows = await sql<Row[]>`
     select n.id, n.title, n.body, n.audience, n.pinned, n.status, n.published_at::text, u.name as author,
       (select count(*) from notifications x join users xu on xu.id = x.user_id where xu.school_id = n.school_id and x.title = 'Notice: ' || n.title)::int as reached

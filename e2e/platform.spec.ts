@@ -13,11 +13,12 @@ test("super admin provisions, suspends and reactivates a school", async ({ brows
   await admin.fill("#admin_name", "E2E Principal");
   await admin.fill("#admin_email", `principal${stamp}@e2e.test`);
   await Promise.all([admin.waitForURL(/created=1/), admin.click('button:has-text("Create school")')]);
-  const invite = new URL(admin.url()).searchParams.get("invite");
-  expect(invite).toBeTruthy();
+  // The one-time link is on the page for the person who made it, never in the address.
+  expect(admin.url()).not.toContain("token");
+  const invite = await admin.locator("code", { hasText: "/reset-password?token=" }).textContent();
 
   const principal = await browser.newPage();
-  await principal.goto(`/reset-password?token=${invite}`);
+  await principal.goto(invite!);
   await principal.fill("#password", "E2ePrincipal#2026");
   await principal.fill("#confirm", "E2ePrincipal#2026");
   await principal.click("button[type=submit]");

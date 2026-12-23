@@ -65,23 +65,23 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
         {state?.error && <Notice tone="coral">{state.error}</Notice>}
       </div>
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-[12px]">
-          <thead>
-            <tr className="border-b border-line bg-canvas text-left text-[10px] font-bold text-muted uppercase">
+        <table className="w-full text-[12px] sm:min-w-[640px]">
+          <thead className="hidden sm:table-header-group">
+            <tr className="border-b border-line bg-canvas sm:table-row text-left text-[10px] font-bold text-muted uppercase">
               <th className="px-3 py-3">Roll</th><th className="px-3">Student</th><th className="px-3">Admission</th><th className="px-3">Status</th><th className="px-3">Time</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.student_id} className="border-b border-line">
-                <td className="h-[50px] px-3 font-bold text-muted">{String(r.roll_no ?? "").padStart(2, "0")}</td>
-                <td className="px-3 font-bold text-ink">{r.full_name}</td>
-                <td className="px-3 text-muted">{r.admission_no}</td>
-                <td className="px-3">
-                  <fieldset className="flex gap-1" disabled={disabled || pending}>
+              <tr key={r.student_id} className="grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-y-2 border-b border-line py-3 sm:table-row sm:py-0">
+                <td className="px-1 sm:h-[50px] sm:px-3 font-bold text-muted">{String(r.roll_no ?? "").padStart(2, "0")}</td>
+                <td className="px-1 text-[14px] font-bold text-ink sm:px-3 sm:text-[12px]">{r.full_name}</td>
+                <td className="hidden px-3 text-muted sm:table-cell">{r.admission_no}</td>
+                <td className="order-last col-span-3 sm:order-none sm:px-3">
+                  <fieldset className="flex gap-2 sm:gap-1" disabled={disabled || pending}>
                     <legend className="sr-only">Status for {r.full_name}</legend>
                     {OPTIONS.map((o) => (
-                      <label key={o.v} className="relative">
+                      <label key={o.v} className="relative flex-1 sm:flex-none">
                         <input
                           type="radio"
                           name={`s_${r.student_id}`}
@@ -90,14 +90,14 @@ export function RegisterForm({ rows, action, disabled }: { rows: Row[]; action: 
                           onChange={() => setValues((v) => ({ ...v, [r.student_id]: o.v }))}
                           className="peer sr-only"
                         />
-                        <span className={`inline-flex h-7 cursor-pointer items-center rounded-full border border-line px-[10px] text-[10px] font-bold text-muted peer-focus-visible:outline-2 peer-focus-visible:outline-brand ${o.cls}`}>
+                        <span className={`flex h-11 cursor-pointer items-center justify-center rounded-full border border-line px-[10px] text-[13px] sm:h-7 sm:text-[10px] font-bold text-muted peer-focus-visible:outline-2 peer-focus-visible:outline-brand ${o.cls}`}>
                           {o.label}
                         </span>
                       </label>
                     ))}
                   </fieldset>
                 </td>
-                <td className="px-3 text-muted">{r.time ?? "—"}</td>
+                <td className="px-1 text-muted sm:px-3">{r.time ?? "—"}</td>
               </tr>
             ))}
           </tbody>

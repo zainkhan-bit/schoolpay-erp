@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { FEE_KINDS } from "@/lib/fee-periods";
 import { feesDue, invoiceLines } from "@/lib/fee-run";
 import { schoolClock } from "@/lib/school-filters";
+import { findDuplicates } from "@/lib/queries/admissions";
 import { checkLimit } from "@/lib/subscription";
 import { queueDirect } from "@/lib/delivery";
 
@@ -27,9 +28,12 @@ export async function toggleCheck(ref: string, form: FormData) {
   const checkId = Number(form.get("check_id"));
   const a = await load(user.schoolId, ref);
   if (!a || !["submitted", "under_review", "changes_requested"].includes(a.status)) return;
+  // The duplicate check says what the search found; ticking it means a person has looked at that.
+  const same = await findDuplicates(user.schoolId, a);
+  const found = same.length ? `${same.length} similar: ${same.map((s) => `${s.full_name} (${s.admission_no})`).join(", ").slice(0, 160)}` : "No match found";
   await sql`
     update application_checks set done = not done,
-      result = case when done then 'Pending' when label = 'Duplicate check' then 'Clear' else 'Verified' end
+      result = case when done then 'Pending' when label = 'Duplicate check' then ${found} else 'Verified' end
     where id = ${checkId} and application_id = ${a.id}`;
   await sql`update applications set status = 'under_review', reviewed_by = ${user.id}, reviewed_at = now() where id = ${a.id} and status = 'submitted'`;
   await audit(user, "admission.check_toggled", "application", ref, { check_id: checkId });
@@ -56,7 +60,8 @@ export async function approveApplication(ref: string) {
     await tx`select pg_advisory_xact_lock(${user.schoolId}, 1001)`;
     const [section] = await tx<{ id: number }[]>`
       select se.id from sections se where se.class_id = ${a.applying_class_id}
-      order by (se.name = ${a.applying_section}) desc, (select count(*) from students s where s.section_id = se.id), se.name limit 1`;
+      order by ((select count(*) from students s where s.section_id = se.id and s.status = 'active') < se.capacity) desc, (se.name = ${a.applying_section}) desc,
+        (select count(*) from students s where s.section_id = se.id and s.status = 'active'), se.name limit 1`;
     const [g] = await tx<{ id: number }[]>`select id from guardians where school_id = ${user.schoolId} and replace(phone, ' ', '') = ${a.guardian_phone.replace(/ /g, "")} limit 1`;
     const guardianId =
       g?.id ??

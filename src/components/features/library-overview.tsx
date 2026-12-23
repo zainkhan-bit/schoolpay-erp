@@ -7,13 +7,14 @@ import { Ring } from "@/components/ui/ring";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { remindBorrower } from "@/lib/actions/library";
 import { num, pct, pkr } from "@/lib/format";
-import { FINE_PER_DAY, getLibraryStats, listLoans } from "@/lib/queries/library";
+import { getLibraryStats, listLoans } from "@/lib/queries/library";
+import { getSetting } from "@/lib/settings";
 
 const link = "text-[11px] font-bold text-brand hover:underline";
 
 /** Figma 23 (School Admin · Library) and the librarian dashboard. */
 export async function LibraryOverview({ schoolId, base, reminded }: { schoolId: number; base: string; reminded?: string }) {
-  const [k, overdue, due] = await Promise.all([getLibraryStats(schoolId), listLoans(schoolId, { state: "overdue", limit: 12 }), listLoans(schoolId, { state: "due", limit: 6 })]);
+  const [rules, k, overdue, due] = await Promise.all([getSetting(schoolId, "library"), getLibraryStats(schoolId), listLoans(schoolId, { state: "overdue", limit: 12 }), listLoans(schoolId, { state: "due", limit: 6 })]);
   const avail = pct(k.available, k.copies);
   return (
     <>
@@ -32,7 +33,7 @@ export async function LibraryOverview({ schoolId, base, reminded }: { schoolId: 
               <RecordRow
                 key={l.id}
                 item={<>{l.member}<span className="block text-[10px] font-normal text-muted">{l.member_ref}</span></>}
-                detail={`${l.title} · ${l.days_late ? `${l.days_late} days late · ${pkr(l.days_late * FINE_PER_DAY)}` : `due ${l.due_on === new Date().toISOString().slice(0, 10) ? "today" : l.due_on}`}`}
+                detail={`${l.title} · ${l.days_late ? `${l.days_late} days late · ${pkr(l.days_late * rules.finePerDay)}` : `due ${l.due_on === new Date().toISOString().slice(0, 10) ? "today" : l.due_on}`}`}
                 status={l.days_late ? <Badge tone="coral">Overdue</Badge> : <Badge tone="amber">Due</Badge>}
                 action={<form action={remindBorrower.bind(null, l.id)}><input type="hidden" name="back" value={base} /><button className={link}>{l.days_late ? "Contact →" : "Remind →"}</button></form>}
               />

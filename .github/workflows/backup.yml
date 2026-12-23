@@ -1,0 +1,60 @@
+# The daily backup without a server of its own (docs/RELEASES_AND_RECOVERY.md). Every school is copied, encrypted, restored into a
+# throwaway database, compared, and only then stored in a private bucket. Nothing is kept on GitHub.
+# It does nothing until the repository variable BACKUPS is 1 and the variables and secrets below are set.
+name: Backup
+on:
+  schedule:
+    - cron: "40 20 * * *" # 01:40 in Karachi
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: backup }
+jobs:
+  backup:
+    if: vars.BACKUPS == '1' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      staging:
+        image: postgres:17
+        env: { POSTGRES_USER: schoolpay, POSTGRES_PASSWORD: throwaway, POSTGRES_DB: schoolpay_restore_check }
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U schoolpay" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      DB_SCHEMA: schoolpay
+      BACKUP_STAGING_URL: postgres://schoolpay:throwaway@127.0.0.1:5432/schoolpay_restore_check
+      BACKUP_KEY_HEX: ${{ secrets.BACKUP_KEY_HEX }}
+      BACKUP_PRIVATE_DIR: /home/runner/schoolpay-backups
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_BUCKET_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_BUCKET_SECRET }}
+      AWS_DEFAULT_REGION: auto
+      ENDPOINT: ${{ vars.BACKUP_BUCKET_ENDPOINT }}
+      BUCKET: ${{ vars.BACKUP_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Fetch the backups that exist
+        run: |
+          mkdir -m 700 "$BACKUP_PRIVATE_DIR"
+          aws s3 sync "s3://$BUCKET" "$BACKUP_PRIVATE_DIR" --endpoint-url "$ENDPOINT" --only-show-errors
+          chmod 700 "$BACKUP_PRIVATE_DIR"
+          ls "$BACKUP_PRIVATE_DIR" > "$RUNNER_TEMP/before"
+      - name: Back up, verify and apply the retention rule
+        run: npm run backup:work -- --daily --no-restore
+      - name: Store the result
+        # Also after a failure of one school: the backups of the others are good. New files go up first, then what the retention rule removed goes.
+        if: ${{ !cancelled() }}
+        run: |
+          test -f "$RUNNER_TEMP/before"
+          aws s3 sync "$BACKUP_PRIVATE_DIR" "s3://$BUCKET" --endpoint-url "$ENDPOINT" --only-show-errors
+          while read -r file; do
+            [ -e "$BACKUP_PRIVATE_DIR/$file" ] || aws s3 rm "s3://$BUCKET/$file" --endpoint-url "$ENDPOINT" --only-show-errors
+          done < "$RUNNER_TEMP/before"
+      - name: Prove that every newest backup opens from the bucket
+        run: |
+          rm -rf "$BACKUP_PRIVATE_DIR" && mkdir -m 700 "$BACKUP_PRIVATE_DIR"
+          aws s3 sync "s3://$BUCKET" "$BACKUP_PRIVATE_DIR" --endpoint-url "$ENDPOINT" --only-show-errors
+          npm run backup:check

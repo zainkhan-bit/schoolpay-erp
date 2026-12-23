@@ -12,7 +12,11 @@ import { roleConfig, type Role } from "./roles";
 import { effectiveSubscription, type SubscriptionState } from "./subscription-core";
 
 const SESSION_DAYS = 7;
+/** Wrong passwords for one account from one network before that network has to wait. */
 export const MAX_FAILED_LOGINS = 5;
+/** Wrong passwords for one account from anywhere before the account itself is locked. */
+export const MAX_FAILED_LOGINS_EVERYWHERE = 30;
+export const LOCK_SECONDS = 900;
 
 export type SessionUser = {
   id: number;

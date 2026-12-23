@@ -22,6 +22,8 @@ export type PlanPeriod = CoverPeriod & {
 export async function loadCoverPlan(schoolId: number, day: string) {
   const dow = isoDow(day);
   const [week0, week1] = weekBounds(day);
+  // Read before everything else: a booking made while the plan is put together must not pass for the one the plan was made from.
+  const booked = new Map((await sql<{ slot_id: number; cover_teacher_id: number | null }[]>`select slot_id, cover_teacher_id from cover_assignments where school_id = ${schoolId} and on_date = ${day}::date`).map((r) => [r.slot_id, r.cover_teacher_id]));
   const [holidayRows, assigned, absentRows] = await Promise.all([
     sql<{ title: string }[]>`
       select title from calendar_events where school_id = ${schoolId} and kind = 'holiday'
@@ -84,7 +86,7 @@ export async function loadCoverPlan(schoolId: number, day: string) {
     // the lesson's own teacher can keep it when they are in school, not stood in for, and not covering another class then
     const regular = !coverId && a && s.teacher_id !== a.assignment.replaces_id && !absent.has(s.teacher_id ?? 0) && teachers.find((t) => t.id === s.teacher_id);
     if (regular && regular.busy.filter((n) => n === s.period).length === 1 && !suggestions.some((x) => x.id === regular.id)) suggestions.unshift({ id: regular.id, name: regular.name, sameSubject: true, regular: true, periodsToday: regular.busy.length, coversThisWeek: regular.coversThisWeek });
-    return { ...p, startsAt: s.starts_at, section: s.section, subject: s.subject, absentName: s.teacher, bookedId: s.cover_id, coverName: coverId ? s.cover : null, note: s.note ?? "", suggestions,
+    return { ...p, startsAt: s.starts_at, section: s.section, subject: s.subject, absentName: s.teacher, bookedId: booked.get(s.slot_id) ?? null, coverName: coverId ? s.cover : null, note: s.note ?? "", suggestions,
       assignment: a ? { id: a.assignment.id, employeeId: a.assignment.employee_id, teacher: a.assignment.teacher, reason: a.reason } : null };
   });
   return { day, dow, holiday, absent: absentRows, periods, teachers };

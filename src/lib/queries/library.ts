@@ -1,18 +1,16 @@
 import "server-only";
 import { sql } from "../db";
-
-export const FINE_PER_DAY = 20;
-export const LIMITS = { student: 3, staff: 8 };
-export const LOAN_DAYS = 14;
+import { getSetting } from "../settings";
 
 export async function getLibraryStats(schoolId: number) {
+  const { finePerDay } = await getSetting(schoolId, "library");
   const [k] = await sql<{ titles: number; copies: number; available: number; issued: number; overdue: number; fines_due: number; low: number; returned_today: number; on_time_today: number; fines_today: number }[]>`
     select (select count(*) from books where school_id = ${schoolId})::int as titles,
       (select coalesce(sum(copies), 0) from books where school_id = ${schoolId})::int as copies,
       (select coalesce(sum(available), 0) from books where school_id = ${schoolId})::int as available,
       count(*) filter (where returned_on is null)::int as issued,
       count(*) filter (where returned_on is null and due_on < current_date)::int as overdue,
-      coalesce(sum((current_date - due_on) * ${FINE_PER_DAY}) filter (where returned_on is null and due_on < current_date), 0)::int as fines_due,
+      coalesce(sum((current_date - due_on) * ${finePerDay}::int) filter (where returned_on is null and due_on < current_date), 0)::int as fines_due,
       (select count(*) from books where school_id = ${schoolId} and available <= 1)::int as low,
       count(*) filter (where returned_on = current_date)::int as returned_today,
       count(*) filter (where returned_on = current_date and fine = 0)::int as on_time_today,

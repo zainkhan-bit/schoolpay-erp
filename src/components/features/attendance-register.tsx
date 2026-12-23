@@ -31,7 +31,7 @@ export async function AttendanceRegister({ schoolId, sectionId, onDate, today, p
         {picker}
       </Card>
       <div className="mt-5 grid gap-4 xl:grid-cols-[316px_minmax(0,1fr)]">
-        <Card className="h-fit p-5">
+        <Card className="order-last h-fit p-5 xl:order-none">
           <h2 className="text-[18px] font-bold text-ink">{onDate === today ? "Today’s summary" : "Day summary"}</h2>
           <div className="mt-4 flex justify-center">
             <Ring value={pct} size={176} stroke={18} label={`${pct.toFixed(1)}% attendance`}>

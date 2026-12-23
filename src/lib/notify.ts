@@ -10,6 +10,8 @@ export const AUDIENCES = {
 } as const;
 export type Audience = keyof typeof AUDIENCES;
 export const CHANNELS = { sms: "SMS", whatsapp: "WhatsApp", email: "Email", push: "App notification" } as const;
+/** No SMS provider is connected, so SMS can't be chosen. Old SMS messages and templates stay readable. */
+export const SENDABLE = ["push", "whatsapp", "email"] as const;
 
 export type Recipient = { user_id: number | null; name: string; phone: string; email: string; vars: Record<string, string> };
 
@@ -39,25 +41,32 @@ export async function recipients(schoolId: number, audience: Audience): Promise<
   }));
 }
 
-/** Delivers any scheduled job whose time has come. Without an SMS/email provider, delivery is recorded and in-app notifications are created for recipients with accounts. */
+/**
+ * Delivers every scheduled message whose time has come: an app notification for each recipient with an account, plus email or WhatsApp
+ * through the delivery queue. A message is marked as sent together with what it wrote, so a crash leaves it for the next run.
+ */
 export async function deliverDueJobs(schoolId: number) {
-  const due = await sql<{ id: number; channel: keyof typeof CHANNELS; audience: Audience; title: string; body: string }[]>`
-    update notification_jobs set status = 'sent', sent_at = now() where school_id = ${schoolId} and status = 'scheduled' and scheduled_for <= now()
-    returning id, channel, audience, title, body`;
-  for (const job of due) {
-    const list = await recipients(schoolId, job.audience);
-    const reachable = list.filter((r) => (job.channel === "email" ? r.email : job.channel === "push" ? r.user_id : r.phone));
-    const inApp = list.filter((r) => r.user_id);
-    if (inApp.length) await sql`insert into notifications ${sql(inApp.map((r) => ({ user_id: r.user_id!, title: job.title, body: fill(job.body, r.vars), link: "", category: "general" })))}`;
-    // Email and WhatsApp campaigns go out through the delivery queue (logged as demo until a provider is set up).
-    if ((job.channel === "email" || job.channel === "whatsapp") && reachable.length) {
-      const [ss] = await sql<{ on: boolean | null }[]>`select (value->>${job.channel})::boolean as on from school_settings where school_id = ${schoolId} and key = 'notifications'`;
-      if (ss?.on !== false) {
-        const rows = reachable.map((r) => ({ school_id: schoolId, job_id: job.id, user_id: r.user_id, channel: job.channel, recipient: job.channel === "email" ? r.email : r.phone, category: "announcements", title: job.title, body: fill(job.body, r.vars).replace(/\\n/g, "\n"), link: "" }));
-        for (let i = 0; i < rows.length; i += 1000) await sql`insert into notification_deliveries ${sql(rows.slice(i, i + 1000))}`;
+  const due = await sql<{ id: number; audience: Audience }[]>`select id, audience from notification_jobs where school_id = ${schoolId} and status = 'scheduled' and scheduled_for <= now() order by id`;
+  let done = 0;
+  for (const { id, audience } of due) {
+    const list = await recipients(schoolId, audience);
+    done += await sql.begin(async (tx) => {
+      const [job] = await tx<{ id: number; channel: keyof typeof CHANNELS; title: string; body: string }[]>`
+        update notification_jobs set status = 'sent', sent_at = now() where id = ${id} and status = 'scheduled' returning id, channel, title, body`;
+      if (!job) return 0;
+      const reachable = list.filter((r) => (job.channel === "email" ? r.email : r.phone));
+      const inApp = list.filter((r) => r.user_id).map((r) => ({ user_id: r.user_id!, title: job.title, body: fill(job.body, r.vars), link: "", category: "general" }));
+      for (let i = 0; i < inApp.length; i += 1000) await tx`insert into notifications ${tx(inApp.slice(i, i + 1000))}`;
+      if ((job.channel === "email" || job.channel === "whatsapp") && reachable.length) {
+        const [ss] = await tx<{ on: boolean | null }[]>`select (value->>${job.channel})::boolean as on from school_settings where school_id = ${schoolId} and key = 'notifications'`;
+        if (ss?.on !== false) {
+          const rows = reachable.map((r) => ({ school_id: schoolId, job_id: job.id, user_id: r.user_id, channel: job.channel, recipient: job.channel === "email" ? r.email : r.phone, category: "announcements", title: job.title, body: fill(job.body, r.vars).replace(/\\n/g, "\n"), link: "" }));
+          for (let i = 0; i < rows.length; i += 1000) await tx`insert into notification_deliveries ${tx(rows.slice(i, i + 1000))}`;
+        }
       }
-    }
-    await sql`update notification_jobs set recipients = ${list.length}, delivered = ${job.channel === "push" ? inApp.length : 0} where id = ${job.id}`;
+      await tx`update notification_jobs set recipients = ${list.length}, delivered = ${job.channel === "push" || job.channel === "sms" ? inApp.length : 0} where id = ${job.id}`;
+      return 1;
+    });
   }
-  return due.length;
+  return done;
 }

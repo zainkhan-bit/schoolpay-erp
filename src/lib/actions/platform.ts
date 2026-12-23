@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireUser } from "../auth";
-import { requestTenantBackup } from "../tenant-backups";
+import { keepLink } from "../flash-link";
 import { sql } from "../db";
 import { emailInvite } from "../mailer";
 import { defaultRolePermissionRows } from "../role-defaults";
@@ -65,7 +65,8 @@ export async function createSchool(form: FormData) {
   await emailInvite(r.userId, r.token);
   await audit({ id: user.id, schoolId: r.schoolId }, "tenant.provisioned", "school", r.schoolId, { name: d.data.school_name, plan: d.data.plan_id }, "warning");
   revalidatePath("/platform");
-  redirect(`/platform/schools/${r.schoolId}?created=1&invite=${r.token}`);
+  await keepLink(`school-${r.schoolId}`, `/reset-password?token=${r.token}`);
+  redirect(`/platform/schools/${r.schoolId}?created=1`);
 }
 
 // ── Signup requests ─────────────────────────────────────────────────────
@@ -113,7 +114,8 @@ export async function decideSignup(id: number, decision: "approve" | "reject" | 
   if ("schoolId" in result) {
     const delivery = await emailInvite(result.userId, result.token);
     await audit(user, "signup.approved", "signup_request", id, { schoolId: result.schoolId });
-    redirect(`/platform/schools/${result.schoolId}?created=1&invite=${result.token}&delivery=${delivery}`);
+    await keepLink(`school-${result.schoolId}`, `/reset-password?token=${result.token}`);
+    redirect(`/platform/schools/${result.schoolId}?created=1&delivery=${delivery}`);
   }
   await audit(user, `signup.${decision}`, "signup_request", id, { note }, decision === "reject" ? "warning" : "info");
   redirect(`${back}&decided=${decision}&email=${"queued" in result && result.queued ? "queued" : "unavailable"}`);
@@ -151,20 +153,6 @@ export async function extendLicense(schoolId: number, form: FormData) {
   await voidOpenRenewals(schoolId, "The licence was extended");
   await audit({ id: user.id, schoolId }, "license.extended", "school", schoolId, { days }, "warning");
   redirect(`/platform/schools/${schoolId}?extended=${days}#license`);
-}
-
-export async function requestBackup(schoolId: number) {
-  const user = await superAdmin();
-  const request = await requestTenantBackup(schoolId, user.id);
-  if (request) await audit({ id: user.id, schoolId }, "tenant.backup_requested", "tenant_backup", request.id);
-  redirect(`/platform/schools/${schoolId}?backup=${request ? "new" : "existing"}`);
-}
-
-export async function setSyncStatus(schoolId: number, status: "healthy" | "degraded" | "failing") {
-  const user = await superAdmin();
-  await sql`update schools set sync_status = ${status} where id = ${schoolId}`;
-  await audit({ id: user.id, schoolId }, "sync.status_set", "school", schoolId, { status }, status === "healthy" ? "info" : "warning");
-  redirect(`/platform/schools/${schoolId}?sync=${status}`);
 }
 
 // ── Plans ───────────────────────────────────────────────────────────────

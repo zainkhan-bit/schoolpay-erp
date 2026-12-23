@@ -16,9 +16,10 @@ jobs:
     env:
       APP_URL: ${{ vars.APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
-      JOB: ${{ github.event.schedule == '10 20 * * *' && 'subscriptions' || 'payments' }}
+      JOBS: ${{ github.event.schedule == '10 20 * * *' && 'subscriptions' || 'payments notifications' }}
     steps:
-      - run: >-
-          curl --fail --silent --show-error --max-time 90
-          --header "Authorization: Bearer $CRON_SECRET"
-          "$APP_URL/api/cron/$JOB"
+      - run: |
+          for job in $JOBS; do
+            curl --fail --silent --show-error --max-time 90 --output /dev/null --header "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/$job" || failed=1
+          done
+          exit "${failed:-0}"
