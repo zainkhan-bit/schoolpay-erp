@@ -29,8 +29,10 @@ test("a parent who never comes back still gets the payment, the receipt and an a
   await expect.poll(async () => (await a.state(inv.id)).status, { timeout: 20_000 }).toBe("paid");
   const s = await a.state(inv.id);
   expect(s.payments).toHaveLength(1);
-  const [event] = await db<{ outcome: string; payload: Record<string, string> }[]>`select outcome, payload from payment_webhook_events where intent_id = ${s.attempts[0].id} and source = 'ipn'`;
-  expect(event.outcome).toBe("succeeded");
+  const notice = async () => (await db<{ outcome: string; payload: Record<string, string> }[]>`select outcome, payload from payment_webhook_events where intent_id = ${s.attempts[0].id} and source = 'ipn'`)[0];
+  // The provider's message is marked as handled a moment after the payment is saved.
+  await expect.poll(async () => (await notice()).outcome).toBe("succeeded");
+  const event = await notice();
   expect(event.payload.pp_TxnRefNo).toBe(reference);
   expect(Object.keys(event.payload).filter((k) => /hash|password/i.test(k))).toEqual([]);
 });
