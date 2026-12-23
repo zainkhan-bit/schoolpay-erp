@@ -25,6 +25,8 @@ const MIX = {
 }[scenario];
 if (!MIX) throw new Error(`Unknown scenario ${scenario}`);
 
+// Two runs side by side (a spike on top of a normal day) must not sign each other's people out.
+const LABEL = `load-test ${process.pid}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const people = async (role) => sql`select u.id, u.school_id from users u join schools s on s.id = u.school_id where s.slug like 'load-%' and u.role = ${role}::user_role order by random()`;
 const [teachers, parents, accountants, admins, roll] = await Promise.all([
@@ -39,7 +41,7 @@ const due = await sql`select i.id, i.student_id, i.school_id, s.guardian_id, (i.
 await sql`delete from attendance where on_date = ${today} and school_id in (select id from schools where slug like 'load-%')`;
 const signIn = async (userId) => {
   const token = randomBytes(32).toString("base64url");
-  await sql`insert into sessions (id, user_id, user_agent, expires_at) values (${createHash("sha256").update(token).digest("hex")}, ${userId}, 'load-test', now() + interval '1 hour')`;
+  await sql`insert into sessions (id, user_id, user_agent, expires_at) values (${createHash("sha256").update(token).digest("hex")}, ${userId}, ${LABEL}, now() + interval '1 hour')`;
   return `sp_session=${token}`;
 };
 
@@ -54,7 +56,7 @@ async function call(kind, name, cookie, path, init = {}, good = () => true) {
     text = res.headers.get("location") ?? await res.text();
     if (text.includes('"BUSY"') || status === 503) busy++; else ok = good(text, status);
   } catch (e) { status = e.name; }
-  samples.push({ kind, name, ms: performance.now() - at, ok });
+  samples.push({ kind, name, at, ms: performance.now() - at, ok });
   if (!ok) { const k = `${name}: ${status}`; problems.set(k, (problems.get(k) ?? 0) + 1); }
   return ok ? text : null;
 }
@@ -147,7 +149,7 @@ const [ledger] = await sql`select (select count(*)::int from (select student_id,
   (select count(*)::int from (select ref_id from cash_book where ref_type = 'payment' group by 1 having count(*) > 1) x) as double_entries,
   (select count(*)::int from notification_deliveries where status in ('queued','sending')) as backlog`;
 if (ledger.double_marks || ledger.double_entries) wrong.push("double entries");
-await sql`delete from sessions where user_agent = 'load-test'`;
+await sql`delete from sessions where user_agent = ${LABEL}`;
 const [size] = await sql`select (select count(*)::int from students where status = 'active') as students, (select count(*)::int from schools) as schools`;
 await sql.end();
 
@@ -155,6 +157,8 @@ const at = (list, share) => Math.round(list.length ? list.toSorted((a, b) => a -
 const times = (kind) => { const l = samples.filter((s) => s.kind === kind).map((s) => s.ms); return { count: l.length, p50: at(l, 0.5), p95: at(l, 0.95), max: at(l, 1) }; };
 const failed = samples.filter((s) => !s.ok).length, reads = times("read"), writes = times("write"), rate = failed / samples.length;
 const pages = Object.fromEntries([...new Set(samples.map((s) => s.name))].map((n) => { const l = samples.filter((s) => s.name === n).map((s) => s.ms); return [n, `${l.length} × p50 ${at(l, 0.5)} p95 ${at(l, 0.95)}`]; }));
+// LOAD_TIMELINE=1: the slowest twentieth of the reads that began in each second, to see how a spike comes and goes.
+const timeline = Object.entries(Object.groupBy(samples.filter((s) => s.kind === "read"), (s) => Math.floor((s.at - started) / 1000))).map(([t, l]) => `${t}s ${at(l.map((s) => s.ms), 0.95)}`).join(", ");
 const passed = !wrong.length && reads.p95 <= LIMITS.readP95 && writes.p95 <= LIMITS.writeP95 && rate < LIMITS.errorRate && watched.connections < most * LIMITS.connectionShare;
-console.log(JSON.stringify({ scenario, enrolled_students: size.students, schools: size.schools, concurrent_sessions: sessions, seconds_between_clicks: think, arrival_seconds: ramp / 1000, seconds: Math.round(lasted), requests_per_second: Math.round(samples.length / lasted), reads, writes, exports: times("export"), error_rate: Number(rate.toFixed(4)), busy, connections: `${watched.connections} of ${most}`, active_queries: watched.active, lock_waits: watched.waiting, cpu_percent: Math.round(100 * (1 - (cpu1.idle - cpu0.idle) / (cpu1.all - cpu0.all))), backlog: ledger.backlog, registers_checked: registers.size, payments_checked: paid.length, wrong, problems: Object.fromEntries(problems), ...(process.env.LOAD_PAGES ? { pages } : {}), passed }));
+console.log(JSON.stringify({ scenario, enrolled_students: size.students, schools: size.schools, concurrent_sessions: sessions, seconds_between_clicks: think, arrival_seconds: ramp / 1000, seconds: Math.round(lasted), requests_per_second: Math.round(samples.length / lasted), reads, writes, exports: times("export"), error_rate: Number(rate.toFixed(4)), busy, connections: `${watched.connections} of ${most}`, active_queries: watched.active, lock_waits: watched.waiting, cpu_percent: Math.round(100 * (1 - (cpu1.idle - cpu0.idle) / (cpu1.all - cpu0.all))), backlog: ledger.backlog, registers_checked: registers.size, payments_checked: paid.length, wrong, problems: Object.fromEntries(problems), ...(process.env.LOAD_PAGES ? { pages } : {}), ...(process.env.LOAD_TIMELINE ? { timeline } : {}), passed }));
 process.exitCode = wrong.length ? 2 : passed ? 0 : 1;

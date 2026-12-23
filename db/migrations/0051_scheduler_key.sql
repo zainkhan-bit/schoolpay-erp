@@ -7,7 +7,7 @@ create table if not exists scheduler_keys (
 );
 alter table scheduler_keys enable row level security;
 
--- The website may ask whether a fingerprint is right. It can't read or change the list.
+-- The website may ask whether a fingerprint is right. It sees no row of the list and can't change it.
 create or replace function scheduler_key_ok(p_hash text) returns boolean language sql stable security definer as $$
   select exists (select 1 from scheduler_keys where key_hash = p_hash) $$;
 do $$ begin
@@ -16,6 +16,9 @@ do $$ begin
   revoke all on table scheduler_keys from public;
   if exists (select 1 from pg_roles where rolname = 'schoolpay_app') then
     revoke all on table scheduler_keys from schoolpay_app;
+    grant select on table scheduler_keys to schoolpay_app;
+    drop policy if exists app_nobody on scheduler_keys;
+    create policy app_nobody on scheduler_keys for select to schoolpay_app using (false);
     grant execute on function scheduler_key_ok(text) to schoolpay_app;
   end if;
 end $$;
