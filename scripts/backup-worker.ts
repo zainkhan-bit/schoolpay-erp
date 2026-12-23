@@ -23,8 +23,8 @@ if (stageName === new URL(sourceUrl).pathname.slice(1) || !/^schoolpay_restore_[
   throw new Error("Restore verification requires a separately named schoolpay_restore_* staging database");
 }
 const key = Buffer.from(keyHex, "hex");
-const source = postgres(sourceUrl, { max: 1, connection: { search_path: `${sourceSchema},public` } });
-const staging = postgres(stageUrl, { max: 1 });
+const source = postgres(sourceUrl, { max: 1, onnotice: () => {}, connection: { search_path: `${sourceSchema},public` } });
+const staging = postgres(stageUrl, { max: 1, onnotice: () => {} });
 const sha = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 /** Tells which key a file needs without giving the key away. */
 const keyId = createHash("sha256").update("schoolpay-backup-key").update(key).digest("hex").slice(0, 12);

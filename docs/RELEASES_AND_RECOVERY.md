@@ -124,6 +124,8 @@ Requested restores stay open until a worker on a machine picks them up (the work
 | Restore, all figures equal, source unchanged | 5 s |
 | From the approved request until an accountant opened an old invoice and receipt, an administrator a document, and the payment made after the backup was entered again | 10 s |
 
+Repeated on 23 December 2026 from Supabase's PostgreSQL 17.12 into a separate PostgreSQL 17 server, with the steps of `backup.yml` except the bucket: 12 schools backed up and proved in 29 s (26 MB), two schools restored in 6 s with every figure equal. A damaged file and a wrong key were both noticed by `backup:check`. The full recovery with a browser took 9.4 s.
+
 In that test everything after the backup was lost, one payment. With daily backups that is **up to 24 hours**. A real recovery takes longer: noticing, deciding, approving, entering the missing payments.
 
 ## Who, how much, how fast

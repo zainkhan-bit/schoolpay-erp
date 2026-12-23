@@ -23,7 +23,7 @@ if (cluster.isPrimary) {
   if (existsSync(join(root, "public"))) cpSync(join(root, "public"), join(standalone, "public"), { recursive: true });
   const workers = Number(process.env.WEB_CONCURRENCY) || availableParallelism();
   // All workers together stay inside the connection budget (docs/CAPACITY.md), however many cores the machine has.
-  const pool = Number(process.env.DB_POOL_MAX) || Math.max(3, Math.min(10, Math.floor((Number(process.env.DB_POOL_BUDGET) || 40) / workers)));
+  const pool = Number(process.env.DB_POOL_MAX) || Math.max(3, Math.min(10, Math.floor((Number(process.env.DB_POOL_BUDGET) || 12) / workers)));
   let stopping = false, crashes = [];
   const start = () => cluster.fork({ DB_POOL_MAX: String(pool) });
   log("cluster.start", { workers, port: Number(process.env.PORT ?? 3000), connections: workers * pool });
