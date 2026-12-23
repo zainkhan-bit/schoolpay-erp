@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { openCheckout, refreshAttempt } from "@/lib/actions/checkout";
 
 /** Fetches the signed form and posts it to the provider's hosted page. The form is never part of this page's HTML. */
-export function HostedRedirect({ invoice, intent, provider, statusHref }: { invoice: string; intent: string; provider: string; statusHref: string }) {
+export function HostedRedirect({ invoice, intent, statusHref, texts }: { invoice: string; intent: string; statusHref: string; texts: { opening: string; failed: string; again: string } }) {
   const form = useRef<HTMLFormElement>(null);
   const started = useRef(false);
   const router = useRouter();
@@ -33,8 +33,8 @@ export function HostedRedirect({ invoice, intent, provider, statusHref }: { invo
     <div aria-live="polite">
       <form ref={form} method="post" />
       {failed
-        ? <div className="space-y-3"><p role="alert" className="text-[13px] text-coral-ink">We couldn’t open {provider}. Check your connection and try again. Nothing was charged.</p><Button type="button" onClick={go}>Try again</Button></div>
-        : <p className="text-[13px] text-muted">Taking you to {provider}…</p>}
+        ? <div className="space-y-3"><p role="alert" className="text-[13px] text-coral-ink">{texts.failed}</p><Button type="button" onClick={go}>{texts.again}</Button></div>
+        : <p className="text-[13px] text-muted">{texts.opening}</p>}
     </div>
   );
 }

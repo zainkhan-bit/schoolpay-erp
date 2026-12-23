@@ -10,7 +10,8 @@ import { checkoutOptions, FAMILY, feesPath } from "@/lib/checkout";
 import { displayInvoiceStatus, OPEN_INVOICE_STATUSES, payableInvoice } from "@/lib/fees-core";
 import { getSetting } from "@/lib/settings";
 import { sql } from "@/lib/db";
-import { date, num, pkrExact as pkr, titleCase } from "@/lib/format";
+import { familyText } from "@/lib/family-language";
+import { num, pkrExact as pkr } from "@/lib/format";
 import { resolveChild } from "@/lib/queries/family";
 
 const ERRORS: Record<string, string> = {
@@ -25,6 +26,7 @@ const OPEN: Record<string, string> = { created: "Reference needed", processing: 
 /** Fees and receipts, shared by the parent and student portals. */
 export async function FamilyFees({ sp }: { sp: Record<string, string | string[] | undefined> }) {
   const user = await requireSchoolUser([...FAMILY]);
+  const { t, date, state, title } = familyText(user.locale);
   const base = feesPath(user);
   const { children, child } = await resolveChild(user, sp.child);
   const { timezone } = await getSetting(user.schoolId, "localization");
@@ -60,48 +62,48 @@ export async function FamilyFees({ sp }: { sp: Record<string, string | string[] 
 
   return (
     <>
-      <PageHeader title="Fees and receipts" subtitle="View dues, pay securely and download verified receipts." />
-      <ChildSwitcher kids={children} current={child.id} base={base} />
-      {typeof sp.error === "string" && ERRORS[sp.error] && <div className="mb-4"><Notice tone="coral">{ERRORS[sp.error]}</Notice></div>}
-      <FamilyPage
+      <PageHeader title={t("Fees and receipts")} subtitle={t("View dues, pay securely and download verified receipts.")} />
+      <ChildSwitcher t={t} kids={children} current={child.id} base={base} />
+      {typeof sp.error === "string" && ERRORS[sp.error] && <div className="mb-4"><Notice tone="coral">{t(ERRORS[sp.error])}</Notice></div>}
+      <FamilyPage t={t}
         stats={[
-          { label: "Outstanding", value: pkr(outstanding), note: totals.count ? `${totals.count} open invoice${totals.count > 1 ? "s" : ""}` : "Nothing due", tone: outstanding ? "amber" : "brand" },
-          { label: "Paid this year", value: pkr(paidYear.amount), note: `${paidYear.count} successful payment${paidYear.count === 1 ? "" : "s"}` },
-          { label: "Next due", value: next ? date(next.due_on + "T12:00:00") : "—", note: next ? (days < 0 ? `${-days} days overdue` : `${days} days remaining`) : "No upcoming dues", tone: next && days < 0 ? "coral" : "blue" },
-          { label: "Scholarship", value: scholarship ? `${num(scholarship)}%` : "None", note: concessions.length ? concessions.map((c) => titleCase(c.kind)).join(", ") : "Ask the accounts office" },
+          { label: t("Outstanding"), value: pkr(outstanding), note: totals.count ? t("Open invoices: {n}", { n: totals.count }) : t("Nothing due"), tone: outstanding ? "amber" : "brand" },
+          { label: t("Paid this year"), value: pkr(paidYear.amount), note: t("Payments: {n}", { n: paidYear.count }) },
+          { label: t("Next due"), value: next ? date(next.due_on + "T12:00:00") : "—", note: next ? (days < 0 ? t("{n} days overdue", { n: -days }) : t("{n} days remaining", { n: days })) : t("No upcoming dues"), tone: next && days < 0 ? "coral" : "blue" },
+          { label: t("Scholarship"), value: scholarship ? `${num(scholarship)}%` : t("None"), note: concessions.length ? concessions.map((c) => title(c.kind)).join(", ") : t("Ask the accounts office") },
         ]}
-        title="Invoice history"
-        table={<SimpleTable head={["Invoice", "Period", "Amount", "Status", ""]} rows={invoices.map((i) => [
+        title={t("Invoice history")}
+        table={<SimpleTable t={t} head={[t("Invoice"), t("Period"), t("Amount"), t("Status"), ""]} rows={invoices.map((i) => [
           <Link key="i" href={`/invoices/${i.invoice_no}`} className="font-bold text-ink hover:text-brand">{i.invoice_no}</Link>,
-          i.period, pkr(i.total), <StatusBadge key="s" status={displayInvoiceStatus(i, schoolDate)} />,
-          checkout && payableInvoice(i) ? <ButtonLink key="p" size="sm" href={`${base}/pay/${i.invoice_no}`}>Pay {pkr(i.balance)}</ButtonLink> : <span key="p" className="text-[11px] text-muted">{i.status === "void" ? "Voided" : payableInvoice(i) ? "Pay at school" : "Settled"}</span>,
+          i.period, pkr(i.total), <StatusBadge key="s" status={displayInvoiceStatus(i, schoolDate)} label={state(displayInvoiceStatus(i, schoolDate))} />,
+          checkout && payableInvoice(i) ? <ButtonLink key="p" size="sm" href={`${base}/pay/${i.invoice_no}`}>{t("Pay {amount}", { amount: pkr(i.balance) })}</ButtonLink> : <span key="p" className="text-[11px] text-muted">{i.status === "void" ? t("Voided") : payableInvoice(i) ? t("Pay at school") : t("Settled")}</span>,
         ])} />}
-        updatesTitle="Payment options"
+        updatesTitle={t("Payment options")}
         updates={[
-          next && checkout ? <Link key="1" href={`${base}/pay/${next.invoice_no}`} className="hover:text-brand">{live ? "Pay online" : "Try demo checkout"}</Link> : "Online checkout is unavailable",
-          "Pay cash at the school accounts office and collect a printed receipt",
-          <Link key="3" href={`/inbox`} className="hover:text-brand">Request an instalment plan from the accounts office</Link>,
+          next && checkout ? <Link key="1" href={`${base}/pay/${next.invoice_no}`} className="hover:text-brand">{live ? t("Pay online") : t("Try demo checkout")}</Link> : t("Online checkout is unavailable"),
+          t("Pay cash at the school accounts office and collect a printed receipt"),
+          <Link key="3" href={`/inbox`} className="hover:text-brand">{t("Request an instalment plan from the accounts office")}</Link>,
         ]}
         quick={[
-          ...(next && checkout ? [{ label: "Pay fees", note: live ? [...new Set(options.map((o) => o.name))].slice(0, 2).join(", ") : "Demo checkout", href: `${base}/pay/${next.invoice_no}` }] : []),
-          { label: "Message accounts", note: "Questions about a bill", href: "/inbox" },
-          ...(user.role === "parent" ? [{ label: "Attendance", note: "Daily register", href: `/parent/attendance?child=${child.id}` }] : []),
-          { label: "Results", note: "Latest report card", href: user.role === "parent" ? `/parent/results?child=${child.id}` : "/student/results" },
+          ...(next && checkout ? [{ label: t("Pay fees"), note: live ? [...new Set(options.map((o) => o.name))].slice(0, 2).join(", ") : t("Demo checkout"), href: `${base}/pay/${next.invoice_no}` }] : []),
+          { label: t("Message accounts"), note: t("Questions about a bill"), href: "/inbox" },
+          ...(user.role === "parent" ? [{ label: t("Attendance"), note: t("Daily register"), href: `/parent/attendance?child=${child.id}` }] : []),
+          { label: t("Results"), note: t("Latest report card"), href: user.role === "parent" ? `/parent/results?child=${child.id}` : "/student/results" },
         ]}
       >
         {attempts.length > 0 && <Card className="p-6">
-          <CardHeader title="Payments in progress" subtitle="These are not receipts yet" />
-          <div className="mt-4"><SimpleTable head={["Reference", "Started", "Invoice", "Amount", "Status"]} rows={attempts.map((a) => [
+          <CardHeader title={t("Payments in progress")} subtitle={t("These are not receipts yet")} />
+          <div className="mt-4"><SimpleTable t={t} head={[t("Reference"), t("Started"), t("Invoice"), t("Amount"), t("Status")]} rows={attempts.map((a) => [
             <Link key="r" href={`${base}/pay/${a.invoice_no}/pending?intent=${a.id}`} className="font-bold text-ink hover:text-brand">{a.reference}</Link>,
-            date(a.created_at), a.invoice_no, `${pkr(a.amount)} · ${a.gateway}`, <StatusBadge key="s" status="pending" label={a.mode === "manual" && a.status === "processing" ? "Awaiting verification" : OPEN[a.status]} />,
+            date(a.created_at), a.invoice_no, `${pkr(a.amount)} · ${a.gateway}`, <StatusBadge key="s" status="pending" label={a.mode === "manual" && a.status === "processing" ? t("Awaiting verification") : t(OPEN[a.status])} />,
           ])} /></div>
         </Card>}
         <Card className="p-6" id="history">
-          <CardHeader title="Payment history" subtitle="Receipts are verifiable with the QR code on each copy" />
+          <CardHeader title={t("Payment history")} subtitle={t("Receipts are verifiable with the QR code on each copy")} />
           <div className="mt-4">
-            <SimpleTable head={["Receipt", "Date", "Invoice", "Method", "Amount", "Status"]} empty="No payments yet." rows={payments.map((p) => [
+            <SimpleTable t={t} head={[t("Receipt"), t("Date"), t("Invoice"), t("Method"), t("Amount"), t("Status")]} empty={t("No payments yet.")} rows={payments.map((p) => [
               <Link key="r" href={`/receipts/${p.receipt_no}`} className="font-bold text-ink hover:text-brand">{p.receipt_no}</Link>,
-              date(p.paid_at), p.invoice_no ?? "—", p.gateway ? `${titleCase(p.method)} · ${p.gateway}` : titleCase(p.method), pkr(p.amount), <StatusBadge key="s" status={p.status} />,
+              date(p.paid_at), p.invoice_no ?? "—", p.gateway ? `${title(p.method)} · ${p.gateway}` : title(p.method), pkr(p.amount), <StatusBadge key="s" status={p.status} label={state(p.status)} />,
             ])} />
           </div>
         </Card>

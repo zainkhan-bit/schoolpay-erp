@@ -9,7 +9,8 @@ import { Field, FieldGrid } from "@/components/ui/field";
 import { StatCard } from "@/components/ui/stat";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { date, pkr, titleCase, todayISO } from "@/lib/format";
+import { familyText } from "@/lib/family-language";
+import { pkr, todayISO } from "@/lib/format";
 import { attendanceSummary, childResults, childrenSnapshot, resolveChild } from "@/lib/queries/family";
 import { DAY_NAMES, getSectionWeek } from "@/lib/queries/timetable";
 
@@ -17,6 +18,7 @@ export const metadata: Metadata = { title: "Child overview · School Pay" };
 
 export default async function ChildOverview({ searchParams }: PageProps<"/parent/child">) {
   const user = await requireSchoolUser(["parent"]);
+  const { t, date, state } = familyText(user.locale);
   const { children, child } = await resolveChild(user, (await searchParams).child);
   const today = todayISO();
   const dow = new Date(today + "T12:00:00").getDay();
@@ -41,48 +43,48 @@ export default async function ChildOverview({ searchParams }: PageProps<"/parent
 
   return (
     <>
-      <PageHeader title={child.full_name} subtitle={`${child.class_label} · Admission ${child.admission_no}${child.roll_no ? ` · Roll ${child.roll_no}` : ""}`} />
-      <ChildSwitcher kids={children} current={child.id} base="/parent/child" />
+      <PageHeader title={child.full_name} subtitle={`${t("{class} · Admission {no}", { class: child.class_label, no: child.admission_no })}${child.roll_no ? ` · ${t("Roll {n}", { n: child.roll_no })}` : ""}`} />
+      <ChildSwitcher t={t} kids={children} current={child.id} base="/parent/child" />
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Attendance this year" value={att.rate === null ? "—" : `${att.rate.toFixed(1)}%`} note={`${att.absent} absent · ${att.late} late`} tone={att.rate !== null && att.rate < 85 ? "coral" : "brand"} />
-        <StatCard label="Latest average" value={results?.avg == null ? "—" : `${results.avg.toFixed(1)}%`} note={results?.exam.name ?? "No published results"} tone="blue" />
-        <StatCard label="Class position" value={results?.rank ? `${results.rank} / ${results.classSize}` : "—"} note="Latest published exam" />
-        <StatCard label="Fees outstanding" value={pkr(snap?.due ?? 0)} note={snap?.overdue ? `${snap.overdue} overdue invoice(s)` : "Up to date"} tone={snap?.due ? "amber" : "brand"} />
+        <StatCard label={t("Attendance this year")} value={att.rate === null ? "—" : `${att.rate.toFixed(1)}%`} note={t("{absent} absent · {late} late", { absent: att.absent, late: att.late })} tone={att.rate !== null && att.rate < 85 ? "coral" : "brand"} />
+        <StatCard label={t("Latest average")} value={results?.avg == null ? "—" : `${results.avg.toFixed(1)}%`} note={results?.exam.name ?? t("No published results")} tone="blue" />
+        <StatCard label={t("Class position")} value={results?.rank ? <bdi dir="ltr">{results.rank} / {results.classSize}</bdi> : "—"} note={t("Latest published exam")} />
+        <StatCard label={t("Fees outstanding")} value={pkr(snap?.due ?? 0)} note={snap?.overdue ? t("Invoices overdue: {n}", { n: snap.overdue }) : t("Up to date")} tone={snap?.due ? "amber" : "brand"} />
       </div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-6">
           <Card className="p-6">
-            <CardHeader title="Today’s lessons" subtitle={DAY_NAMES[dow] || "Sunday"} />
+            <CardHeader title={t("Today’s lessons")} subtitle={t(DAY_NAMES[dow] || "Sunday")} />
             <div className="mt-4">
-              <SimpleTable head={["Time", "Subject", "Teacher", "Room"]} empty="No lessons today." rows={todays.map((s) => [`${s.starts_at}–${s.ends_at}`, <span key="s" className="font-bold text-ink">{s.subject}</span>, s.teacher ?? "—", s.room ?? "—"])} />
+              <SimpleTable t={t} head={[t("Time"), t("Subject"), t("Teacher"), t("Room")]} empty={t("No lessons today.")} rows={todays.map((s) => [`${s.starts_at}–${s.ends_at}`, <span key="s" className="font-bold text-ink">{s.subject}</span>, s.teacher ?? "—", s.room ?? "—"])} />
             </div>
           </Card>
           <Card className="p-6">
-            <CardHeader title="Homework" subtitle="Latest assignments for the class" />
+            <CardHeader title={t("Homework")} subtitle={t("Latest assignments for the class")} />
             <div className="mt-4">
-              <SimpleTable head={["Assignment", "Subject", "Due", "Status"]} empty="No homework set yet." rows={homework.map((h) => [
+              <SimpleTable t={t} head={[t("Assignment"), t("Subject"), t("Due"), t("Status")]} empty={t("No homework set yet.")} rows={homework.map((h) => [
                 <span key="t" className="font-bold text-ink">{h.title}</span>, h.subject, date(h.due_on + "T12:00:00"),
-                h.status ? <StatusBadge key="s" status={h.status} label={h.points != null ? `${titleCase(h.status)} · ${h.points}/${h.max_points}` : undefined} /> : h.due_on < today ? <Badge key="s" tone="coral">Missing</Badge> : <Badge key="s" tone="gray">Not submitted</Badge>,
+                h.status ? <StatusBadge key="s" status={h.status} label={h.points != null ? `${state(h.status)} · ${h.points}/${h.max_points}` : state(h.status)} /> : h.due_on < today ? <Badge key="s" tone="coral">{t("Missing")}</Badge> : <Badge key="s" tone="gray">{t("Not submitted")}</Badge>,
               ])} />
             </div>
           </Card>
         </div>
         <div className="space-y-6">
           <Card className="p-6">
-            <CardHeader title="Profile" />
+            <CardHeader title={t("Profile")} />
             <div className="mt-4"><FieldGrid>
-              <Field label="Class teacher" value={info.teacher ?? "—"} />
-              <Field label="Date of birth" value={info.dob ? date(info.dob + "T12:00:00") : "—"} />
-              <Field label="Blood group" value={info.blood_group ?? "—"} />
-              <Field label="Admitted" value={info.admitted_on ? date(info.admitted_on + "T12:00:00") : "—"} />
-              <Field label="Transport" value={info.route ? `${info.route} · ${info.stop ?? ""}` : "Not using school transport"} />
+              <Field label={t("Class teacher")} value={info.teacher ?? "—"} />
+              <Field label={t("Date of birth")} value={info.dob ? date(info.dob + "T12:00:00") : "—"} />
+              <Field label={t("Blood group")} value={info.blood_group ?? "—"} />
+              <Field label={t("Admitted")} value={info.admitted_on ? date(info.admitted_on + "T12:00:00") : "—"} />
+              <Field label={t("Transport")} value={info.route ? `${info.route} · ${info.stop ?? ""}` : t("Not using school transport")} />
             </FieldGrid></div>
-            {info.teacher_user && <p className="mt-4"><ArrowLink href={`/inbox?with=${info.teacher_user}`}>Message {info.teacher?.split(" ")[0]}</ArrowLink></p>}
+            {info.teacher_user && <p className="mt-4"><ArrowLink href={`/inbox?with=${info.teacher_user}`}>{t("Message {name}", { name: info.teacher?.split(" ")[0] ?? "" })}</ArrowLink></p>}
           </Card>
           <Card className="p-6">
-            <CardHeader title="Documents" subtitle="Issued and verifiable" />
+            <CardHeader title={t("Documents")} subtitle={t("Issued and verifiable")} />
             <ul className="mt-3 divide-y divide-line text-[13px]">
-              {docs.length === 0 && <li className="py-2 text-muted">No documents issued yet.</li>}
+              {docs.length === 0 && <li className="py-2 text-muted">{t("No documents issued yet.")}</li>}
               {docs.map((d) => <li key={d.serial_no} className="flex items-center justify-between py-2"><Link className="font-bold text-ink hover:text-brand" href={`/documents/${d.serial_no}`}>{d.title}</Link><span className="text-[11px] text-muted">{date(d.issued_at)}</span></li>)}
             </ul>
           </Card>

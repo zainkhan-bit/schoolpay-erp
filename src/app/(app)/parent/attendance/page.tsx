@@ -9,7 +9,8 @@ import { SubmitButton } from "@/components/ui/submit";
 import { requestLeave } from "@/lib/actions/family";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dayMonth, todayISO } from "@/lib/format";
+import { familyText } from "@/lib/family-language";
+import { todayISO } from "@/lib/format";
 import { attendanceSummary, attendanceTrend, resolveChild } from "@/lib/queries/family";
 
 export const metadata: Metadata = { title: "Attendance detail · School Pay" };
@@ -23,6 +24,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 
 export default async function ParentAttendance({ searchParams }: PageProps<"/parent/attendance">) {
   const user = await requireSchoolUser(["parent"]);
+  const { t, dayMonth, month, state } = familyText(user.locale);
   const sp = await searchParams;
   const { children, child } = await resolveChild(user, sp.child);
   const today = todayISO();
@@ -41,50 +43,50 @@ export default async function ParentAttendance({ searchParams }: PageProps<"/par
 
   return (
     <>
-      <PageHeader title="Attendance detail" subtitle={`Daily presence, punctuality and leave history · ${child.full_name}, ${child.class_label}`} />
-      <ChildSwitcher kids={children} current={child.id} base="/parent/attendance" />
-      <FamilyPage
+      <PageHeader title={t("Attendance detail")} subtitle={t("Daily presence, punctuality and leave history · {child}", { child: `${child.full_name}, ${child.class_label}` })} />
+      <ChildSwitcher t={t} kids={children} current={child.id} base="/parent/attendance" />
+      <FamilyPage t={t}
         stats={[
-          { label: "Present", value: `${sum.present + sum.late} days`, note: sum.rate == null ? "No register yet" : `${sum.rate.toFixed(1)}% term rate` },
-          { label: "Absent", value: `${sum.absent} days`, note: `${sum.leave} on approved leave`, tone: sum.absent > 5 ? "coral" : "brand" },
-          { label: "Late", value: `${sum.late} times`, note: `${lateDelta > 0 ? "+" : lateDelta < 0 ? "−" : "±"}${Math.abs(lateDelta)} vs last month`, tone: lateDelta > 0 ? "amber" : "brand" },
-          { label: "Leave balance", value: `${Math.max(0, LEAVE_ALLOWANCE - used)} days`, note: `Annual allowance ${LEAVE_ALLOWANCE}`, tone: "blue" },
+          { label: t("Present"), value: t("{n} days", { n: sum.present + sum.late }), note: sum.rate == null ? t("No register yet") : t("{pct}% term rate", { pct: sum.rate.toFixed(1) }) },
+          { label: t("Absent"), value: t("{n} days", { n: sum.absent }), note: t("{n} on approved leave", { n: sum.leave }), tone: sum.absent > 5 ? "coral" : "brand" },
+          { label: t("Late"), value: t("{n} times", { n: sum.late }), note: t("{change} vs last month", { change: `${lateDelta > 0 ? "+" : lateDelta < 0 ? "−" : "±"}${Math.abs(lateDelta)}` }), tone: lateDelta > 0 ? "amber" : "brand" },
+          { label: t("Leave balance"), value: t("{n} days", { n: Math.max(0, LEAVE_ALLOWANCE - used) }), note: t("Annual allowance {n}", { n: LEAVE_ALLOWANCE }), tone: "blue" },
         ]}
-        title="Attendance history"
-        subtitle="Last 14 days · verified school records"
-        table={<SimpleTable head={["Date", "Day", "Check-in", "Status"]} rows={history.map((h) => {
+        title={t("Attendance history")}
+        subtitle={t("Last 14 days · verified school records")}
+        table={<SimpleTable t={t} head={[t("Date"), t("Day"), t("Check-in"), t("Status")]} rows={history.map((h) => {
           const dow = new Date(h.d + "T12:00:00").getDay();
-          return [dayMonth(h.d + "T12:00:00"), DAYS[dow], h.status && h.status !== "absent" && h.status !== "leave" ? (h.marked_at ?? "—") : "—",
-            h.status ? <StatusBadge key="s" status={h.status} /> : dow === 0 ? <Badge key="s" tone="gray">Weekend</Badge> : h.d === today ? <Badge key="s" tone="gray">Not marked yet</Badge> : <Badge key="s" tone="gray">No school</Badge>];
+          return [dayMonth(h.d + "T12:00:00"), t(DAYS[dow]), h.status && h.status !== "absent" && h.status !== "leave" ? (h.marked_at ?? "—") : "—",
+            h.status ? <StatusBadge key="s" status={h.status} label={state(h.status)} /> : dow === 0 ? <Badge key="s" tone="gray">{t("Weekend")}</Badge> : h.d === today ? <Badge key="s" tone="gray">{t("Not marked yet")}</Badge> : <Badge key="s" tone="gray">{t("No school")}</Badge>];
         })} />}
-        updatesTitle="Monthly trend"
-        updates={trend.map((t) => `${t.label} ${t.pct == null ? "—" : `${Math.round(t.pct)}%`}`)}
+        updatesTitle={t("Monthly trend")}
+        updates={trend.map((m) => `${month(m.label)} ${m.pct == null ? "—" : `${Math.round(m.pct)}%`}`)}
         quick={[
-          { label: "Submit leave", note: "Tell the class teacher", href: "#leave" },
-          { label: "Message teacher", note: "Open inbox", href: "/inbox" },
-          { label: "Pay fees", note: "Secure checkout", href: `/parent/fees?child=${child.id}` },
-          { label: "Results", note: "Latest report card", href: `/parent/results?child=${child.id}` },
+          { label: t("Submit leave"), note: t("Tell the class teacher"), href: "#leave" },
+          { label: t("Message teacher"), note: t("Open inbox"), href: "/inbox" },
+          { label: t("Pay fees"), note: t("Secure checkout"), href: `/parent/fees?child=${child.id}` },
+          { label: t("Results"), note: t("Latest report card"), href: `/parent/results?child=${child.id}` },
         ]}
       >
         <Card className="p-6">
-          <CardHeader title="Attendance trend" subtitle="Present or late, by month" />
-          <div className="mt-4"><Bars data={trend.map((t) => ({ label: t.label, value: t.pct ?? 0 }))} format={(v) => `${Math.round(v)}%`} /></div>
+          <CardHeader title={t("Attendance trend")} subtitle={t("Present or late, by month")} />
+          <div className="mt-4"><Bars data={trend.map((m) => ({ label: month(m.label), value: m.pct ?? 0 }))} format={(v) => `${Math.round(v)}%`} /></div>
         </Card>
         <Card className="p-6" id="leave">
-          <CardHeader title="Request leave" subtitle="The class teacher approves leave and the register is updated automatically" />
+          <CardHeader title={t("Request leave")} subtitle={t("The class teacher approves leave and the register is updated automatically")} />
           <div className="mt-4 space-y-3">
-            {sp.requested && <Notice>Leave request sent to the class teacher.</Notice>}
-            {err && <Notice tone="coral">{err}</Notice>}
+            {sp.requested && <Notice>{t("Leave request sent to the class teacher.")}</Notice>}
+            {err && <Notice tone="coral">{t(err)}</Notice>}
           </div>
           <form action={requestLeave.bind(null, child.id)} className="mt-4 grid gap-4 md:grid-cols-2">
-            <FormField label="First day" name="from_date"><Input id="from_date" name="from_date" type="date" required defaultValue={today} /></FormField>
-            <FormField label="Last day" name="to_date"><Input id="to_date" name="to_date" type="date" required defaultValue={today} /></FormField>
-            <FormField label="Reason" name="reason" className="md:col-span-2"><Textarea id="reason" name="reason" rows={3} required minLength={5} maxLength={300} placeholder="e.g. Family wedding in Lahore" /></FormField>
-            <div className="md:col-span-2 flex justify-end"><SubmitButton pendingText="Sending…">Send request</SubmitButton></div>
+            <FormField label={t("First day")} name="from_date"><Input id="from_date" name="from_date" type="date" required defaultValue={today} /></FormField>
+            <FormField label={t("Last day")} name="to_date"><Input id="to_date" name="to_date" type="date" required defaultValue={today} /></FormField>
+            <FormField label={t("Reason")} name="reason" className="md:col-span-2"><Textarea id="reason" name="reason" rows={3} required minLength={5} maxLength={300} placeholder={t("e.g. Family wedding in Lahore")} /></FormField>
+            <div className="md:col-span-2 flex justify-end"><SubmitButton pendingText={t("Sending…")}>{t("Send request")}</SubmitButton></div>
           </form>
           <div className="mt-6">
-            <SimpleTable head={["Dates", "Days", "Reason", "Status"]} empty="No leave requested yet." rows={leaves.map((l) => [
-              l.from_date === l.to_date ? dayMonth(l.from_date + "T12:00:00") : `${dayMonth(l.from_date + "T12:00:00")} – ${dayMonth(l.to_date + "T12:00:00")}`, l.days, l.reason, <StatusBadge key="s" status={l.status} />,
+            <SimpleTable t={t} head={[t("Dates"), t("Days"), t("Reason"), t("Status")]} empty={t("No leave requested yet.")} rows={leaves.map((l) => [
+              l.from_date === l.to_date ? dayMonth(l.from_date + "T12:00:00") : `${dayMonth(l.from_date + "T12:00:00")} – ${dayMonth(l.to_date + "T12:00:00")}`, l.days, l.reason, <StatusBadge key="s" status={l.status} label={state(l.status)} />,
             ])} />
           </div>
         </Card>

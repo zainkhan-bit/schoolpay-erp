@@ -31,7 +31,7 @@ export async function PageHeader({
     <header data-app-header className="no-print mb-[25px] border-b border-line pb-[7px]">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 pt-[2px]">
-          {cfg && <BackLink home={cfg.home} links={[{ href: cfg.home, label: "dashboard" }, ...translateNav(cfg.nav, user?.locale ?? "en").flatMap((g) => g.items)]} />}
+          {cfg && <BackLink home={cfg.home} texts={{ back: t("Back"), to: t("Back to {page}") }} links={[{ href: cfg.home, label: t("dashboard") }, ...translateNav(cfg.nav, user?.locale ?? "en").flatMap((g) => g.items)]} />}
           <p className="text-[11px] font-bold text-brand uppercase">{crumb}</p>
           <h1 className="mt-2 text-[30px] leading-[normal] font-bold text-ink">{typeof title === "string" ? t(title) : title}</h1>
           {subtitle && <p className="mt-[6px] mb-2 text-[12px] text-muted">{typeof subtitle === "string" ? t(subtitle) : subtitle}</p>}

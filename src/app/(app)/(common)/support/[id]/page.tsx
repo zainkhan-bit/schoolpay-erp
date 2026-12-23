@@ -43,6 +43,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
       {sp.replied && <div className="mb-4"><Notice>Reply sent.</Notice></div>}
       {sp.thanks && <div className="mb-4"><Notice>Thank you for the feedback.</Notice></div>}
       {sp.error === "attachment" && <Notice tone="coral">Choose a PDF, PNG, or JPEG under 2 MB.</Notice>}
+      {sp.error === "storage" && <div className="mb-4"><Notice tone="coral">Your plan’s storage is full. Reply without a file, or remove old uploads under Upload safety.</Notice></div>}
       {sp.error === "body" && <div className="mb-4"><Notice tone="coral">Write a reply first.</Notice></div>}
       {sp.error === "closed" && <div className="mb-4"><Notice tone="coral">Closed tickets can’t be reopened. Create a new ticket instead.</Notice></div>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">

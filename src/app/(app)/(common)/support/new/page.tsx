@@ -13,7 +13,7 @@ import { FileInput } from "@/components/ui/file-input";
 import { MAX_DOCUMENT } from "@/lib/upload-rules";
 
 export const metadata: Metadata = { title: "Create support ticket · School Pay" };
-const ERR: Record<string, string> = { category: "Choose a category.", subject: "Enter a subject (5–120 characters).", body: "Describe the issue (at least 15 characters).", sensitive: "Remove passwords or CNIC numbers from the description before sending.", attachment: "Choose a PDF, PNG, or JPEG under 2 MB.", rate: "You’ve opened several tickets in the last hour. Please add to an existing one." };
+const ERR: Record<string, string> = { category: "Choose a category.", subject: "Enter a subject (5–120 characters).", body: "Describe the issue (at least 15 characters).", sensitive: "Remove passwords or CNIC numbers from the description before sending.", attachment: "Choose a PDF, PNG, or JPEG under 2 MB.", storage: "Your plan’s storage is full. Send the ticket without a file, or remove old uploads under Upload safety.", rate: "You’ve opened several tickets in the last hour. Please add to an existing one." };
 
 export default async function NewTicketPage({ searchParams }: PageProps<"/support/new">) {
   const user = await requireUser();

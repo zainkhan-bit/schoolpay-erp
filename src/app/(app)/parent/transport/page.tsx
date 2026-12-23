@@ -11,7 +11,8 @@ import { Field, FieldGrid } from "@/components/ui/field";
 import { Notice } from "@/components/ui/form";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { ago, time, todayISO } from "@/lib/format";
+import { familyText } from "@/lib/family-language";
+import { time, todayISO } from "@/lib/format";
 import { resolveChild } from "@/lib/queries/family";
 import { isOnline, listRoutes, tripsOn } from "@/lib/queries/transport";
 
@@ -19,12 +20,13 @@ export const metadata: Metadata = { title: "Transport tracking · School Pay" };
 
 export default async function ParentTransport({ searchParams }: PageProps<"/parent/transport">) {
   const user = await requireSchoolUser(["parent"]);
+  const { t, ago, state } = familyText(user.locale);
   const { children, child } = await resolveChild(user, (await searchParams).child);
   const [a] = await sql<{ route_id: number; stop: string; pickup_time: string; drop_stop: string | null; consent: boolean }[]>`
     select ta.route_id, rs.name as stop, to_char(rs.pickup_time, 'HH24:MI') as pickup_time, ds.name as drop_stop, ta.consent
     from transport_assignments ta join route_stops rs on rs.id = ta.stop_id left join route_stops ds on ds.id = ta.drop_stop_id where ta.student_id = ${child.id}`;
-  const header = <PageHeader title="Transport tracking" subtitle={`View your child’s authorised transport updates · ${child.full_name}`} />;
-  if (!a) return <>{header}<ChildSwitcher kids={children} current={child.id} base="/parent/transport" /><Card className="p-6"><EmptyState title="Not using school transport" body="Contact the transport office to request a seat on a route." action={<ButtonLink href="/inbox" variant="secondary">Message the school</ButtonLink>} /></Card></>;
+  const header = <PageHeader title={t("Transport tracking")} subtitle={t("View your child’s authorised transport updates · {child}", { child: child.full_name })} />;
+  if (!a) return <>{header}<ChildSwitcher t={t} kids={children} current={child.id} base="/parent/transport" /><Card className="p-6"><EmptyState title={t("Not using school transport")} body={t("Contact the transport office to request a seat on a route.")} action={<ButtonLink href="/inbox" variant="secondary">{t("Message the school")}</ButtonLink>} /></Card></>;
   const [routes, trips, [v], [contact]] = await Promise.all([
     listRoutes(user.schoolId),
     tripsOn(user.schoolId, todayISO()),
@@ -33,46 +35,46 @@ export default async function ParentTransport({ searchParams }: PageProps<"/pare
     sql<{ phone: string | null }[]>`select phone from schools where id = ${user.schoolId}`,
   ]);
   const route = routes.find((r) => r.id === a.route_id)!;
-  const trip = trips.find((t) => t.route_id === route.id && t.status === "in_progress") ?? [...trips].reverse().find((t) => t.route_id === route.id);
+  const trip = trips.find((x) => x.route_id === route.id && x.status === "in_progress") ?? [...trips].reverse().find((x) => x.route_id === route.id);
   const [board] = trip ? await sql<{ status: string; at: string }[]>`select status, at::text from trip_boardings where trip_id = ${trip.id} and student_id = ${child.id}` : [];
   const online = v && a.consent ? isOnline(v) : false;
   const path = trip?.direction === "drop" ? [...route.stops].reverse() : route.stops;
   const passed = trip ? (trip.status === "completed" ? path.length : 0) : 0;
   const stops = path.map((s, i) => ({ ...s, state: (i < passed ? "departed" : i === passed ? "next" : "upcoming") as "departed" | "next" | "upcoming" }));
-  const status = !trip ? "No trip running" : trip.status === "in_progress" ? (online ? "On route" : "On route · GPS delayed") : trip.status === "completed" ? "Arrived" : "Scheduled";
+  const status = !trip ? t("No trip running") : trip.status === "in_progress" ? (online ? t("On route") : t("On route · GPS delayed")) : trip.status === "completed" ? t("Arrived") : t("Scheduled");
   const delayed = trip?.status === "in_progress" && !online;
 
   return (
     <>
       {header}
-      <div className="mb-4"><Notice tone="amber">Live GPS is not connected. Route progress may be simulated or outdated.</Notice></div>
-      <ChildSwitcher kids={children} current={child.id} base="/parent/transport" />
-      {delayed && <div className="mb-4"><Notice tone="amber">Verified GPS updates are unavailable. Contact the school transport office for the latest location.</Notice></div>}
-      {!a.consent && <div className="mb-4"><Notice tone="amber">Transport consent is not on file. Please sign the consent form at the school office.</Notice></div>}
-      <BuilderLayout
-        summary={[["Last updated", a.consent && v?.verified_ping_at ? ago(v.verified_ping_at) : "No verified GPS data"], ["School contact", contact?.phone ?? "Front office"], ["Driver", v ? `${v.driver_name} · ${v.driver_phone}` : "—"]]}
+      <div className="mb-4"><Notice tone="amber">{t("Live GPS is not connected. Route progress may be simulated or outdated.")}</Notice></div>
+      <ChildSwitcher t={t} kids={children} current={child.id} base="/parent/transport" />
+      {delayed && <div className="mb-4"><Notice tone="amber">{t("Verified GPS updates are unavailable. Contact the school transport office for the latest location.")}</Notice></div>}
+      {!a.consent && <div className="mb-4"><Notice tone="amber">{t("Transport consent is not on file. Please sign the consent form at the school office.")}</Notice></div>}
+      <BuilderLayout t={t}
+        summary={[[t("Last updated"), a.consent && v?.verified_ping_at ? ago(v.verified_ping_at) : t("No verified GPS data")], [t("School contact"), contact?.phone ? <bdi key="phone" dir="ltr">{contact.phone}</bdi> : t("Front office")], [t("Driver"), v ? <>{v.driver_name} · <bdi dir="ltr">{v.driver_phone}</bdi></> : "—"]]}
         steps={[
-          { label: "Last updated time", done: !!v?.last_ping_at && online },
-          { label: "School contact", done: !!contact?.phone },
-          { label: `Pickup confirmation${board ? ` · ${board.status} ${time(board.at)}` : ""}`, done: board?.status === "boarded" || board?.status === "dropped" },
-          { label: delayed ? "Verified GPS unavailable" : "Trip status recorded", done: !delayed },
+          { label: t("Last updated time"), done: !!v?.last_ping_at && online },
+          { label: t("School contact"), done: !!contact?.phone },
+          { label: `${t("Pickup confirmation")}${board ? ` · ${state(board.status)} ${time(board.at)}` : ""}`, done: board?.status === "boarded" || board?.status === "dropped" },
+          { label: delayed ? t("Verified GPS unavailable") : t("Trip status recorded"), done: !delayed },
         ]}
-        actions={<><ButtonLink href="/parent" variant="secondary">Back</ButtonLink><ButtonLink href={`/parent/transport?child=${child.id}`}>Refresh location</ButtonLink></>}
+        actions={<><ButtonLink href="/parent" variant="secondary">{t("Back")}</ButtonLink><ButtonLink href={`/parent/transport?child=${child.id}`}>{t("Refresh location")}</ButtonLink></>}
       >
         <Card className="p-6">
-          <CardHeader title="Details" subtitle={online ? "Verified GPS ping and the transport team’s boarding records" : "Boarding records are available. There is no current verified GPS ping."} />
+          <CardHeader title={t("Details")} subtitle={online ? t("Verified GPS ping and the transport team’s boarding records") : t("Boarding records are available. There is no current verified GPS ping.")} />
           <div className="mt-4"><FieldGrid>
-            <Field label="Child" value={child.full_name} />
-            <Field label="Route" value={`${route.code} · ${route.name}`} />
-            <Field label="Pickup" value={`${a.pickup_time} · ${a.stop}`} />
-            <Field label="Drop-off" value={a.drop_stop ?? a.stop} />
-            <Field label="Vehicle status" value={<span className="inline-flex items-center gap-2">{status}{board && <StatusBadge status={board.status} />}</span>} />
-            <Field label="Vehicle" value={v ? `${v.reg_no}${v.last_speed && online ? ` · ${v.last_speed} km/h` : ""}` : "Not assigned"} />
+            <Field label={t("Child")} value={child.full_name} />
+            <Field label={t("Route")} value={`${route.code} · ${route.name}`} />
+            <Field label={t("Pickup")} value={`${a.pickup_time} · ${a.stop}`} />
+            <Field label={t("Drop-off")} value={a.drop_stop ?? a.stop} />
+            <Field label={t("Vehicle status")} value={<span className="inline-flex items-center gap-2">{status}{board && <StatusBadge status={board.status} label={state(board.status)} />}</span>} />
+            <Field label={t("Vehicle")} value={v ? `${v.reg_no}${v.last_speed && online ? ` · ${t("{n} km/h", { n: v.last_speed })}` : ""}` : t("Not assigned")} />
           </FieldGrid></div>
         </Card>
         <Card className="p-6">
-          <CardHeader title="Route progress" subtitle={trip ? `${trip.direction === "drop" ? "Afternoon drop" : "Morning pickup"} · ${status}` : "No trip today yet"} />
-          <div className="mt-4"><RouteMap stops={stops} online={online} end={trip?.direction === "drop" ? null : "Main campus"} progress={trip?.status === "completed" ? 1 : null} busLabel={v?.reg_no} /></div>
+          <CardHeader title={t("Route progress")} subtitle={trip ? `${trip.direction === "drop" ? t("Afternoon drop") : t("Morning pickup")} · ${status}` : t("No trip today yet")} />
+          <div className="mt-4"><RouteMap t={t} stops={stops} online={online} end={trip?.direction === "drop" ? null : t("Main campus")} progress={trip?.status === "completed" ? 1 : null} busLabel={v?.reg_no} /></div>
         </Card>
       </BuilderLayout>
     </>

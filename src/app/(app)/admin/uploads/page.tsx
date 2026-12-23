@@ -13,6 +13,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
 import { pageParam } from "@/lib/school-filters";
 import { UPLOAD_STATES, type UploadStatus } from "@/lib/upload-rules";
+import { getStorage } from "@/lib/subscription";
 import { listUploads } from "@/lib/uploads";
 
 export const metadata: Metadata = { title: "Upload safety · School Pay" };
@@ -23,13 +24,15 @@ const isStatus = (v: unknown): v is UploadStatus => typeof v === "string" && v i
 export default async function Uploads({ searchParams }: PageProps<"/admin/uploads">) {
   const user = await requireSchoolUser(["school_admin"]), sp = await searchParams;
   const status = isStatus(sp.status) ? sp.status : undefined, page = pageParam(sp);
-  const rows = await listUploads(user.schoolId, { status, page, size: SIZE });
+  const [rows, storage] = await Promise.all([listUploads(user.schoolId, { status, page, size: SIZE }), getStorage(user.schoolId)]);
+  const full = storage.max !== null && storage.used >= storage.max;
   return (
     <>
       <PageHeader title="Upload safety" subtitle="Every document sent to your school is checked for malware before anyone can open it" />
       {sp.again && <div className="mb-4"><Notice>The file is waiting for another scan.</Notice></div>}
       {sp.removed && <div className="mb-4"><Notice>The file was removed. Its record stays here.</Notice></div>}
       {sp.error && <div className="mb-4"><Notice tone="coral">That file has already been dealt with.</Notice></div>}
+      {full && <div className="mb-4"><Notice tone="amber">Your plan’s storage of {storage.max} MB is full. Applications and payment proofs still arrive, but staff can’t attach files to support tickets. Remove old files or change the plan.</Notice></div>}
       <Card className="p-6">
         <CardHeader title="Uploads" subtitle="Ask the sender for a new copy when a file was blocked. Blocked and failed files are deleted after 30 days." />
         <div className="mt-4"><Tabs current={status ?? "all"} items={[{ value: "all", label: "All", href: PATH }, ...(Object.keys(UPLOAD_STATES) as UploadStatus[]).map((k) => ({ value: k, label: UPLOAD_STATES[k].label, href: `${PATH}?status=${k}` }))]} /></div>

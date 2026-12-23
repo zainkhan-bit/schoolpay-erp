@@ -13,7 +13,8 @@ import { requireSchoolUser } from "@/lib/auth";
 import { checkoutOptions, FAMILY, feesPath, methodChoice, payerAttempt, payerInvoice, schoolPaymentText } from "@/lib/checkout";
 import { sql } from "@/lib/db";
 import { demoCheckoutEnabled, payableInvoice, payableRange } from "@/lib/fees-core";
-import { date, dateTime, pkrExact as pkr } from "@/lib/format";
+import { familyText } from "@/lib/family-language";
+import { pkrExact as pkr } from "@/lib/format";
 import { getSetting } from "@/lib/settings";
 
 /** The family checkout, shared by the parent and student portals. */
@@ -23,6 +24,7 @@ const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "
 
 export async function CheckoutPage({ invoice, sp }: Props) {
   const user = await family();
+  const f = familyText(user.locale), t = f.t;
   const inv = await payerInvoice(user, invoice);
   if (!inv) notFound();
   const fees = feesPath(user), here = `${fees}/pay/${inv.invoice_no}`;
@@ -38,56 +40,56 @@ export async function CheckoutPage({ invoice, sp }: Props) {
   const { min, max } = payableRange(inv.balance, rules);
   const whole = min >= max;
   const errors: Record<string, string> = {
-    amount: whole ? `The full balance of ${pkr(max)} has to be paid at once.` : `Enter an amount between ${pkr(min)} and ${pkr(max)}.`,
-    gateway: "That payment method is no longer available. Choose one of the methods below.", wallet: "Enter the 11-digit mobile number of the wallet, starting with 03.",
-    pending: "Someone else in the family has a payment open for this invoice. Wait until it finishes or they cancel it.",
-    busy: "Too many payment attempts. Wait a few minutes and try again.", unavailable: "Online payment is not available right now. Please pay at the accounts office.",
+    amount: whole ? t("The full balance of {max} has to be paid at once.", { max: pkr(max) }) : t("Enter an amount between {min} and {max}.", { min: pkr(min), max: pkr(max) }),
+    gateway: t("That payment method is no longer available. Choose one of the methods below."), wallet: t("Enter the 11-digit mobile number of the wallet, starting with 03."),
+    pending: t("Someone else in the family has a payment open for this invoice. Wait until it finishes or they cancel it."),
+    busy: t("Too many payment attempts. Wait a few minutes and try again."), unavailable: t("Online payment is not available right now. Please pay at the accounts office."),
   };
   return (
     <>
-      <PageHeader title="Online payment checkout" subtitle={`Pay a school fee securely · ${inv.student}`} />
+      <PageHeader title={t("Online payment checkout")} subtitle={t("Pay a school fee securely · {child}", { child: inv.student })} />
       <div className="mb-4 space-y-3 empty:hidden">
-        {demo && <Notice tone="blue">Methods marked Demo are for practice. No funds will be transferred with them.</Notice>}
-        {options.some((o) => o.account.environment === "sandbox") && <Notice tone="blue">Sandbox checkout. This school is testing online payments and no real money moves.</Notice>}
-        {other && <Notice tone="amber"><span className="whitespace-pre-line">Online payment is not set up at this school yet. {other.text || "Please pay at the accounts office."}</span></Notice>}
-        {sp.aside && <Notice tone="amber">Your earlier payment is still being checked with the provider. If it was paid after all, we post it or the accounts office contacts you. Choose another method below only if you did not finish paying it.</Notice>}
-        {sp.failed && <Notice tone="coral">The provider declined the payment. Nothing was charged. Try again or choose another method.</Notice>}
-        {sp.cancelled && <Notice tone="amber">The payment was cancelled. You can start again whenever you are ready.</Notice>}
+        {demo && <Notice tone="blue">{t("Methods marked Demo are for practice. No funds will be transferred with them.")}</Notice>}
+        {options.some((o) => o.account.environment === "sandbox") && <Notice tone="blue">{t("Sandbox checkout. This school is testing online payments and no real money moves.")}</Notice>}
+        {other && <Notice tone="amber"><span className="whitespace-pre-line">{t("Online payment is not set up at this school yet.")} {other.text || t("Please pay at the accounts office.")}</span></Notice>}
+        {sp.aside && <Notice tone="amber">{t("Your earlier payment is still being checked with the provider. If it was paid after all, we post it or the accounts office contacts you. Choose another method below only if you did not finish paying it.")}</Notice>}
+        {sp.failed && <Notice tone="coral">{t("The provider declined the payment. Nothing was charged. Try again or choose another method.")}</Notice>}
+        {sp.cancelled && <Notice tone="amber">{t("The payment was cancelled. You can start again whenever you are ready.")}</Notice>}
         {errors[one(sp.error)] && <Notice tone="coral">{errors[one(sp.error)]}</Notice>}
-        {active && <Notice tone="amber">This invoice already has a {active.mode === "manual" ? "transfer" : "payment"} {active.status === "review" ? "under review by the accounts office" : active.mode === "manual" ? "awaiting verification by the accounts office" : "waiting for confirmation"}.{active.mine ? " Open it to see its status before paying again." : ""}</Notice>}
-        {active?.mine && <ButtonLink href={`${here}/pending?intent=${active.id}`}>View payment status</ButtonLink>}
+        {active && <Notice tone="amber">{t(active.status === "review" ? "This invoice already has a payment or transfer under review by the accounts office." : active.mode === "manual" ? "This invoice already has a transfer awaiting verification by the accounts office." : "This invoice already has a payment waiting for confirmation.")}{active.mine ? ` ${t("Open it to see its status before paying again.")}` : ""}</Notice>}
+        {active?.mine && <ButtonLink href={`${here}/pending?intent=${active.id}`}>{t("View payment status")}</ButtonLink>}
       </div>
       <form action={startCheckout.bind(null, inv.invoice_no)}>
-        <BuilderLayout
-          summary={[["Invoice", inv.invoice_no], ["Period", inv.period], ["Due", date(inv.due_on + "T12:00:00")], ["Outstanding", pkr(inv.balance)]]}
-          steps={[{ label: "Review amount", done: false }, { label: "Pay with the method you choose", done: false }, { label: "Receipt issued after confirmation", done: false }]}
+        <BuilderLayout t={t}
+          summary={[[t("Invoice"), inv.invoice_no], [t("Period"), inv.period], [t("Due"), f.date(inv.due_on + "T12:00:00")], [t("Outstanding"), pkr(inv.balance)]]}
+          steps={[{ label: t("Review amount"), done: false }, { label: t("Pay with the method you choose"), done: false }, { label: t("Receipt issued after confirmation"), done: false }]}
           actions={<>
-            <ButtonLink href={user.role === "parent" ? `${fees}?child=${inv.student_id}` : fees} variant="secondary">Cancel</ButtonLink>
-            {payable && !active && options.length > 0 && <SubmitButton pendingText="Please wait…">Continue to payment</SubmitButton>}
+            <ButtonLink href={user.role === "parent" ? `${fees}?child=${inv.student_id}` : fees} variant="secondary">{t("Cancel")}</ButtonLink>
+            {payable && !active && options.length > 0 && <SubmitButton pendingText={t("Please wait…")}>{t("Continue to payment")}</SubmitButton>}
           </>}
         >
           <Card className="p-6">
-            <CardHeader title="Details" subtitle="Review the information before continuing." />
-            {!payable ? <div className="mt-4"><Notice>{inv.status === "void" ? "This invoice was voided by the school." : "This invoice has no outstanding balance."}</Notice></div> : (
+            <CardHeader title={t("Details")} subtitle={t("Review the information before continuing.")} />
+            {!payable ? <div className="mt-4"><Notice>{inv.status === "void" ? t("This invoice was voided by the school.") : t("This invoice has no outstanding balance.")}</Notice></div> : (
               <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <FormField label="Invoice amount" name="total"><Input id="total" value={pkr(inv.amount - inv.discount + inv.fine)} readOnly /></FormField>
-                <FormField label="Already paid" name="paid"><Input id="paid" value={pkr(inv.paid)} readOnly /></FormField>
-                <FormField label="Outstanding" name="out"><Input id="out" value={pkr(inv.balance)} readOnly /></FormField>
-                <FormField label="Amount to pay (PKR)" name="amount" hint={whole ? "This school accepts only the full balance online" : `Pay in full or at least ${pkr(min)}`}>
+                <FormField label={t("Invoice amount")} name="total"><Input id="total" value={pkr(inv.amount - inv.discount + inv.fine)} readOnly /></FormField>
+                <FormField label={t("Already paid")} name="paid"><Input id="paid" value={pkr(inv.paid)} readOnly /></FormField>
+                <FormField label={t("Outstanding")} name="out"><Input id="out" value={pkr(inv.balance)} readOnly /></FormField>
+                <FormField label={t("Amount to pay (PKR)")} name="amount" hint={whole ? t("This school accepts only the full balance online") : t("Pay in full or at least {min}", { min: pkr(min) })}>
                   <Input id="amount" name="amount" type="number" min={min} max={max} step="0.01" defaultValue={max} readOnly={whole} required />
                 </FormField>
-                {options.length > 0 && !active && <div className="md:col-span-2"><MethodList choices={options.map(methodChoice)} /></div>}
+                {options.length > 0 && !active && <div className="md:col-span-2"><MethodList t={t} choices={options.map(methodChoice)} /></div>}
               </div>
             )}
           </Card>
           <Card className="p-6">
-            <CardHeader title="Invoice breakdown" />
+            <CardHeader title={t("Invoice breakdown")} />
             <dl className="mt-4 space-y-2 text-[13px]">
               {lines.map((l, i) => <div key={i} className="flex justify-between"><dt className="text-muted">{l.description}</dt><dd className="text-ink">{pkr(l.amount)}</dd></div>)}
-              {inv.discount > 0 && <div className="flex justify-between"><dt className="text-muted">Discount</dt><dd className="text-brand">−{pkr(inv.discount)}</dd></div>}
-              {inv.fine > 0 && <div className="flex justify-between"><dt className="text-muted">Late fine</dt><dd className="text-coral-ink">{pkr(inv.fine)}</dd></div>}
-              {inv.paid > 0 && <div className="flex justify-between"><dt className="text-muted">Already paid</dt><dd className="text-ink">−{pkr(inv.paid)}</dd></div>}
-              <div className="flex justify-between border-t border-line pt-2 font-bold"><dt>Balance</dt><dd>{pkr(inv.balance)}</dd></div>
+              {inv.discount > 0 && <div className="flex justify-between"><dt className="text-muted">{t("Discount")}</dt><dd className="text-brand">−{pkr(inv.discount)}</dd></div>}
+              {inv.fine > 0 && <div className="flex justify-between"><dt className="text-muted">{t("Late fine")}</dt><dd className="text-coral-ink">{pkr(inv.fine)}</dd></div>}
+              {inv.paid > 0 && <div className="flex justify-between"><dt className="text-muted">{t("Already paid")}</dt><dd className="text-ink">−{pkr(inv.paid)}</dd></div>}
+              <div className="flex justify-between border-t border-line pt-2 font-bold"><dt>{t("Balance")}</dt><dd>{pkr(inv.balance)}</dd></div>
             </dl>
           </Card>
         </BuilderLayout>
@@ -104,6 +106,7 @@ const TRANSFER_ERR: Record<string, string> = {
 /** Shows where to send the money and takes the reference of the transfer. */
 export async function TransferPage({ invoice, sp }: Props) {
   const user = await family();
+  const f = familyText(user.locale), t = f.t;
   const a = await payerAttempt(user, invoice, one(sp.intent));
   if (!a || a.mode !== "manual" || !a.account_details) notFound();
   const here = `${feesPath(user)}/pay/${a.invoice_no}`;
@@ -113,18 +116,18 @@ export async function TransferPage({ invoice, sp }: Props) {
     <div className="mx-auto max-w-[560px] space-y-6 py-6">
       <Card className="p-6">
         <h1 className="text-[22px] font-bold text-ink">{a.gateway}</h1>
-        <p className="mt-1 mb-4 text-[13px] text-muted">{current ? `Step 1. Send exactly ${pkr(a.amount)} to this account of ${a.school}.` : "The details this payment started with"}</p>
-        {!current && <div className="mb-4"><Notice tone="coral">The school no longer uses this account. Do not send money to it. If you have already sent it, enter the reference below. Otherwise start again from the invoice.</Notice></div>}
-        <ReceivingAccount kind={a.account_kind!} provider={a.gateway.split(" ")[0]} details={a.account_details} amount={pkr(a.amount)} invoice={a.invoice_no} />
+        <p className="mt-1 mb-4 text-[13px] text-muted">{current ? t("Step 1. Send exactly {amount} to this account of {school}.", { amount: pkr(a.amount), school: a.school }) : t("The details this payment started with")}</p>
+        {!current && <div className="mb-4"><Notice tone="coral">{t("The school no longer uses this account. Do not send money to it. If you have already sent it, enter the reference below. Otherwise start again from the invoice.")}</Notice></div>}
+        <ReceivingAccount t={t} kind={a.account_kind!} provider={a.gateway.split(" ")[0]} details={a.account_details} amount={pkr(a.amount)} invoice={a.invoice_no} />
       </Card>
       <Card className="p-6">
-        <CardHeader title={current ? "Step 2. Tell us about your transfer" : "Tell us about your transfer"} subtitle="Do this only after you have sent the money" />
-        {TRANSFER_ERR[one(sp.error)] && <div className="mt-4"><Notice tone="coral">{TRANSFER_ERR[one(sp.error)]}</Notice></div>}
+        <CardHeader title={current ? t("Step 2. Tell us about your transfer") : t("Tell us about your transfer")} subtitle={t("Do this only after you have sent the money")} />
+        {TRANSFER_ERR[one(sp.error)] && <div className="mt-4"><Notice tone="coral">{t(TRANSFER_ERR[one(sp.error)])}</Notice></div>}
         <form action={submitTransfer.bind(null, a.invoice_no, a.id)} className="mt-4 space-y-4">
-          <FormField label="Transaction reference" name="reference" hint="From your bank or wallet receipt"><Input id="reference" name="reference" minLength={4} maxLength={40} autoComplete="off" required /></FormField>
-          <FormField label="Date sent" name="sent_on"><Input id="sent_on" name="sent_on" type="date" max={today} defaultValue={today} required /></FormField>
-          <FormField label="Proof of payment" name="proof" hint="Optional. PDF, JPG or PNG, up to 2 MB"><input id="proof" name="proof" type="file" accept="application/pdf,image/png,image/jpeg" className="block w-full text-[13px]" /></FormField>
-          <div className="flex flex-wrap gap-2"><SubmitButton pendingText="Sending…">I have sent the money</SubmitButton><ButtonLink href={here} variant="secondary">Choose another method</ButtonLink></div>
+          <FormField label={t("Transaction reference")} name="reference" hint={t("From your bank or wallet receipt")}><Input id="reference" name="reference" minLength={4} maxLength={40} autoComplete="off" required /></FormField>
+          <FormField label={t("Date sent")} name="sent_on"><Input id="sent_on" name="sent_on" type="date" max={today} defaultValue={today} required /></FormField>
+          <FormField label={t("Proof of payment")} name="proof" hint={t("Optional. PDF, JPG or PNG, up to 2 MB")}><input id="proof" name="proof" type="file" accept="application/pdf,image/png,image/jpeg" className="block w-full text-[13px]" /></FormField>
+          <div className="flex flex-wrap gap-2"><SubmitButton pendingText={t("Sending…")}>{t("I have sent the money")}</SubmitButton><ButtonLink href={here} variant="secondary">{t("Choose another method")}</ButtonLink></div>
         </form>
       </Card>
     </div>
@@ -133,15 +136,16 @@ export async function TransferPage({ invoice, sp }: Props) {
 
 export async function GoPage({ invoice, sp }: Props) {
   const user = await family();
+  const f = familyText(user.locale), t = f.t;
   const a = await payerAttempt(user, invoice, one(sp.intent));
   if (!a || a.mode === "demo" || a.mode === "manual") notFound();
   const status = `${feesPath(user)}/pay/${a.invoice_no}/pending?intent=${a.id}`;
   return (
     <Card className="mx-auto max-w-[520px] space-y-4 p-6">
-      <h1 className="text-[22px] font-bold text-ink">Opening {a.gateway}</h1>
-      <p className="text-[13px] text-muted">{pkr(a.amount)} for invoice {a.invoice_no} · Reference {a.reference}</p>
-      <HostedRedirect invoice={a.invoice_no} intent={a.id} provider={a.gateway} statusHref={status} />
-      <ButtonLink href={status} variant="secondary">See payment status</ButtonLink>
+      <h1 className="text-[22px] font-bold text-ink">{t("Opening {gateway}", { gateway: a.gateway })}</h1>
+      <p className="text-[13px] text-muted">{t("{amount} for invoice {invoice} · Reference {reference}", { amount: pkr(a.amount), invoice: a.invoice_no, reference: a.reference })}</p>
+      <HostedRedirect invoice={a.invoice_no} intent={a.id} statusHref={status} texts={{ opening: t("Taking you to {gateway}…", { gateway: a.gateway }), failed: t("We couldn’t open {gateway}. Check your connection and try again. Nothing was charged.", { gateway: a.gateway }), again: t("Try again") }} />
+      <ButtonLink href={status} variant="secondary">{t("See payment status")}</ButtonLink>
     </Card>
   );
 }
@@ -167,6 +171,7 @@ const TRANSFER_VIEW: typeof VIEW = {
 /** Shows only what the provider has confirmed to the server. Coming back from the provider's page proves nothing by itself. */
 export async function StatusPage({ invoice, sp }: Props) {
   const user = await family();
+  const f = familyText(user.locale), t = f.t;
   const a = await payerAttempt(user, invoice, one(sp.intent));
   if (!a) notFound();
   const here = `${feesPath(user)}/pay/${a.invoice_no}`, demo = a.mode === "demo", open = a.status === "created" || a.status === "processing";
@@ -180,38 +185,38 @@ export async function StatusPage({ invoice, sp }: Props) {
     <div className="mx-auto max-w-[520px] py-6">
       {pending && auto && <StatusPoll invoice={a.invoice_no} intent={a.id} status={a.status} />}
       <Card className="p-6">
-        <h1 className="text-[22px] font-bold text-ink">{view.title}</h1>
-        <p className="mt-2 text-[13px] text-muted">{view.text}</p>
+        <h1 className="text-[22px] font-bold text-ink">{t(view.title)}</h1>
+        <p className="mt-2 text-[13px] text-muted">{t(view.text)}</p>
         <ul className="mt-4 space-y-2 rounded-12 bg-canvas p-4 text-[12px]">
-          <li className="flex justify-between gap-3"><span className="text-muted">Payment reference</span><span className="font-bold break-all text-ink">{a.reference}</span></li>
-          <li className="flex justify-between"><span className="text-muted">Invoice</span><span className="font-bold text-ink">{a.invoice_no}</span></li>
-          <li className="flex justify-between"><span className="text-muted">Amount</span><span className="font-bold text-ink">{pkr(a.amount)} via {a.gateway}</span></li>
-          <li className="flex justify-between"><span className="text-muted">Started</span><span className="font-bold text-ink">{dateTime(a.created_at)}</span></li>
-          <li className="flex items-center justify-between"><span className="text-muted">Status</span><Badge tone={view.tone}>{view.label}</Badge></li>
-          {a.transfer_ref && <li className="flex justify-between gap-3"><span className="text-muted">Your transaction reference</span><span className="font-bold break-all text-ink">{a.transfer_ref}</span></li>}
-          {a.receipt_no && <li className="flex justify-between"><span className="text-muted">Receipt</span><span className="font-bold text-ink">{a.receipt_no}</span></li>}
-          {key === "failed" && a.provider_message && <li className="flex justify-between gap-3"><span className="text-muted">Reason</span><span className="text-right font-bold text-ink">{a.provider_message}</span></li>}
+          <li className="flex justify-between gap-3"><span className="text-muted">{t("Payment reference")}</span><span className="font-bold break-all text-ink">{a.reference}</span></li>
+          <li className="flex justify-between"><span className="text-muted">{t("Invoice")}</span><span className="font-bold text-ink">{a.invoice_no}</span></li>
+          <li className="flex justify-between"><span className="text-muted">{t("Amount")}</span><span className="font-bold text-ink">{t("{amount} via {gateway}", { amount: pkr(a.amount), gateway: a.gateway })}</span></li>
+          <li className="flex justify-between"><span className="text-muted">{t("Started")}</span><span className="font-bold text-ink">{f.dateTime(a.created_at)}</span></li>
+          <li className="flex items-center justify-between"><span className="text-muted">{t("Status")}</span><Badge tone={view.tone}>{t(view.label)}</Badge></li>
+          {a.transfer_ref && <li className="flex justify-between gap-3"><span className="text-muted">{t("Your transaction reference")}</span><span className="font-bold break-all text-ink">{a.transfer_ref}</span></li>}
+          {a.receipt_no && <li className="flex justify-between"><span className="text-muted">{t("Receipt")}</span><span className="font-bold text-ink">{a.receipt_no}</span></li>}
+          {key === "failed" && a.provider_message && <li className="flex justify-between gap-3"><span className="text-muted">{t("Reason")}</span><span className="text-end font-bold text-ink">{a.provider_message}</span></li>}
         </ul>
         <div className="mt-4 space-y-3 empty:hidden" aria-live="polite">
-          {sp.submitted && pending && manual && <Notice>Your reference was sent to the accounts office.</Notice>}
-          {sp.start === "failed" && pending && <Notice tone="coral">{a.gateway} could not start this payment just now. If you did not approve anything on your phone, you can use another method below.</Notice>}
-          {a.set_aside && open && <Notice tone="amber">You chose to pay another way. We still check this payment, so nothing is lost if it was paid.</Notice>}
-          {sp.checked === "unreachable" && <Notice tone="coral">{a.gateway} could not be reached just now, so the status is unchanged. We’ll keep checking.</Notice>}
-          {sp.checked === "1" && pending && <Notice tone="amber">Checked just now: {a.gateway} has not confirmed this payment yet. Confirmation can take a few minutes.</Notice>}
-          {pending && auto && <Notice tone="amber">If the money left your account but this stays pending for more than an hour, contact the accounts office with the reference above.</Notice>}
-          {others.length > 0 && !a.set_aside && <p className="text-[12px] text-muted">Also available: {[...new Set(others.map((o) => o.name))].join(", ")}.</p>}
-          {extra > 0 && <Notice tone="amber">{pkr(extra)} was more than the invoice still needed, because it was paid another way in the meantime. The accounts office holds it and will contact you.</Notice>}
+          {sp.submitted && pending && manual && <Notice>{t("Your reference was sent to the accounts office.")}</Notice>}
+          {sp.start === "failed" && pending && <Notice tone="coral">{t("{gateway} could not start this payment just now. If you did not approve anything on your phone, you can use another method below.", { gateway: a.gateway })}</Notice>}
+          {a.set_aside && open && <Notice tone="amber">{t("You chose to pay another way. We still check this payment, so nothing is lost if it was paid.")}</Notice>}
+          {sp.checked === "unreachable" && <Notice tone="coral">{t("{gateway} could not be reached just now, so the status is unchanged. We’ll keep checking.", { gateway: a.gateway })}</Notice>}
+          {sp.checked === "1" && pending && <Notice tone="amber">{t("Checked just now: {gateway} has not confirmed this payment yet. Confirmation can take a few minutes.", { gateway: a.gateway })}</Notice>}
+          {pending && auto && <Notice tone="amber">{t("If the money left your account but this stays pending for more than an hour, contact the accounts office with the reference above.")}</Notice>}
+          {others.length > 0 && !a.set_aside && <p className="text-[12px] text-muted">{t("Also available: {names}.", { names: [...new Set(others.map((o) => o.name))].join(", ") })}</p>}
+          {extra > 0 && <Notice tone="amber">{t("{amount} was more than the invoice still needed, because it was paid another way in the meantime. The accounts office holds it and will contact you.", { amount: pkr(extra) })}</Notice>}
         </div>
         <div className="mt-6 flex flex-wrap gap-2">
-          {a.receipt_no && <ButtonLink href={`/receipts/${a.receipt_no}`}>View receipt</ButtonLink>}
-          {pending && auto && <form action={checkAttempt.bind(null, a.invoice_no, a.id)}><SubmitButton pendingText="Checking…">Check payment status</SubmitButton></form>}
-          {pending && demo && <ButtonLink href={`${here}/pending?intent=${a.id}`}>Check payment status</ButtonLink>}
-          {key === "unopened" && manual && <ButtonLink href={`${here}/transfer?intent=${a.id}`}>Open account details</ButtonLink>}
-          {open && !manual && !a.expired && (demo ? pending : true) && (demo || a.gateway !== "Easypaisa") && <ButtonLink href={`${here}/${demo ? "provider" : "go"}?intent=${a.id}`} variant={key === "unopened" ? "primary" : "secondary"}>{demo ? "Return to provider" : `Return to ${a.gateway}`}</ButtonLink>}
-          {open && !demo && !a.set_aside && <form action={cancelAttempt.bind(null, a.invoice_no, a.id)}><SubmitButton variant="secondary" pendingText="Cancelling…">{manual ? "Withdraw, I did not send it" : "Cancel this payment"}</SubmitButton></form>}
-          {others.length > 0 && !a.set_aside && <form action={setAttemptAside.bind(null, a.invoice_no, a.id)}><SubmitButton variant="secondary" pendingText="Checking first…">Pay another way</SubmitButton></form>}
-          {retry && <ButtonLink href={here}>Start a new payment</ButtonLink>}
-          <ButtonLink href={`${feesPath(user)}#history`} variant="secondary">Back to fees</ButtonLink>
+          {a.receipt_no && <ButtonLink href={`/receipts/${a.receipt_no}`}>{t("View receipt")}</ButtonLink>}
+          {pending && auto && <form action={checkAttempt.bind(null, a.invoice_no, a.id)}><SubmitButton pendingText={t("Checking…")}>{t("Check payment status")}</SubmitButton></form>}
+          {pending && demo && <ButtonLink href={`${here}/pending?intent=${a.id}`}>{t("Check payment status")}</ButtonLink>}
+          {key === "unopened" && manual && <ButtonLink href={`${here}/transfer?intent=${a.id}`}>{t("Open account details")}</ButtonLink>}
+          {open && !manual && !a.expired && (demo ? pending : true) && (demo || a.gateway !== "Easypaisa") && <ButtonLink href={`${here}/${demo ? "provider" : "go"}?intent=${a.id}`} variant={key === "unopened" ? "primary" : "secondary"}>{demo ? t("Return to provider") : t("Return to {gateway}", { gateway: a.gateway })}</ButtonLink>}
+          {open && !demo && !a.set_aside && <form action={cancelAttempt.bind(null, a.invoice_no, a.id)}><SubmitButton variant="secondary" pendingText={t("Cancelling…")}>{manual ? t("Withdraw, I did not send it") : t("Cancel this payment")}</SubmitButton></form>}
+          {others.length > 0 && !a.set_aside && <form action={setAttemptAside.bind(null, a.invoice_no, a.id)}><SubmitButton variant="secondary" pendingText={t("Checking first…")}>{t("Pay another way")}</SubmitButton></form>}
+          {retry && <ButtonLink href={here}>{t("Start a new payment")}</ButtonLink>}
+          <ButtonLink href={`${feesPath(user)}#history`} variant="secondary">{t("Back to fees")}</ButtonLink>
         </div>
       </Card>
     </div>

@@ -73,7 +73,6 @@ export async function issueBook(form: FormData) {
     ? await sql`select 1 from employees where id = ${memberId} and school_id = ${user.schoolId} and status <> 'resigned'`
     : await sql`select 1 from students where id = ${memberId} and school_id = ${user.schoolId} and status = 'active'`;
   if (!own) redirect(`${back}&error=missing`);
-  const col = kind === "staff" ? sql`employee_id` : sql`student_id`;
   // Take the copy and record the loan together, so a failed insert can't lose a copy from stock.
   // One borrower at a time, so two desks can't pass the limit together.
   const loan = await sql.begin(async (tx) => {
