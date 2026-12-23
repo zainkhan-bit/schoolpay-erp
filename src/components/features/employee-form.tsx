@@ -9,11 +9,12 @@ import { SubmitButton } from "@/components/ui/submit";
 import type { EmployeeFormState } from "@/lib/actions/hr";
 
 export function EmployeeForm({
-  action, defaults = {}, departments, hasLogin = false, cancelHref,
+  action, defaults = {}, departments, loginRoles, hasLogin = false, cancelHref,
 }: {
   action: (s: EmployeeFormState, f: FormData) => Promise<EmployeeFormState>;
   defaults?: Partial<Record<string, string | number | boolean | null>>;
   departments: string[];
+  loginRoles: (readonly [role: string, label: string])[];
   hasLogin?: boolean;
   cancelHref: string;
 }) {
@@ -48,7 +49,7 @@ export function EmployeeForm({
             {!hasLogin && (
               <FormField label="Create login" name="account_role" hint="Uses the email above" error={e.account_role}>
                 <Select id="account_role" name="account_role" defaultValue="">
-                  <option value="">No login</option><option value="teacher">Teacher</option><option value="accountant">Accountant</option><option value="hr_officer">HR officer</option><option value="librarian">Librarian</option><option value="transport_manager">Transport manager</option>
+                  <option value="">No login</option>{loginRoles.map(([role, label]) => <option key={role} value={role}>{label}</option>)}
                 </Select>
               </FormField>
             )}

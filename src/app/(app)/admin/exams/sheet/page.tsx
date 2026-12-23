@@ -16,6 +16,7 @@ export default async function SheetPage({ searchParams }: PageProps<"/admin/exam
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
   const examId = Number(sp.exam), classId = Number(sp.class), subjectId = Number(sp.subject);
+  if (![examId, classId, subjectId].every((n) => Number.isInteger(n) && n > 0)) notFound();
   const exam = (await listExams(user.schoolId)).find((e) => e.id === examId);
   const sections = await sql<{ id: number; label: string; teacher: string | null }[]>`
     select se.id, c.name || se.name as label, e.name as teacher from sections se join classes c on c.id = se.class_id

@@ -10,6 +10,7 @@ import { sql } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
 import { checkLimit } from "@/lib/subscription";
 import { emailInvite } from "@/lib/mailer";
+import { loginRolesFor } from "@/lib/login-roles";
 import { safePath } from "@/lib/safe-path";
 
 const HR = ["school_admin", "hr_officer"] as const;
@@ -33,18 +34,6 @@ export async function setSlipStatus(slipId: number, status: "pending" | "held", 
   }
   revalidatePath("/admin/payroll");
   redirect(back(form, "/admin/payroll"));
-}
-
-export async function adjustSlip(slipId: number, form: FormData) {
-  const user = await requireSchoolUser([...HR]);
-  const d = z.object({ allowances: z.coerce.number().min(0), deductions: z.coerce.number().min(0) }).safeParse(Object.fromEntries(form));
-  if (!d.success) redirect(withParam(back(form, "/admin/payroll"), "error=adjust"));
-  await sql`
-    update payslips p set allowances = ${d.data.allowances}, deductions = ${d.data.deductions}, net = p.basic + ${d.data.allowances} - ${d.data.deductions}
-    from payroll_runs r where r.id = p.run_id and p.id = ${slipId} and r.school_id = ${user.schoolId} and p.status <> 'paid'`;
-  await audit(user, "payroll.slip_adjusted", "payslip", slipId, d.data);
-  revalidatePath("/admin/payroll");
-  redirect(withParam(back(form, "/admin/payroll"), "saved=1"));
 }
 
 /** Principal approval of the whole run (only the school admin can approve). */
@@ -152,6 +141,15 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
   const d = employeeSchema.safeParse(Object.fromEntries(form));
   if (!d.success) return { errors: z.flattenError(d.error).fieldErrors, message: "Check the highlighted fields." };
   const v = d.data;
+  if (v.account_role && !loginRolesFor(user.role).includes(v.account_role)) {
+    return { errors: { account_role: ["Only the school admin can create this login."] }, message: "Save the employee without a login, then ask the school admin to invite them." };
+  }
+  if (id && user.role !== "school_admin") {
+    const [own] = await sql<{ basic_salary: number; allowances: number }[]>`select basic_salary::float, allowances::float from employees where id = ${id} and school_id = ${user.schoolId} and user_id = ${user.id}`;
+    if (own && (own.basic_salary !== v.basic_salary || own.allowances !== v.allowances)) {
+      return { errors: { basic_salary: ["You can't change your own salary."] }, message: "Ask the school admin to change your salary or allowances." };
+    }
+  }
   // Check the login email before saving anything, so a clash doesn't leave a saved employee behind on a "new" form
   // (submitting again would then create the same person twice).
   if (v.account_role && v.email) {

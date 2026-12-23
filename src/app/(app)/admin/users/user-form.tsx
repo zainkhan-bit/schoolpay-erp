@@ -9,6 +9,7 @@ import { roleConfig } from "@/lib/roles";
 export const STAFF_ROLES = ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator", "school_admin"] as const;
 const ERR: Record<string, string> = {
   name: "Enter the person’s full name.", email: "Enter a valid email address.", email_taken: "An account with that email already exists.", role: "Choose a role.",
+  limit: "Your plan's staff limit is reached. Upgrade the plan in Billing to add more people.",
   access_expires_on: "Access expiry must be a future date.", password: "Password is too short or missing letters and numbers.",
 };
 

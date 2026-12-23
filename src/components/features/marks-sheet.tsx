@@ -5,8 +5,8 @@ import { gradeFor, type GradeBand } from "@/lib/grading";
 import type { SheetRow } from "@/lib/queries/exams";
 
 /** Editable marks sheet. Blank = not entered, AB = absent. Values outside 0..max are rejected on save. */
-export function MarksSheet({ examId, sectionId, subjectId, rows, back, scale, readOnly = false }: {
-  examId: number; sectionId: number; subjectId: number; rows: SheetRow[]; back: string; scale: GradeBand[]; readOnly?: boolean;
+export function MarksSheet({ examId, sectionId, subjectId, rows, back, scale, readOnly = false, fixedMax = false }: {
+  examId: number; sectionId: number; subjectId: number; rows: SheetRow[]; back: string; scale: GradeBand[]; readOnly?: boolean; fixedMax?: boolean;
 }) {
   const max = rows[0]?.max_marks ?? 100;
   const entered = rows.filter((r) => r.marks != null);
@@ -16,7 +16,7 @@ export function MarksSheet({ examId, sectionId, subjectId, rows, back, scale, re
       <div className="mt-4 flex flex-wrap items-center gap-3 text-[12px] text-muted">
         <span><b className="text-ink">{entered.length}</b> / {rows.length} entered</span>
         <span>Average <b className="text-ink">{avg.toFixed(1)}</b></span>
-        <label className="flex items-center gap-2">Max marks <input name="max_marks" type="number" min={5} max={200} defaultValue={max} readOnly={readOnly} className="h-8 w-20 rounded-8 border border-line px-2 text-ink" /></label>
+        <label className="flex items-center gap-2">Max marks <input name="max_marks" type="number" min={5} max={200} defaultValue={max} readOnly={readOnly || fixedMax} className="h-8 w-20 rounded-8 border border-line px-2 text-ink" /></label>
         <span>Type <b>AB</b> for absent</span>
       </div>
       <div className="mt-3 overflow-x-auto">
