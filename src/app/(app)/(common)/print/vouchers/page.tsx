@@ -5,11 +5,11 @@ import { requireSchoolUser } from "@/lib/auth";
 import { schoolPaymentText } from "@/lib/checkout";
 import { date, pkr } from "@/lib/format";
 import { countVouchers, loadVouchers, printableSections, schoolHead, type SchoolHead, type Voucher } from "@/lib/queries/print";
+import { getSetting } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Print fee vouchers · School Pay" };
 
 const BATCH = 150;
-const LATE_FINE = 500;
 const COPIES = ["Bank copy", "School copy", "Parent copy"] as const;
 
 export default async function PrintVouchers({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -20,7 +20,7 @@ export default async function PrintVouchers({ searchParams }: { searchParams: Pr
   const sectionId = Number(sp.section) || undefined;
   const open = sp.open !== "0";
   const page = Math.max(1, Number(sp.page) || 1);
-  const [head, pay, sections, total] = await Promise.all([schoolHead(user.schoolId), schoolPaymentText(user.schoolId), printableSections(user), countVouchers(user.schoolId, { period, sectionId, open })]);
+  const [fees, head, pay, sections, total] = await Promise.all([getSetting(user.schoolId, "fees"), schoolHead(user.schoolId), schoolPaymentText(user.schoolId), printableSections(user), countVouchers(user.schoolId, { period, sectionId, open })]);
   if (sectionId && !sections.some((s) => s.id === sectionId)) notFound();
   const rows = await loadVouchers(user.schoolId, { period, sectionId, open }, (page - 1) * BATCH, BATCH);
   const scope = sectionId ? sections.find((s) => s.id === sectionId)!.label : "Whole school";
@@ -33,7 +33,7 @@ export default async function PrintVouchers({ searchParams }: { searchParams: Pr
       {rows.map((v) => (
         <section key={v.id} className="sheet sheet-landscape" aria-label={`Voucher ${v.invoice_no}`}>
           <div className="grid grid-cols-3">
-            {COPIES.map((c, i) => <div key={c} className={i ? "cut-line pl-4" : "pr-4"}><VoucherCopy v={v} head={head} pay={pay} copy={c} /></div>)}
+            {COPIES.map((c, i) => <div key={c} className={i ? "cut-line pl-4" : "pr-4"}><VoucherCopy v={v} head={head} pay={pay} fees={fees} copy={c} /></div>)}
           </div>
         </section>
       ))}
@@ -41,7 +41,7 @@ export default async function PrintVouchers({ searchParams }: { searchParams: Pr
   );
 }
 
-function VoucherCopy({ v, head, pay, copy }: { v: Voucher; head: SchoolHead; pay: Awaited<ReturnType<typeof schoolPaymentText>>; copy: string }) {
+function VoucherCopy({ v, head, pay, fees, copy }: { v: Voucher; head: SchoolHead; fees: { lateFee: number; lateFeeGraceDays: number }; pay: Awaited<ReturnType<typeof schoolPaymentText>>; copy: string }) {
   const total = v.amount - v.discount + v.fine;
   const balance = Math.max(0, total - v.paid);
   return (
@@ -66,7 +66,7 @@ function VoucherCopy({ v, head, pay, copy }: { v: Voucher; head: SchoolHead; pay
           {v.fine > 0 && <tr><td className="cell">Late fine</td><td className="cell text-right">{pkr(v.fine)}</td></tr>}
           {v.paid > 0 && <tr><td className="cell">Already paid</td><td className="cell text-right">− {pkr(v.paid)}</td></tr>}
           <tr className="font-bold"><td className="cell">Payable by due date</td><td className="cell text-right">{pkr(balance)}</td></tr>
-          <tr><td className="cell">After due date</td><td className="cell text-right">{pkr(balance > 0 ? balance + LATE_FINE : 0)}</td></tr>
+          {fees.lateFee > 0 && v.fine === 0 && balance > 0 && <tr><td className="cell">{fees.lateFeeGraceDays > 0 ? `More than ${fees.lateFeeGraceDays} days late` : "After due date"}</td><td className="cell text-right">{pkr(balance + fees.lateFee)}</td></tr>}
         </tbody>
       </table>
       <p className="mt-2 text-[8.5px] text-[#555]">{[...pay.transfers.map((t) => `Transfer to ${t}.`), pay.text || "Pay at the school cash counter."].join(" ")} Quote the voucher number.</p>

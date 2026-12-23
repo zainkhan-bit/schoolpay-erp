@@ -5,11 +5,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { AUDIENCES, CHANNELS, deliverDueJobs, fill, recipients, type Audience } from "@/lib/notify";
+import { AUDIENCES, deliverDueJobs, fill, recipients, SENDABLE, type Audience } from "@/lib/notify";
 
 const schema = z.object({
   template: z.coerce.number().int().positive(),
-  channel: z.enum(Object.keys(CHANNELS) as [keyof typeof CHANNELS]),
+  channel: z.enum(SENDABLE),
   audience: z.enum(Object.keys(AUDIENCES) as [Audience]),
   schedule: z.enum(["now", "tomorrow", "custom"]),
   at: z.string().optional(),

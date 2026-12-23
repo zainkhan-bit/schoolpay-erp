@@ -24,6 +24,8 @@
     "monitor:setup": "tsx --env-file-if-exists=.env.local scripts/monitor-setup.ts",
     "backup:work": "tsx --env-file-if-exists=.env.local scripts/backup-worker.ts",
     "backup:check": "tsx --env-file-if-exists=.env.local scripts/backup-worker.ts --check",
+    "school:export": "tsx --env-file-if-exists=.env.local scripts/school-data.ts export",
+    "school:delete": "tsx --env-file-if-exists=.env.local scripts/school-data.ts delete",
     "scan:work": "tsx --env-file-if-exists=.env.local scripts/scan-worker.ts"
   },
   "dependencies": {
@@ -49,7 +51,6 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "autocannon": "^9.0.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",

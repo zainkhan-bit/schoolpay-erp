@@ -21,14 +21,6 @@ export async function registerDevice(form: FormData) {
   redirect(`/admin/devices?registered=${dev.id}`);
 }
 
-/** Connection checks require a configured connector and verified device data. */
-export async function syncDevice(id: number) {
-  const user = await requireSchoolUser(["school_admin"]);
-  const [device] = await sql`select id from biometric_devices where id = ${id} and school_id = ${user.schoolId}`;
-  if (!device) redirect("/admin/devices");
-  redirect(`/admin/devices?unavailable=${id}`);
-}
-
 export async function setDeviceStatus(id: number, status: "offline" | "error") {
   const user = await requireSchoolUser(["school_admin"]);
   await sql`update biometric_devices set status = ${status} where id = ${id} and school_id = ${user.schoolId}`;

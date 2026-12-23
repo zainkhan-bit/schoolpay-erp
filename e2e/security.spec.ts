@@ -97,7 +97,8 @@ test("every response carries the browser security headers", async ({ request }) 
   expect(h["x-powered-by"]).toBeUndefined();
 });
 
-test("five wrong passwords lock the account for 15 minutes, and a reset unlocks it", async ({ page }) => {
+test("five wrong passwords lock out the network they come from, not the owner, and a reset unlocks it", async ({ page, browser }) => {
+  await page.setExtraHTTPHeaders({ "x-real-ip": `203.0.113.${Math.floor(Math.random() * 200) + 1}` });
   const email = `lock${Date.now()}@cedar.edu.pk`;
   const [{ id }] = await sql<{ id: number }[]>`insert into users (school_id, name, email, role, password_hash, status, onboarded_at)
     select 1, 'Lock Test', ${email}, 'teacher', password_hash, 'active', now() from users where email = 'teacher@cedar.edu.pk' returning id`;
@@ -114,8 +115,25 @@ test("five wrong passwords lock the account for 15 minutes, and a reset unlocks 
     await page.fill("#email", email);
     await page.fill("#password", "SchoolPay#2026");
     await Promise.all([page.waitForURL(/account-locked/), page.click("button[type=submit]")]);
-    const [u] = await sql<{ locked: boolean; status: string }[]>`select locked_until > now() + interval '14 minutes' as locked, status from users where id = ${id}`;
-    expect(u).toEqual({ locked: true, status: "active" });
+    const [u] = await sql<{ locked_until: Date | null; status: string }[]>`select locked_until, status from users where id = ${id}`;
+    expect(u).toEqual({ locked_until: null, status: "active" });
+    // The owner, on another network, still gets in.
+    const owner = await browser.newPage();
+    await owner.goto("/login");
+    await owner.fill("#email", email);
+    await owner.fill("#password", "SchoolPay#2026");
+    await Promise.all([owner.waitForURL((url) => url.pathname.startsWith("/teacher")), owner.click("button[type=submit]")]);
+    await owner.close();
+    // Guessing from many networks does lock the account itself.
+    await sql`update users set failed_logins = 29 where id = ${id}`;
+    const far = await browser.newPage({ extraHTTPHeaders: { "x-real-ip": "198.51.100.7" } });
+    await far.goto("/login");
+    await far.fill("#email", email);
+    await far.fill("#password", "wrong-password-1");
+    await Promise.all([far.waitForURL(/account-locked/), far.click("button[type=submit]")]);
+    await far.close();
+    const [everywhere] = await sql<{ locked: boolean }[]>`select locked_until > now() + interval '14 minutes' as locked from users where id = ${id}`;
+    expect(everywhere.locked).toBe(true);
     await page.goto("/forgot-password");
     await page.fill("#email", email);
     await page.click("button[type=submit]");

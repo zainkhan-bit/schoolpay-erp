@@ -26,7 +26,14 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
   const sp = await searchParams;
   const data = await getApplication(user.schoolId, ref);
   if (!data) notFound();
-  const { app, checks, possibleDuplicates } = data;
+  const { app, checks, duplicates } = data;
+  const sections = await sql<{ name: string; capacity: number; taken: number }[]>`select se.name, se.capacity, (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as taken
+    from sections se join classes c on c.id = se.class_id where c.id = ${app.applying_class_id} and c.school_id = ${user.schoolId} order by se.name`;
+  const wanted = sections.find((s) => s.name === app.applying_section);
+  const free = sections.filter((s) => s.taken < s.capacity);
+  const seats = !sections.length ? "This class has no section yet. The child will be enrolled without one."
+    : !free.length ? `Every section of this class is full (${sections.map((s) => `${s.name} ${s.taken}/${s.capacity}`).join(", ")}). Approving will put the class over its capacity.`
+    : wanted && !free.includes(wanted) ? `Section ${wanted.name} is full (${wanted.taken}/${wanted.capacity}). The child will be placed in a section with free seats.` : null;
   const files = await sql<{ id: number; name: string; size: number; status: UploadStatus | null; removed: boolean }[]>`select f.id, f.name, f.size, u.status, u.removed_at is not null as removed from application_files f join applications a on a.id = f.application_id left join uploads u on u.id = f.upload_id where a.ref_no = ${ref} and a.school_id = ${user.schoolId} order by f.id`;
   const [invoice] = app.student_id ? await sql<{ invoice_no: string }[]>`select i.invoice_no from applications a join invoices i on i.id = a.initial_invoice_id where a.id = ${app.id} and i.school_id = ${user.schoolId}` : [];
   const done = checks.filter((c) => c.done).length;
@@ -61,7 +68,7 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
             <p className="mt-[6px] text-[12px] text-muted">Applying for {classLabel} · Previous school: {app.previous_school || "—"}</p>
             <ul className="mt-6 flex flex-wrap gap-[10px]">
               <li><Badge tone={ready ? "mint" : "amber"}>{ready ? "DOCUMENTS COMPLETE" : `${checks.length - done} CHECKS PENDING`}</Badge></li>
-              <li><Badge tone={possibleDuplicates ? "coral" : "mint"}>{possibleDuplicates ? "POSSIBLE DUPLICATE" : "DUPLICATE CHECK CLEAR"}</Badge></li>
+              <li><Badge tone={duplicates.length ? "coral" : "mint"}>{duplicates.length ? "POSSIBLE DUPLICATE" : "DUPLICATE CHECK CLEAR"}</Badge></li>
               {app.source === "online" && <li><Badge tone="blue">ONLINE APPLICATION</Badge></li>}
             </ul>
           </div>
@@ -86,6 +93,8 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
                 <p className="mt-2">{app.guardian_email ? `To ${app.guardian_email}` : "No guardian email on file"}</p>
                 <p>Dear {app.guardian_name}, {app.student_name}&apos;s admission has been approved. The school office will share the fee voucher and parent portal sign-in with you.</p>
               </details>
+              {seats && <div className="mt-3"><Notice tone="amber">{seats}</Notice></div>}
+              {duplicates.length > 0 && <div className="mt-3 text-xs"><p className="font-bold">Already on record with this name:</p><ul className="mt-1 list-disc pl-5">{duplicates.map((d) => <li key={d.id}><Link className="font-bold text-brand underline" href={`/admin/students/${d.id}`}>{d.full_name} · {d.admission_no}</Link> ({d.status})</li>)}</ul></div>}
               <div className="mt-4">
                 <form action={approveApplication.bind(null, app.ref_no)}>
                   <Button className="w-full" disabled={!ready}>Approve &amp; enroll</Button>
@@ -102,6 +111,7 @@ export default async function AdmissionReviewPage({ params, searchParams }: Page
               <p className="text-[12px] font-bold text-brand">{app.student_name} is enrolled.</p>
               {invoice && <Link href={`/invoices/${invoice.invoice_no}`} className="mr-3 text-xs font-bold text-brand underline">Open first fee invoice</Link>}
               {app.student_id && <Link href={`/admin/students/${app.student_id}`} className="mt-1 inline-block text-[11px] font-bold text-brand underline">Open student profile</Link>}
+              {app.student_id && <Link href={`/admin/students/${app.student_id}#accounts`} className="mt-1 ml-3 inline-block text-[11px] font-bold text-brand underline">Create the parent login</Link>}
             </div>
           )}
           {(app.status === "changes_requested" || app.status === "rejected") && (

@@ -5,6 +5,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Input, Notice } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
 import { sql } from "@/lib/db";
+import { keptLink } from "@/lib/flash-link";
 import { date } from "@/lib/format";
 import { studentEnrollments } from "@/lib/queries/promotions";
 import { issueParentAccount, issueStudentAccount, setAccountStatus } from "@/lib/actions/identity";
@@ -88,15 +89,15 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
   ]);
   const sections = s.status === "active" ? [] : await sql<{ id: number; label: string }[]>`
     select se.id, c.name || ' ' || se.name as label from sections se join classes c on c.id = se.class_id where c.school_id = ${schoolId} order by c.grade_level, se.name`;
-  const token = typeof sp.activation === "string" ? sp.activation : null;
+  const link = sp.activation ? await keptLink(`student-${studentId}`) : null;
   return (
     <Card id="accounts" className="mt-5 p-5">
       <CardHeader title="Identity & portal accounts" subtitle="The SchoolPay ID never changes, even when the class, section or school changes" />
-      {token && (
+      {link && (
         <div className="mt-4">
           <Notice>
-            Activation link for the {sp.for === "parent" ? "parent" : "student"} account (valid 14 days, works once). Print or share it privately:{" "}
-            <a className="break-all font-mono font-semibold underline" href={`/activate?token=${token}`}>/activate?token={token}</a>
+            Activation link for the {sp.activation === "parent" ? "parent" : "student"} account (valid 14 days, works once). Print or share it privately:{" "}
+            <a className="break-all font-mono font-semibold underline" href={link}>{link}</a>
           </Notice>
         </div>
       )}

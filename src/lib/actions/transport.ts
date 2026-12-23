@@ -46,11 +46,9 @@ export async function addStop(routeId: number, form: FormData) {
   await ownRoute(user.schoolId, routeId);
   const d = z.object({ name: z.string().trim().min(3).max(60), pickup_time: z.string().regex(/^\d{2}:\d{2}$/) }).safeParse(Object.fromEntries(form));
   if (!d.success) err(`/transport/routes?route=${routeId}`, d.error);
-  const [last] = await sql<{ sort: number; lat: number; lng: number; t: string }[]>`select sort, lat, lng, to_char(pickup_time, 'HH24:MI') as t from route_stops where route_id = ${routeId} order by sort desc limit 1`;
+  const [last] = await sql<{ sort: number; t: string }[]>`select sort, to_char(pickup_time, 'HH24:MI') as t from route_stops where route_id = ${routeId} order by sort desc limit 1`;
   if (last && d.data!.pickup_time <= last.t) redirect(`/transport/routes?route=${routeId}&error=order`);
-  // Without a geocoder, new stops are placed a short hop after the previous stop on the schematic.
-  const lat = (last?.lat ?? 31.5204) + 0.006, lng = (last?.lng ?? 74.3587) + 0.008;
-  await sql`insert into route_stops (route_id, name, sort, pickup_time, lat, lng) values (${routeId}, ${d.data!.name}, ${(last?.sort ?? 0) + 1}, ${d.data!.pickup_time}, ${lat}, ${lng})`;
+  await sql`insert into route_stops (route_id, name, sort, pickup_time) values (${routeId}, ${d.data!.name}, ${(last?.sort ?? 0) + 1}, ${d.data!.pickup_time})`;
   await audit(user, "transport.stop_added", "route", routeId, d.data!);
   redirect(`/transport/routes?route=${routeId}&saved=1`);
 }

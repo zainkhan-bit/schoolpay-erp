@@ -137,8 +137,8 @@ test("accountant reminds a family and the admin sends an app notification to sta
   const box = acc.locator('input[name="guardian"]').first();
   test.skip(!(await box.count()), "No family with a balance");
   await box.check();
-  await Promise.all([acc.waitForURL(/reminded=1/), acc.click('button:has-text("Send reminder to selected")')]);
-  await expect(acc.locator("main")).toContainText("Reminders sent to 1 family");
+  await Promise.all([acc.waitForURL(/reminded=\d+/), acc.click('button:has-text("Send reminder to selected")')]);
+  await expect(acc.locator("main")).toContainText(/Reminders sent to (1 family|0 families\. 1 without a parent login)/);
 
   const admin = await browser.newPage();
   await signIn(admin, "admin@cedar.edu.pk");

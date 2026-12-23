@@ -90,6 +90,18 @@ The inventory is in `scripts/backup-scope.ts`. It includes enrollments, invoices
 payment methods, and the files families uploaded (they are stored in the database). Tables left out are listed there with the reason. The worker stops
 when a table is in neither list.
 
+### On GitHub, without a machine
+
+`.github/workflows/backup.yml` runs once a day at about 01:40 Pakistan time. It copies every running school, encrypts the copy, restores it into a throwaway database, compares the figures and stores the encrypted file in a private bucket. Then it fetches the bucket again and proves that every newest backup opens. Nothing is kept on GitHub, and the log holds only numbers. One run a day means up to 24 hours can be lost.
+
+1. Create a private bucket (Cloudflare R2, or any S3 service) and an access key for that bucket only.
+2. Make the encryption key: `openssl rand -hex 32`. Keep it in a password manager that two people can open. Without it no backup can be read.
+3. In the repository's settings, *Secrets and variables, Actions*: secrets `BACKUP_DATABASE_URL` (the `postgres` user through Supabase's session pooler, port 5432), `BACKUP_KEY_HEX`, `BACKUP_BUCKET_KEY_ID`, `BACKUP_BUCKET_SECRET`; variables `BACKUP_BUCKET`, `BACKUP_BUCKET_ENDPOINT`, and last `BACKUPS` = `1`.
+4. *Actions, Backup, Run workflow*, and look for a green run.
+5. Set `BACKUPS_EXPECTED=1` for the website, so monitoring reports a missing backup.
+
+Requested restores stay open until a worker on a machine picks them up (the workflow passes `--no-restore`, because its restore database is thrown away).
+
 **Not in the backup file, keep these separately:** `BACKUP_KEY_HEX`, `PAYMENT_SECRETS_KEY` (without it the restored merchant credentials can't be read, and each school has to enter them again), the other server settings, and the release the backup was made with: a backup is only accepted by the worker of the same migration set.
 
 ## Restoring

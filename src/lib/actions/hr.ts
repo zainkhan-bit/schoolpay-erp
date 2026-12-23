@@ -9,6 +9,7 @@ import { requirePermission } from "@/lib/permissions";
 import { sql } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
 import { checkLimit } from "@/lib/subscription";
+import { keepLink } from "@/lib/flash-link";
 import { emailInvite } from "@/lib/mailer";
 import { loginRolesFor } from "@/lib/login-roles";
 import { bookSalaries, payrollMonths, writeSlips } from "@/lib/payroll";
@@ -229,7 +230,8 @@ export async function saveEmployee(id: number | null, _prev: EmployeeFormState, 
     const token = await createToken(u.id, "reset", 60 * 24 * 7);
     await emailInvite(u.id, token);
     revalidatePath("/hr/employees");
-    redirect(`/hr/employees/${empId}?saved=1&invite=${token}`);
+    await keepLink(`employee-${empId}`, `/reset-password?token=${token}`);
+    redirect(`/hr/employees/${empId}?saved=1`);
   }
   revalidatePath("/hr/employees");
   redirect(`/hr/employees/${empId}?saved=1`);

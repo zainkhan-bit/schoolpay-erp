@@ -289,7 +289,8 @@ async function main() {
     if (process.argv.includes("--daily")) await askForDaily();
     // One school's failure must not cost the others their backup, so the queue is worked to its end.
     while (await runBackup());
-    while (await runRestore());
+    // Where the staging database is thrown away afterwards, a restore would vanish with it, so its request stays open.
+    if (!process.argv.includes("--no-restore")) while (await runRestore());
     await copyAgain();
     await removeExpired();
   } finally {

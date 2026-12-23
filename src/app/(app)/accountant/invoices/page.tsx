@@ -55,7 +55,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
       <PageHeader title="Invoices & reminders" subtitle="Billing, balances and family follow-up" actions={<>{latest && <ButtonLink href={`/print/vouchers?period=${encodeURIComponent(latest.period)}&open=1`} size="sm" variant="secondary">Print vouchers</ButtonLink>}<form action={markOverdue}><Button size="sm" variant="secondary">Mark past-due as overdue</Button></form></>} />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.generated && <div className="mb-4"><Notice>{sp.generated} invoices generated for {String(sp.period)}. Families can pay online straight away.</Notice></div>}
-      {sp.reminded && <div className="mb-4"><Notice>Reminders sent to {sp.reminded} famil{sp.reminded === "1" ? "y" : "ies"}.</Notice></div>}
+      {sp.reminded && <div className="mb-4"><Notice>Reminders sent to {sp.reminded} famil{sp.reminded === "1" ? "y" : "ies"}.{Number(sp.without) > 0 ? ` ${sp.without} without a parent login got none: call them, or invite them to the portal.` : ""}</Notice></div>}
       {sp.overdue && <div className="mb-4"><Notice>{sp.overdue} invoice(s) marked overdue.{Number(sp.fined) > 0 ? ` Late fee added to ${sp.fined} invoice(s).` : ""}</Notice></div>}
       <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Issued" value={(latest?.issued ?? 0).toLocaleString()} note={latest?.period ?? "No invoices yet"} />

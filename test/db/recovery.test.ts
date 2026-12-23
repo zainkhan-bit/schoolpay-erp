@@ -57,6 +57,9 @@ describe("restore drill", () => {
 
     const [asks, approves] = await db<{ id: number }[]>`select id from users where role in ('school_admin','super_admin') order by role desc, id limit 2`;
     await db`insert into restore_requests (school_id, backup_at, backup_id, reason, status, requested_by, approved_by) values (${SCHOOL}, now(), ${backup.id}, 'Restore drill', 'approved', ${asks.id}, ${approves.id})`;
+    // A machine without a lasting staging database leaves the request for one that has it.
+    expect(await worker({}, "--no-restore")).toMatchObject({ code: 0 });
+    expect((await db`select status from restore_requests`)[0].status).toBe("approved");
     expect(await worker()).toMatchObject({ code: 0 });
     const [done] = await db<{ status: string; staging_schema: string; totals: Totals }[]>`select status, staging_schema, totals from restore_requests`;
     expect(done.status).toBe("completed");

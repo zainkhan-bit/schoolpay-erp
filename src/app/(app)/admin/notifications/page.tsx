@@ -8,7 +8,7 @@ import { FormField, Input, Notice, Select, Textarea } from "@/components/ui/form
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateTime, num } from "@/lib/format";
-import { AUDIENCES, CHANNELS, deliverDueJobs, fill, recipients, type Audience } from "@/lib/notify";
+import { AUDIENCES, CHANNELS, deliverDueJobs, fill, recipients, type Audience, SENDABLE } from "@/lib/notify";
 import { saveSchoolChannels, sendQueuedNow } from "@/lib/actions/alerts";
 import { CATEGORIES, channelStatus, type Category } from "@/lib/delivery";
 import { getSetting } from "@/lib/settings";
@@ -41,7 +41,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
   const live = channelStatus();
   const count = (channel: string, status?: string) => totals.filter((t) => t.channel === channel && (!status || t.status === status)).reduce((a, t) => a + t.n, 0);
   const tpl = templates.find((t) => t.id === Number(sp.template)) ?? templates[0];
-  const channel = (typeof sp.channel === "string" && sp.channel in CHANNELS ? sp.channel : tpl?.channel ?? "sms") as keyof typeof CHANNELS;
+  const channel = SENDABLE.find((c) => c === sp.channel) ?? SENDABLE.find((c) => c === tpl?.channel) ?? "push";
   const audience = (typeof sp.audience === "string" && sp.audience in AUDIENCES ? sp.audience : "outstanding") as Audience;
   const list = await recipients(user.schoolId, audience);
   const reachable = list.filter((r) => (channel === "email" ? r.email : channel === "push" ? r.user_id : r.phone)).length;
@@ -49,7 +49,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
   const editing = templates.find((t) => t.id === Number(sp.edit));
   return (
     <>
-      <PageHeader title="Notifications" subtitle="Schedule SMS, WhatsApp, email and app messages from templates" />
+      <PageHeader title="Notifications" subtitle="Schedule app, WhatsApp and email messages from templates" />
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{ERR[sp.error] ?? "Check the form."}</Notice></div>}
       {sp.tested && <div className="mb-4"><Notice>Test sent to your notifications.</Notice></div>}
       {sp.sent && <div className="mb-4"><Notice>Message processed. Check the delivery log for channel outcomes.</Notice></div>}
@@ -75,7 +75,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
           <Card className="p-6">
             <CardHeader title="Compose" subtitle="Change template, channel or audience and press Update preview" />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <FormField label="Channel" name="channel"><Select id="channel" name="channel" defaultValue={channel}>{Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></FormField>
+              <FormField label="Channel" name="channel"><Select id="channel" name="channel" defaultValue={channel}>{SENDABLE.map((k) => <option key={k} value={k}>{CHANNELS[k]}</option>)}</Select></FormField>
               <FormField label="Template" name="template"><Select id="template" name="template" defaultValue={tpl?.id}>{templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.enabled ? "" : " (off)"}</option>)}</Select></FormField>
               <FormField label="Audience" name="audience"><Select id="audience" name="audience" defaultValue={audience}>{Object.entries(AUDIENCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></FormField>
               <FormField label="Schedule" name="schedule"><Select id="schedule" name="schedule" defaultValue="tomorrow"><option value="now">Send now</option><option value="tomorrow">Tomorrow 09:00</option><option value="custom">Pick date and time</option></Select></FormField>
@@ -94,7 +94,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
               <li key={j.id} className="flex items-center justify-between gap-3 py-3 text-[12px]">
                 <div><p className="font-bold text-ink">{j.title}</p><p className="text-muted">{CHANNELS[j.channel as keyof typeof CHANNELS]} · {AUDIENCES[j.audience as Audience] ?? j.audience} · {dateTime(j.scheduled_for)}</p></div>
                 <div className="flex items-center gap-2">
-                  <Badge tone={j.status === "sent" ? "mint" : j.status === "scheduled" ? "blue" : "gray"}>{j.status === "sent" ? `${j.channel === "sms" ? "SMS unavailable" : j.channel === "push" ? `${num(j.delivered)}/${num(j.recipients)} in app` : "Processed · see delivery log"}` : j.status}</Badge>
+                  <Badge tone={j.status === "sent" ? "mint" : j.status === "scheduled" ? "blue" : "gray"}>{j.status === "sent" ? `${j.channel === "push" || j.channel === "sms" ? `${num(j.delivered)}/${num(j.recipients)} in app` : "Processed · see delivery log"}` : j.status}</Badge>
                   {j.status === "scheduled" && <form action={cancelJob.bind(null, j.id)}><Button size="sm" variant="secondary">Cancel</Button></form>}
                 </div>
               </li>
@@ -107,7 +107,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
             {templates.map((t) => (
               <li key={t.id} className="py-3 text-[12px]">
                 <div className="flex items-center justify-between gap-3">
-                  <div><p className="font-bold text-ink">{t.name}</p><p className="text-muted">{CHANNELS[t.channel]} · {t.body.length} characters</p></div>
+                  <div><p className="font-bold text-ink">{t.name}</p><p className="text-muted">{t.channel === "sms" ? "App, WhatsApp or email" : CHANNELS[t.channel]} · {t.body.length} characters</p></div>
                   <div className="flex items-center gap-2"><Badge tone={t.enabled ? "mint" : "gray"}>{t.enabled ? "On" : "Off"}</Badge><ButtonLink href={`/admin/notifications?edit=${t.id}#tpl`} size="sm" variant="secondary">Edit</ButtonLink></div>
                 </div>
                 {editing?.id === t.id && (

@@ -20,7 +20,7 @@ The checks from before stay: PDF, JPG or PNG by content and not by name, up to 2
 
 ## The scanner
 
-Any ClamAV `clamd`. Two ways to connect it; use one.
+Any ClamAV `clamd`. Three ways to connect it; use one.
 
 **A worker next to ClamAV (for Vercel).** The website never talks to the scanner and ClamAV needs no open port. ClamAV needs about 2 GB of memory. On the machine that also runs the backup worker:
 
@@ -31,6 +31,8 @@ DATABASE_URL=<schoolpay_app connection> DB_SCHEMA=schoolpay CLAMD_HOST=127.0.0.1
 ```
 
 Start it as a service that restarts by itself. Several workers can run at once: each file goes to one of them. A file is opened within about half a minute.
+
+**On GitHub, without a machine.** `.github/workflows/scan-uploads.yml` starts ClamAV for a few minutes every quarter of an hour, scans what is waiting and stops. A file opens within about 20 minutes, later when GitHub is busy. To turn it on, in the repository's settings under *Secrets and variables, Actions*: secret `SCAN_DATABASE_URL` (the `schoolpay_app` connection through Supabase's pooler), then variable `SCAN_UPLOADS` = `1`. Try it with *Actions, Scan uploads, Run workflow*. Only counts reach the log. GitHub runs this free of charge for a public repository; a private one uses up its free minutes in about two weeks at this pace, so lower the frequency there. GitHub pauses schedules after 60 days without a change to the repository.
 
 **Straight from the website (self-hosted).** Set `CLAMD_HOST`, and optionally `CLAMD_PORT` (3310) and `CLAMD_TIMEOUT_MS` (20000), for the website. Files are scanned right after the upload, and `/api/cron/uploads` every 5 minutes repeats failed scans and cleans up. `clamd` has no password and no encryption: only use a private network.
 

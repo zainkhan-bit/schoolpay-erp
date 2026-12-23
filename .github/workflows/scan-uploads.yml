@@ -1,0 +1,31 @@
+# The virus scanner without a server of its own: ClamAV runs here for a few minutes, checks what is waiting, and stops (docs/UPLOAD_SCANNING.md).
+# It does nothing until the repository variable SCAN_UPLOADS is 1 and the secret SCAN_DATABASE_URL is set.
+# Only counts are printed: the log of a public repository is public.
+name: Scan uploads
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: scan-uploads }
+jobs:
+  scan:
+    if: vars.SCAN_UPLOADS == '1' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      clamav:
+        image: clamav/clamav:stable
+        ports: ["127.0.0.1:3310:3310"]
+        options: >-
+          --health-cmd clamdcheck.sh --health-interval 10s --health-timeout 10s --health-retries 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run scan:work
+        env:
+          DATABASE_URL: ${{ secrets.SCAN_DATABASE_URL }}
+          DB_SCHEMA: schoolpay
+          CLAMD_HOST: 127.0.0.1

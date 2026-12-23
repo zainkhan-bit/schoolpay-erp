@@ -5,9 +5,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
 import { sql } from "../db";
+import { keepLink } from "../flash-link";
 import { ensureInstitutionalEmail, issueActivation, unusablePassword } from "../identity";
 import { normalizeDomain, validAdmissionFormat } from "../identity-core";
 import { appUrl, sendLinkEmail } from "../mailer";
+import { forgetFailures } from "../rate-limit";
 import { saveSetting } from "../settings";
 
 const admin = () => requireSchoolUser(["school_admin"]);
@@ -45,7 +47,8 @@ export async function issueStudentAccount(studentId: number) {
   const delivery = await deliverActivation(userId, token);
   await audit(user, s.user_id ? "account.activation_reissued" : "account.student_created", "user", userId, { studentId, delivery }, "warning");
   revalidatePath(`/admin/students/${studentId}`);
-  redirect(back(studentId, `activation=${token}&for=student`));
+  await keepLink(`student-${studentId}`, `/activate?token=${token}`);
+  redirect(back(studentId, "activation=student"));
 }
 
 /**
@@ -76,7 +79,8 @@ export async function issueParentAccount(studentId: number) {
   const delivery = await deliverActivation(userId, token);
   await audit(user, g.user_id ? "account.activation_reissued" : "account.parent_created", "user", userId, { studentId, delivery }, "warning");
   revalidatePath(`/admin/students/${studentId}`);
-  redirect(back(studentId, `activation=${token}&for=parent`));
+  await keepLink(`student-${studentId}`, `/activate?token=${token}`);
+  redirect(back(studentId, "activation=parent"));
 }
 
 /** Suspend (temporary, reversible), close (deactivate) or reactivate any account of this school except your own. */
@@ -92,6 +96,7 @@ export async function setAccountStatus(userId: number, status: "active" | "suspe
     where id = ${userId} and school_id = ${user.schoolId} and status in ('active','suspended','disabled','locked') returning id, status`;
   if (!u) redirect(`${target}?account_error=missing#accounts`);
   if (status !== "active") await sql`delete from sessions where user_id = ${userId}`;
+  else await forgetFailures(`login-fail:${userId}:`);
   await audit(user, `account.${status === "active" ? "reactivated" : status}`, "user", userId, { reason }, status === "active" ? "info" : "warning");
   revalidatePath(target);
   redirect(`${target}?account=${status}#accounts`);

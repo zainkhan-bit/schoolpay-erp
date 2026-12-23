@@ -9,7 +9,10 @@ import { schoolClock } from "@/lib/school-filters";
 import { sql } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
 import { checkLimit, periodPrice, planChangeBlocker } from "@/lib/subscription";
+import { keepLink } from "@/lib/flash-link";
 import { emailInvite } from "@/lib/mailer";
+import { tellReaders } from "@/lib/notices";
+import { forgetFailures } from "@/lib/rate-limit";
 import { getSetting, saveSetting } from "@/lib/settings";
 import { closeStudentAccess } from "@/lib/student-access";
 import { typeMatches } from "@/lib/file-type";
@@ -161,7 +164,8 @@ export async function inviteUser(form: FormData) {
   await emailInvite(id, token);
   await sql`insert into notifications (user_id, title, body, link) values (${user.id}, 'Invitation created', ${`Invitation for ${d.data.name} is valid for 7 days.`}, '/admin/users')`;
   await audit(user, "user.invited", "user", id, { role: d.data.role }, "warning");
-  redirect(`/admin/users?invited=${id}&link=${encodeURIComponent(`/reset-password?token=${token}`)}`);
+  await keepLink("staff-login", `/reset-password?token=${token}`);
+  redirect(`/admin/users?invited=${id}`);
 }
 
 export async function createUser(form: FormData) {
@@ -173,14 +177,13 @@ export async function createUser(form: FormData) {
   if (await staffLimitReached(user.schoolId)) redirect("/admin/users/new?error=limit");
   const id = await upsertStaffUser(user.schoolId, d.data, d.data.status === "active" ? "active" : "invited", d.data.status === "active" ? d.data.password : undefined);
   if (!id) redirect("/admin/users/new?error=email_taken");
-  let link = "";
   if (d.data.status === "pending") {
     const token = await createToken(id, "reset", 7 * 24 * 60);
     await emailInvite(id, token);
-    link = `/reset-password?token=${token}`;
+    await keepLink("staff-login", `/reset-password?token=${token}`);
   }
   await audit(user, "user.created", "user", id, { role: d.data.role, status: d.data.status }, "warning");
-  redirect(`/admin/users?created=${id}${link ? `&link=${encodeURIComponent(link)}` : ""}`);
+  redirect(`/admin/users?created=${id}`);
 }
 
 export async function resendInvite(id: number) {
@@ -190,15 +193,17 @@ export async function resendInvite(id: number) {
   const token = await createToken(id, "reset", 7 * 24 * 60);
   await emailInvite(id, token);
   await audit(user, "user.invite_resent", "user", id);
-  redirect(`/admin/users?invited=${id}&link=${encodeURIComponent(`/reset-password?token=${token}`)}`);
+  await keepLink("staff-login", `/reset-password?token=${token}`);
+  redirect(`/admin/users?invited=${id}`);
 }
 
 export async function setUserStatus(id: number, status: "active" | "disabled") {
   const user = await admin();
   if (id === user.id) redirect("/admin/users?error=self");
-  const r = await sql`update users set status = ${status}, failed_logins = 0 where id = ${id} and school_id = ${user.schoolId} and role not in ('parent','student') and status <> 'invited'`;
+  const r = await sql`update users set status = ${status}, failed_logins = 0, locked_until = null where id = ${id} and school_id = ${user.schoolId} and role not in ('parent','student') and status <> 'invited'`;
   if (!r.count) redirect("/admin/users?error=missing");
   if (status === "disabled") await sql`delete from sessions where user_id = ${id}`;
+  else await forgetFailures(`login-fail:${id}:`);
   await audit(user, `user.${status === "active" ? "enabled" : "disabled"}`, "user", id, {}, "warning");
   redirect(`/admin/users?status=${status}`);
 }
@@ -384,14 +389,7 @@ export async function saveAnnouncement(form: FormData) {
     [{ id }] = await sql<{ id: number }[]>`insert into notices (school_id, title, body, audience, author_id, pinned, published_at, status)
       values (${user.schoolId}, ${d.data.title}, ${d.data.body}, ${d.data.audience}, ${user.id}, ${!!d.data.pinned}, ${when ?? new Date().toISOString()}, ${status}) returning id`;
   }
-  let delivered = 0;
-  if (status === "published") {
-    const roles = { all: ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator", "parent", "student"], parents: ["parent"], students: ["student"], staff: ["teacher", "accountant", "hr_officer", "librarian", "transport_manager", "coordinator"], teachers: ["teacher"] }[d.data.audience];
-    const rows = await sql`insert into notifications (user_id, title, body, link)
-      select id, ${`Notice: ${d.data.title}`}, ${d.data.body.slice(0, 140)}, '/notifications' from users
-      where school_id = ${user.schoolId} and status = 'active' and role::text in ${sql(roles)} returning id`;
-    delivered = rows.length;
-  }
+  const delivered = status === "published" ? await sql.begin((tx) => tellReaders(tx, user.schoolId, d.data)) : 0;
   await audit(user, `notice.${status}`, "notice", id, { audience: d.data.audience, delivered });
   revalidatePath("/", "layout");
   redirect(`/admin/announcements?${status}=${id}&delivered=${delivered}`);

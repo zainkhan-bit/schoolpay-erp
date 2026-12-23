@@ -17,11 +17,11 @@ describe("default role permissions for a new school", () => {
   });
   it("matches the sensible defaults per role", () => {
     const allowed = (role: string) => defaultRolePermissionRows(1).filter((r) => r.role === role && r.allowed).map((r) => r.permission).sort();
-    expect(allowed("teacher")).toEqual(["attendance.mark", "exams.enter_marks", "reports.view", "students.view"]);
-    expect(allowed("accountant")).toEqual(["fees.collect", "fees.refund", "reports.view", "students.view"]);
+    expect(allowed("teacher")).toEqual(["attendance.mark", "exams.enter_marks", "reports.view"]);
+    expect(allowed("accountant")).toEqual(["fees.collect", "fees.refund", "reports.view"]);
     expect(allowed("hr_officer")).toEqual(["documents.issue", "payroll.approve", "reports.view"]);
-    expect(allowed("librarian")).toEqual(["library.manage", "students.view"]);
-    expect(allowed("transport_manager")).toEqual(["students.view", "transport.manage"]);
+    expect(allowed("librarian")).toEqual(["library.manage"]);
+    expect(allowed("transport_manager")).toEqual(["transport.manage"]);
   });
   it("never hands settings or refunds-of-others to non-finance staff by default", () => {
     const rows = defaultRolePermissionRows(1).filter((r) => r.allowed);

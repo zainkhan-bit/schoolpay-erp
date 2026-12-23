@@ -4,12 +4,11 @@ import { allowsRolePermission, roleScope } from "./permission-policy";
 import { cache } from "react";
 import { sql } from "./db";
 
+/** Only what the app really asks for. Student records, admissions and publishing results belong to school admins and have no switch. */
 export const PERMISSION_GROUPS: { group: string; items: [string, string][] }[] = [
-  { group: "Students", items: [["students.view", "View student records"], ["students.edit", "Edit student records"]] },
-  { group: "Admissions", items: [["admissions.approve", "Approve or reject applications"]] },
   { group: "Attendance", items: [["attendance.mark", "Mark attendance"], ["attendance.edit", "Edit past attendance"]] },
   { group: "Fees", items: [["fees.collect", "Collect payments"], ["fees.refund", "Refund or reverse payments"]] },
-  { group: "Exams", items: [["exams.enter_marks", "Enter marks"], ["exams.publish", "Publish results"]] },
+  { group: "Exams", items: [["exams.enter_marks", "Enter marks"]] },
   { group: "Staff", items: [["payroll.approve", "Record payroll disbursement"], ["documents.issue", "Issue documents"]] },
   { group: "Operations", items: [["transport.manage", "Manage transport"], ["library.manage", "Manage library"]] },
   { group: "Administration", items: [["reports.view", "View reports"], ["settings.manage", "Manage settings"]] },

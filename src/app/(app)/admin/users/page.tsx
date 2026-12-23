@@ -10,6 +10,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { resendInvite, setUserStatus } from "@/lib/actions/school";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { keptLink } from "@/lib/flash-link";
 import { ago, date } from "@/lib/format";
 import { roleConfig, type Role } from "@/lib/roles";
 
@@ -30,7 +31,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
     select count(*) filter (where status = 'active')::int as active, count(*) filter (where status = 'invited')::int as invited,
       count(*) filter (where status = 'locked')::int as locked, count(*) filter (where status = 'disabled')::int as disabled
     from users where school_id = ${user.schoolId} and role not in ('parent','student')`;
-  const link = typeof sp.link === "string" && sp.link.startsWith("/reset-password?token=") ? sp.link : null;
+  const link = sp.invited || sp.created ? await keptLink("staff-login") : null;
   const err: Record<string, string> = { self: "You can’t disable your own account.", missing: "That account was not found or can’t be changed." };
 
   return (
@@ -39,7 +40,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
       {typeof sp.error === "string" && <div className="mb-4"><Notice tone="coral">{err[sp.error] ?? "Something went wrong."}</Notice></div>}
       {(sp.invited || sp.created) && (
         <div className="mb-4">
-          <Notice>{sp.invited ? "Invitation created." : "Account created."}{link ? " Email delivery isn’t connected in this demo, so share this one-time link with the person (valid for 7 days):" : ""}</Notice>
+          <Notice>{sp.invited ? "Invitation created." : "Account created."}{link ? " If the email doesn’t reach them, share this one-time link with the person. It works for 7 days and is shown here for 5 minutes:" : ""}</Notice>
           {link && <p className="mt-2 rounded-12 border border-line bg-paper px-4 py-3 font-mono text-[12px] break-all text-ink">{link}</p>}
         </div>
       )}

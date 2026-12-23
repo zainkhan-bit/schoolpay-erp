@@ -11,6 +11,7 @@ import { Notice } from "@/components/ui/form";
 import { Ring } from "@/components/ui/ring";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { keptLink } from "@/lib/flash-link";
 import { date, pkr } from "@/lib/format";
 import { getEmployee, getEmployeeAttendance } from "@/lib/queries/hr";
 
@@ -27,12 +28,13 @@ export default async function EmployeePage({ params, searchParams }: PageProps<"
     sql<{ id: number; kind: string; from_date: string; to_date: string; status: string }[]>`select id, kind, from_date::text, to_date::text, status from leave_requests where employee_id = ${e.id} order by from_date desc limit 6`,
     sql<{ label: string; subject: string }[]>`select c.name || se.name as label, su.name as subject from section_subjects ss join sections se on se.id = ss.section_id join classes c on c.id = se.class_id join subjects su on su.id = ss.subject_id where ss.teacher_id = ${e.id} order by c.grade_level, se.name`,
   ]);
+  const invite = sp.saved ? await keptLink(`employee-${e.id}`) : null;
   const presentPct = att.days ? ((att.present + att.late) / (att.days - att.leave || 1)) * 100 : 0;
   return (
     <>
       <PageHeader title="Employee profile" subtitle={`${e.name} · ${e.employee_no}`} actions={<><ButtonLink href={`/hr/employees/${e.id}/edit`} size="sm">Edit record</ButtonLink><ButtonLink href={`/hr/letters?employee=${e.id}`} variant="secondary" size="sm">Issue letter</ButtonLink></>} />
       {sp.saved && <div className="mb-4"><Notice>Employee record saved.</Notice></div>}
-      {typeof sp.invite === "string" && <div className="mb-4"><Notice tone="blue">Login created. Share this one-time link so they can set a password (valid 7 days): <span className="break-all underline">{`/reset-password?token=${sp.invite}`}</span></Notice></div>}
+      {invite && <div className="mb-4"><Notice tone="blue">Login created. Share this one-time link so they can set a password (valid 7 days): <span className="break-all underline">{invite}</span></Notice></div>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-6">
           <Card className="p-6">
