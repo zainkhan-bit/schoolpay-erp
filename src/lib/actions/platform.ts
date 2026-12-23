@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, createToken, hashPassword, requireUser } from "../auth";
 import { keepLink } from "../flash-link";
-import { sql } from "../db";
+import { sql, together } from "../db";
 import { emailInvite } from "../mailer";
 import { defaultRolePermissionRows } from "../role-defaults";
 import { applyPlatformPayment, voidOpenRenewals, voidPlatformInvoice, planChangeBlocker, runSubscriptionLifecycle } from "../subscription";
@@ -203,10 +203,12 @@ export async function updateSubscription(schoolId: number, form: FormData) {
   if (await planChangeBlocker(schoolId, d.data.plan_id)) redirect(`${back}&error=limit`);
   const amount = periodPrice(plan, d.data.billing_cycle);
   const [prev] = await sql<{ plan_id: number }[]>`select plan_id from subscriptions where school_id = ${schoolId}`;
-  await sql`update subscriptions set plan_id = ${d.data.plan_id}, billing_cycle = ${d.data.billing_cycle}, renews_on = ${d.data.renews_on}, amount = ${amount} where school_id = ${schoolId}`;
-  await sql`update schools set plan_id = ${d.data.plan_id} where id = ${schoolId}`;
-  await voidOpenRenewals(schoolId, "The subscription was changed");
-  await audit({ id: user.id, schoolId }, "subscription.updated", "school", schoolId, { from: prev?.plan_id, ...d.data, amount }, "warning");
+  await together(async () => {
+    await sql`update subscriptions set plan_id = ${d.data.plan_id}, billing_cycle = ${d.data.billing_cycle}, renews_on = ${d.data.renews_on}, amount = ${amount} where school_id = ${schoolId}`;
+    await sql`update schools set plan_id = ${d.data.plan_id} where id = ${schoolId}`;
+    await voidOpenRenewals(schoolId, "The subscription was changed");
+    await audit({ id: user.id, schoolId }, "subscription.updated", "school", schoolId, { from: prev?.plan_id, ...d.data, amount }, "warning");
+  });
   redirect(`${back}&saved=1`);
 }
 

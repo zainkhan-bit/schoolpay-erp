@@ -16,7 +16,7 @@ import {
   MAX_FAILED_LOGINS_EVERYWHERE,
   verifyPassword,
 } from "@/lib/auth";
-import { asAuth, asPublic, sql } from "@/lib/db";
+import { asAuth, asPublic, sql, together } from "@/lib/db";
 import { resolveLogin } from "@/lib/identity";
 import { parseLoginIdentifier } from "@/lib/identity-core";
 import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/mailer";
@@ -259,14 +259,17 @@ async function resetPasswordStep(_: FormState, form: FormData): Promise<FormStat
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const res = await checkToken("reset", parsed.data.token);
   if (!res.ok) redirect("/reset-password/expired");
-  await consumeToken(res.tokenId);
+  const hash = await hashPassword(parsed.data.password);
   // The link reached the account's mailbox, so the address is verified as well.
-  await sql`update users set password_hash = ${await hashPassword(parsed.data.password)}, status = case when status in ('locked','invited') then 'active' else status end,
-    activated_at = coalesce(activated_at, case when status = 'invited' then now() end), email_verified_at = coalesce(email_verified_at, now()), failed_logins = 0, locked_until = null
-    where id = ${res.userId}`;
-  await sql`delete from sessions where user_id = ${res.userId}`;
-  await forgetFailures(`login-fail:${res.userId}:`);
-  await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
+  await together(async () => {
+    await consumeToken(res.tokenId);
+    await sql`update users set password_hash = ${hash}, status = case when status in ('locked','invited') then 'active' else status end,
+      activated_at = coalesce(activated_at, case when status = 'invited' then now() end), email_verified_at = coalesce(email_verified_at, now()), failed_logins = 0, locked_until = null
+      where id = ${res.userId}`;
+    await sql`delete from sessions where user_id = ${res.userId}`;
+    await forgetFailures(`login-fail:${res.userId}:`);
+    await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
+  });
   const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
   if (u) await sendSecurityEmail(u.email, u.name, "Your password was changed", "The password for your School Pay account was just reset, and every device was signed out.");
   redirect("/login?reset=1");
@@ -312,12 +315,16 @@ async function activateAccountStep(_: FormState, form: FormData): Promise<FormSt
   const res = await checkToken("activate", parsed.data.token);
   if (!res.ok) redirect("/activate?expired=1");
   // Only accounts waiting for activation can be activated; a suspended or closed account stays closed.
-  const [u] = await sql<{ id: number; school_id: number | null }[]>`
-    update users set password_hash = ${await hashPassword(parsed.data.password)}, status = 'active', activated_at = now(), failed_logins = 0, locked_until = null
-    where id = ${res.userId} and status = 'invited' returning id, school_id`;
-  await consumeToken(res.tokenId);
+  const hash = await hashPassword(parsed.data.password);
+  const u = await together(async () => {
+    const [u] = await sql<{ id: number; school_id: number | null }[]>`
+      update users set password_hash = ${hash}, status = 'active', activated_at = now(), failed_logins = 0, locked_until = null
+      where id = ${res.userId} and status = 'invited' returning id, school_id`;
+    await consumeToken(res.tokenId);
+    if (u) await sql`delete from sessions where user_id = ${u.id}`;
+    return u;
+  });
   if (!u) redirect("/activate?expired=1");
-  await sql`delete from sessions where user_id = ${u.id}`;
   await audit({ id: u.id, schoolId: u.school_id }, "auth.account_activated", "user", u.id, {}, "info");
   redirect("/login?activated=1");
 }

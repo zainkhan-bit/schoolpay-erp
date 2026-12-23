@@ -6,7 +6,7 @@ import { z } from "zod";
 import { audit, createToken, hashPassword, requireSchoolUser } from "@/lib/auth";
 import { startAcademicYear } from "@/lib/promotion";
 import { schoolClock } from "@/lib/school-filters";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 import { ensureInstitutionalEmail } from "@/lib/identity";
 import { checkLimit, periodPrice, planChangeBlocker } from "@/lib/subscription";
 import { keepLink } from "@/lib/flash-link";
@@ -201,10 +201,13 @@ export async function resendInvite(id: number) {
 export async function setUserStatus(id: number, status: "active" | "disabled") {
   const user = await admin();
   if (id === user.id) redirect("/admin/users?error=self");
-  const r = await sql`update users set status = ${status}, failed_logins = 0, locked_until = null where id = ${id} and school_id = ${user.schoolId} and role not in ('parent','student') and status <> 'invited'`;
-  if (!r.count) redirect("/admin/users?error=missing");
-  if (status === "disabled") await sql`delete from sessions where user_id = ${id}`;
-  else await forgetFailures(`login-fail:${id}:`);
+  const found = await together(async () => {
+    const r = await sql`update users set status = ${status}, failed_logins = 0, locked_until = null where id = ${id} and school_id = ${user.schoolId} and role not in ('parent','student') and status <> 'invited'`;
+    if (r.count && status === "disabled") await sql`delete from sessions where user_id = ${id}`;
+    return r.count > 0;
+  });
+  if (!found) redirect("/admin/users?error=missing");
+  if (status === "active") await forgetFailures(`login-fail:${id}:`);
   await audit(user, `user.${status === "active" ? "enabled" : "disabled"}`, "user", id, {}, "warning");
   redirect(`/admin/users?status=${status}`);
 }

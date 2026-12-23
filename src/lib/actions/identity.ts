@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
-import { sql } from "../db";
+import { sql, together } from "../db";
 import { keepLink } from "../flash-link";
 import { ensureInstitutionalEmail, issueActivation, unusablePassword } from "../identity";
 import { normalizeDomain, validAdmissionFormat } from "../identity-core";
@@ -91,12 +91,15 @@ export async function setAccountStatus(userId: number, status: "active" | "suspe
   const target = /^\/admin\/(students\/\d+|users)$/.test(returnTo) ? returnTo : "/admin/users";
   if (userId === user.id) redirect(`${target}?account_error=self#accounts`);
   if (status !== "active" && reason.length < 3) redirect(`${target}?account_error=reason#accounts`);
-  const [u] = await sql<{ id: number; status: string }[]>`
+  const u = await together(async () => {
+    const [u] = await sql<{ id: number; status: string }[]>`
     update users set status = ${status}, status_reason = ${status === "active" ? "" : reason}, failed_logins = 0, locked_until = null
     where id = ${userId} and school_id = ${user.schoolId} and status in ('active','suspended','disabled','locked') returning id, status`;
+    if (u && status !== "active") await sql`delete from sessions where user_id = ${userId}`;
+    return u;
+  });
   if (!u) redirect(`${target}?account_error=missing#accounts`);
-  if (status !== "active") await sql`delete from sessions where user_id = ${userId}`;
-  else await forgetFailures(`login-fail:${userId}:`);
+  if (status === "active") await forgetFailures(`login-fail:${userId}:`);
   await audit(user, `account.${status === "active" ? "reactivated" : status}`, "user", userId, { reason }, status === "active" ? "info" : "warning");
   revalidatePath(target);
   redirect(`${target}?account=${status}#accounts`);

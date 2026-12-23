@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { setSectionTeacher } from "@/lib/assignments";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 
 export async function createClassSection(form: FormData) {
   const user = await requireSchoolUser(["school_admin"]);
@@ -46,18 +46,20 @@ export async function updateSection(sectionId: number, form: FormData) {
   }
   const addSubject = Number(form.get("add_subject"));
   if (addSubject && !(await sql`select 1 from subjects where id = ${addSubject} and school_id = ${user.schoolId}`).length) return;
-  await sql`update sections set room = ${String(form.get("room") ?? "")}, capacity = ${Number(form.get("capacity")) || 35} where id = ${sectionId}`;
-  if (form.has("class_teacher_id")) await setSectionTeacher(user.schoolId, user.id, sectionId, teacher);
-  // subject allocations: fields like subj_<subjectId> = teacherId ('' removes teacher, 'remove' drops subject)
-  for (const [k, v] of form.entries()) {
-    if (!k.startsWith("subj_")) continue;
-    const subjectId = Number(k.slice(5));
-    if (v === "remove") await sql`delete from section_subjects where section_id = ${sectionId} and subject_id = ${subjectId}`;
-    else await sql`update section_subjects set teacher_id = ${Number(v) || null} where section_id = ${sectionId} and subject_id = ${subjectId}`;
-  }
-  const add = Number(form.get("add_subject"));
-  if (add) await sql`insert into section_subjects (section_id, subject_id, teacher_id) values (${sectionId}, ${add}, ${Number(form.get("add_teacher")) || null}) on conflict do nothing`;
-  await audit(user, "academics.section_updated", "section", sectionId);
+  await together(async () => {
+    await sql`update sections set room = ${String(form.get("room") ?? "")}, capacity = ${Number(form.get("capacity")) || 35} where id = ${sectionId}`;
+    if (form.has("class_teacher_id")) await setSectionTeacher(user.schoolId, user.id, sectionId, teacher);
+    // subject allocations: fields like subj_<subjectId> = teacherId ('' removes teacher, 'remove' drops subject)
+    for (const [k, v] of form.entries()) {
+      if (!k.startsWith("subj_")) continue;
+      const subjectId = Number(k.slice(5));
+      if (v === "remove") await sql`delete from section_subjects where section_id = ${sectionId} and subject_id = ${subjectId}`;
+      else await sql`update section_subjects set teacher_id = ${Number(v) || null} where section_id = ${sectionId} and subject_id = ${subjectId}`;
+    }
+    const add = Number(form.get("add_subject"));
+    if (add) await sql`insert into section_subjects (section_id, subject_id, teacher_id) values (${sectionId}, ${add}, ${Number(form.get("add_teacher")) || null}) on conflict do nothing`;
+    await audit(user, "academics.section_updated", "section", sectionId);
+  });
   revalidatePath(`/admin/academics/sections/${sectionId}`);
   redirect(`/admin/academics/sections/${sectionId}?saved=1`);
 }

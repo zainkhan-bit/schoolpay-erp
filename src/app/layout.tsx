@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 
 const inter = Inter({
@@ -15,7 +16,8 @@ export const metadata: Metadata = {
     "Multi-tenant school ERP for admissions, fees, attendance, academics and family communication.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  await connection(); // a page stored at build time would carry no nonce, and its scripts would be refused
   return (
     <html lang="en" className={`${inter.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">{children}</body>

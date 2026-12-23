@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 import { getGeofences, saveGeofences } from "@/lib/queries/staff-attendance";
 import { todayISO } from "@/lib/format";
 
@@ -33,11 +33,14 @@ export async function generateQr(back: string, form: FormData) {
   if (campusScope && campusScope !== d.data.campus_id) redirect(`${back}?error=campus_id`);
   const [c] = await sql`select 1 from campuses where id = ${d.data.campus_id} and school_id = ${user.schoolId} and status = 'active'`;
   if (!c) redirect(`${back}?error=campus_id`);
-  // one active session per campus: older ones are invalidated so a leaked code stops working
-  await sql`update qr_sessions set status = 'invalidated' where school_id = ${user.schoolId} and campus_id = ${d.data.campus_id} and status = 'active'`;
   const code = randomBytes(12).toString("base64url");
-  const [q] = await sql<{ id: number }[]>`insert into qr_sessions (school_id, campus_id, code, mode, scan_out_required, expires_at, created_by)
+  // one active session per campus: older ones are invalidated so a leaked code stops working
+  const q = await together(async () => {
+    await sql`update qr_sessions set status = 'invalidated' where school_id = ${user.schoolId} and campus_id = ${d.data.campus_id} and status = 'active'`;
+    const [q] = await sql<{ id: number }[]>`insert into qr_sessions (school_id, campus_id, code, mode, scan_out_required, expires_at, created_by)
     values (${user.schoolId}, ${d.data.campus_id}, ${code}, ${d.data.mode}, ${d.data.scan_out_required === "on"}, now() + make_interval(mins => ${d.data.minutes}), ${user.id}) returning id`;
+    return q;
+  });
   await audit(user, "qr_session.generated", "qr_session", q.id, { campus: d.data.campus_id, minutes: d.data.minutes });
   redirect(`${back}?show=${q.id}`);
 }

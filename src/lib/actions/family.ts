@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { canViewStudent } from "../access";
 import { audit, requireSchoolUser } from "../auth";
-import { sql } from "../db";
+import { sql, together } from "../db";
 import { addDays } from "../date-range";
 import { todayISO } from "../format";
 
@@ -34,15 +34,18 @@ export async function decideLeave(id: number, decision: "approved" | "rejected")
     const [ok] = await sql`select 1 from sections se join employees e on e.id in (section_teacher_on(se.id, ${todayISO()}), standing_teacher_on(se.id, ${todayISO()})) where se.id = ${l.section_id} and e.user_id = ${user.id}`;
     if (!ok) redirect("/teacher/attendance?error=leave");
   }
-  await sql`update student_leave set status = ${decision}, decided_by = ${user.id} where id = ${id}`;
-  if (decision === "approved") {
-    await sql`insert into attendance (school_id, student_id, on_date, status, source, note, marked_by)
-      select ${user.schoolId}, ${l.student_id}, d::date, 'leave', 'manual', 'Approved leave', ${user.id}
-      from generate_series(${l.from_date}::date, ${l.to_date}::date, interval '1 day') d where extract(isodow from d) < 7
-      on conflict (student_id, on_date) do update set status = 'leave', note = 'Approved leave'`;
-  }
-  if (l.requested_by) await sql`insert into notifications (user_id, title, body, link) values (${l.requested_by}, ${`Leave ${decision}`}, ${`${l.from_date} to ${l.to_date}`}, '/parent/attendance')`;
-  await audit(user, `leave.${decision}`, "student", l.student_id, { id });
+  await together(async () => {
+    const { count } = await sql`update student_leave set status = ${decision}, decided_by = ${user.id} where id = ${id} and status = 'pending'`;
+    if (!count) return; // somebody else decided it a moment ago
+    if (decision === "approved") {
+      await sql`insert into attendance (school_id, student_id, on_date, status, source, note, marked_by)
+        select ${user.schoolId}, ${l.student_id}, d::date, 'leave', 'manual', 'Approved leave', ${user.id}
+        from generate_series(${l.from_date}::date, ${l.to_date}::date, interval '1 day') d where extract(isodow from d) < 7
+        on conflict (student_id, on_date) do update set status = 'leave', note = 'Approved leave'`;
+    }
+    if (l.requested_by) await sql`insert into notifications (user_id, title, body, link) values (${l.requested_by}, ${`Leave ${decision}`}, ${`${l.from_date} to ${l.to_date}`}, '/parent/attendance')`;
+    await audit(user, `leave.${decision}`, "student", l.student_id, { id });
+  });
   redirect(`/teacher/attendance?leave=${decision}`);
 }
 

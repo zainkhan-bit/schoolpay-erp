@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { sql, together } from "@/lib/db";
 import { parseIds } from "@/lib/ids";
 import { rateLimit } from "@/lib/rate-limit";
 import { isStudentUid } from "@/lib/identity-core";
@@ -144,10 +144,12 @@ export async function readmitStudent(studentId: number, form: FormData) {
   const [elsewhere] = await sql`select 1 from students where learner_id = ${s.learner_id} and status = 'active'`;
   if (elsewhere) redirect(`${back}?account_error=readmit_elsewhere#accounts`);
   if (!(await checkLimit(user.schoolId, "students")).ok) redirect(`${back}?account_error=plan_limit#accounts`);
-  await sql`update students set status = 'active', section_id = ${sectionId}, archived_at = null, archive_reason = '',
-    roll_no = (select coalesce(max(roll_no), 0) + 1 from students where section_id = ${sectionId}) where id = ${studentId}`;
-  await sql`update users set status = 'active', status_reason = '' where id = (select user_id from students where id = ${studentId}) and status = 'disabled'`;
-  await audit(user, "student.readmitted", "student", studentId, { sectionId }, "warning");
+  await together(async () => {
+    await sql`update students set status = 'active', section_id = ${sectionId}, archived_at = null, archive_reason = '',
+      roll_no = (select coalesce(max(roll_no), 0) + 1 from students where section_id = ${sectionId}) where id = ${studentId}`;
+    await sql`update users set status = 'active', status_reason = '' where id = (select user_id from students where id = ${studentId}) and status = 'disabled'`;
+    await audit(user, "student.readmitted", "student", studentId, { sectionId }, "warning");
+  });
   revalidatePath(back);
   redirect(`${back}?readmitted=1#accounts`);
 }

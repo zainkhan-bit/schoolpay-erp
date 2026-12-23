@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, requireSchoolUser } from "../auth";
-import { sql } from "../db";
+import { sql, together } from "../db";
 import { approveBatch, checkBatch, classesInFile, getBatch, importSome, mayApprove, OPEN, startBatch, type Batch, type BatchSheet, type ClassChoice } from "../import";
 import { FIELDS, guessColumns, type SheetKind } from "../import-core";
 import { requirePermission } from "../permissions";
@@ -111,9 +111,11 @@ export async function skipProblems(id: number) {
 }
 export async function cancelImport(id: number) {
   const user = await preparer();
-  const r = await sql`update import_batches set status = 'cancelled', finished_at = now() where id = ${id} and school_id = ${user.schoolId} and status in ('mapping','review','approved')`;
-  // The families' details in a file that was never imported aren't needed any more.
-  if (r.count) { await sql`delete from import_rows where batch_id = ${id} and school_id = ${user.schoolId}`; await audit(user, "import.cancelled", "import_batch", id, {}); }
+  await together(async () => {
+    const r = await sql`update import_batches set status = 'cancelled', finished_at = now() where id = ${id} and school_id = ${user.schoolId} and status in ('mapping','review','approved')`;
+    // The families' details in a file that was never imported aren't needed any more.
+    if (r.count) { await sql`delete from import_rows where batch_id = ${id} and school_id = ${user.schoolId}`; await audit(user, "import.cancelled", "import_batch", id, {}); }
+  });
   redirect(HOME);
 }
 
