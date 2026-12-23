@@ -1,7 +1,7 @@
 import "server-only";
 import { recheckDue } from "./online-payments";
 import { after } from "next/server";
-import { sql } from "./db";
+import { asWorker, sql } from "./db";
 import { appUrl, isDemoAddress, mailEnabled, sendNotificationEmail } from "./mailer";
 import { sendWhatsApp, whatsappEnabled, type SendResult } from "./whatsapp";
 
@@ -48,7 +48,9 @@ async function deliver(r: Row, base: string): Promise<SendResult> {
  * Send what is waiting in the delivery queue. Safe to run from several servers at once:
  * rows are claimed with SKIP LOCKED, stuck rows are picked up again after 10 minutes and failures are retried up to 3 times.
  */
-export async function flushDeliveries(base: string, max = 100): Promise<number> {
+export const flushDeliveries = (base: string, max = 100) => asWorker(() => flush(base, max));
+
+async function flush(base: string, max: number): Promise<number> {
   const rows = await sql<Row[]>`
     with picked as (
       select id from notification_deliveries

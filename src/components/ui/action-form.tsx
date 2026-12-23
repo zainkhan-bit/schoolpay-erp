@@ -125,6 +125,8 @@ export function ActionForm({ action, children, draftKey, ...props }: Omit<Compon
     <form
       {...props}
       ref={form}
+      // Used until the page's JavaScript runs: without it the browser would put every field, a password too, into the address.
+      action={action}
       onSubmit={(ev) => {
         ev.preventDefault();
         if (pending) return;

@@ -29,14 +29,8 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
     sql<{ phone: string | null; email: string | null; address: string | null; slug: string }[]>`select phone, email, address, slug from schools where id = ${id}`,
     sql<{ id: number; name: string; email: string; mfa_enabled: boolean; status: string; last_login_at: string | null }[]>`select id, name, email, mfa_enabled, status, last_login_at::text from users where school_id = ${id} and role = 'school_admin' order by id`,
     sql<{ sections: number; teachers: number; families: number; devices: number; last_sync: string | null; gateways: number; templates: number; cross: number }[]>`
-      select (select count(*) from sections se join classes c on c.id = se.class_id where c.school_id = ${id})::int as sections,
-        (select count(*) from users where school_id = ${id} and role = 'teacher')::int as teachers,
-        (select count(*) from guardians where school_id = ${id} and user_id is not null)::int as families,
-        (select count(*) from biometric_devices where school_id = ${id})::int as devices,
-        (select max(verified_import_at)::text from biometric_devices where school_id = ${id}) as last_sync,
-        (select count(*) from payment_accounts where school_id = ${id} and state = 'enabled')::int as gateways,
-        (select count(*) from notification_templates where school_id = ${id} and enabled)::int as templates,
-        (select count(*) from students s join guardians g on g.id = s.guardian_id where s.school_id = ${id} and g.school_id <> s.school_id)::int as cross`,
+      select n.sections, (select count(*) from users where school_id = ${id} and role = 'teacher')::int as teachers, n.families, n.devices, n.last_sync::text, n.gateways, n.templates, n.cross_links as cross
+      from school_counts(${id}) n`,
     sql<{ action: string; severity: string; created_at: string; actor: string | null }[]>`select a.action, a.severity, a.created_at::text, u.name as actor from audit_log a left join users u on u.id = a.user_id where a.school_id = ${id} order by a.created_at desc limit 6`,
   ]);
   const daysLeft = t.renews_on ? Math.round((Date.parse(t.renews_on) - Date.parse(today)) / 864e5) : null;

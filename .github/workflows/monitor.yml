@@ -1,0 +1,29 @@
+# Watches SchoolPay from outside. It does nothing until the repository variable APP_URL is set (docs/MONITORING.md).
+# Alerts are issues in this repository, so they work while SchoolPay is down. GitHub may start a scheduled run some minutes late,
+# so a one-minute uptime monitor on /api/health belongs next to it.
+name: Monitor
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+  contents: read
+concurrency:
+  group: monitor
+jobs:
+  check:
+    if: vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      MONITOR_ENV: production
+      MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}
+      MONITOR_PASSWORD: ${{ secrets.MONITOR_PASSWORD }}
+      ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts, persist-credentials: false }
+      - run: node scripts/monitor.mjs

@@ -9,7 +9,7 @@ import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { date, greeting, todayISO } from "@/lib/format";
 import { DAY_NAMES, getTeacherWeek } from "@/lib/queries/timetable";
-import { getTeacher, myHomework, mySections } from "@/lib/queries/teacher";
+import { getTeacher, myHomework, mySections, possibleSections } from "@/lib/queries/teacher";
 import { myCoverLessons } from "@/lib/queries/cover";
 
 export const metadata: Metadata = { title: "My dashboard · School Pay" };
@@ -24,7 +24,7 @@ export default async function TeacherHome() {
   const q0 = sql<{ id: number; marked: number; students: number }[]>`
     select se.id, (select count(*) from attendance a join students s on s.id = a.student_id where s.section_id = se.id and a.on_date = ${today})::int as marked,
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students
-    from sections se join classes c on c.id = se.class_id where c.school_id = ${user.schoolId} and section_teacher_on(se.id, ${today}) = ${t.employeeId}`;
+    from sections se join classes c on c.id = se.class_id where c.school_id = ${user.schoolId} and case when se.id in ${possibleSections(sql`${t.employeeId}::int`, today)} then section_teacher_on(se.id, ${today}) = ${t.employeeId} else false end`;
   const q1 = sql<{ id: number; name: string; missing: number }[]>`
     select e.id, e.name, (select count(*) from section_subjects ss join students s on s.section_id = ss.section_id and s.status = 'active'
       left join exam_marks m on m.exam_id = e.id and m.student_id = s.id and m.subject_id = ss.subject_id

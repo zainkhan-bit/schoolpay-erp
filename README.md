@@ -61,6 +61,7 @@ All demo accounts use the password `SchoolPay#2026`.
 ```bash
 npm run typecheck && npm run lint
 npm test                          # unit tests
+npm run test:db                   # migrations and restore drill, needs TEST_DATABASE_URL on a local server
 npm run test:e2e -- --trace off   # end-to-end, needs the demo data loaded
 ```
 
@@ -68,9 +69,9 @@ npm run test:e2e -- --trace off   # end-to-end, needs the demo data loaded
 ```bash
 npm run build
 npm run start:cluster             # one server process per CPU core on $PORT (default 3000)
-npm run load-test -- http://localhost:3000 50 15   # 50 simultaneous users for 15 seconds
+npm run load-test -- mixed 50 20                     # needs a local copy with load data, see docs/CAPACITY.md
 ```
-Measured on a 4-core machine with the demo data: about 170 pages per second with 50 simultaneous users (typical page 230 ms), and 200 simultaneous users served with no errors. Single page renders take 8 to 30 ms on the server.
+Measured on a 4-core machine with 9,348 students: 300 active people clicking every 3 seconds met the limits. Method, conditions and limits: docs/CAPACITY.md.
 
 ## Project layout
 | Path | What lives there |
@@ -167,8 +168,10 @@ Applicants without an account get admission decisions by email.
 
 Plans set prices, student/staff/campus limits, trial and grace days (Platform → Plans). Limits are enforced on the server.
 After the period plus grace ends the school becomes read-only (nothing is deleted) until a renewal invoice is paid.
+Monitoring, alerts and the health address: [docs/MONITORING.md](docs/MONITORING.md).
+
 A daily job (`/api/cron/subscriptions`, needs `CRON_SECRET`) issues renewal invoices, flags overdue ones, expires lapsed
-subscriptions and applies school late fees.
+subscriptions and applies school late fees. Rules, schedulers and payment tracing: [docs/BILLING_AND_FOLLOW_UP.md](docs/BILLING_AND_FOLLOW_UP.md).
 
 ## Online fee payments
 
@@ -186,9 +189,9 @@ environment variables, callback addresses, testing and the go-live checklist are
 
 ## Audit remediation rollout
 
-Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Merchant accounts and online payment settings are described in docs/ONLINE_PAYMENTS.md. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
+Apply migrations with `npm run db:migrate` against the intended database before starting the updated app. Releases, rollback, the migration ledger, backups and restores are described in docs/RELEASES_AND_RECOVERY.md, capacity and load tests in docs/CAPACITY.md, upload scanning in docs/UPLOAD_SCANNING.md, and school data isolation in docs/TENANT_ISOLATION.md. The seeded test database can use `PAYMENTS_DEMO=1`. Leave demo checkout disabled on live instances. Merchant accounts and online payment settings are described in docs/ONLINE_PAYMENTS.md. School subscription requests create an unpaid invoice. A Super Admin can record independently verified settlement with a reference. That recording applies the requested plan once.
 
-Backup requests are durable queue records. Only a verified artifact appears as restorable, and audit-only legacy rows do not count as snapshots. Configure `BACKUP_PRIVATE_DIR` as an absolute path on a private local volume with mode 0700, `BACKUP_KEY_HEX` as a 32-byte key in hex, and `BACKUP_STAGING_URL` as a separate PostgreSQL database named `schoolpay_restore_*`. Run `npm run backup:work` from the project root on a scheduler. Keep the key and matching migrations available for recovery. The worker encrypts a school snapshot and rehearses recovery before marking it verified. A Super Admin must approve a school restore request. The worker restores it into a new staging schema listed on the platform backups screen. Retain or remove staging schemas under your operational recovery procedure. Restores leave the source database intact.
+Backup requests are durable queue records. Only a verified artifact appears as restorable, and audit-only legacy rows do not count as snapshots. Configure `BACKUP_PRIVATE_DIR` as an absolute path on a private local volume with mode 0700, `BACKUP_KEY_HEX` as a 32-byte key in hex, and `BACKUP_STAGING_URL` as a separate PostgreSQL database named `schoolpay_restore_*`. Run `npm run backup:work -- --daily` from the project root every hour, and set `BACKUP_COPY_DIR` for a second copy. Keep the key and matching migrations available for recovery. The worker encrypts a school snapshot and rehearses recovery before marking it verified. A Super Admin must approve a school restore request. The worker restores it into a new staging schema listed on the platform backups screen. Retain or remove staging schemas under your operational recovery procedure. Restores leave the source database intact.
 
 The normalized device bridge accepts JSON at `POST /api/device-events`. Configure `DEVICE_BRIDGE_KEYS` as JSON mapping each school slug to its own bridge key of at least 32 characters. Keep these keys on the server and approved bridge only. The bridge signs the exact UTF-8 body with HMAC-SHA256 over `timestamp + "." + body`, using Unix milliseconds in `X-Device-Timestamp` and hex in `X-Device-Signature`. The common event fields are `kind`, `school`, `device`, `id` and `observedAt` (ISO-8601 with zone). A `gps` event also sends `latitude`, `longitude` and optional speed in km/h. A `biometric` event sends a mapped staff `person` identifier and `direction` of `in` or `out`. School Admins link each terminal person code to an employee in Biometric devices → Staff mappings before processing staff punches. Unknown people and conflicts are recorded for review, and the bridge never replaces manual or QR attendance. The bridge accepts normalized events. Vendor connectivity, physical hardware validation, and student biometric workflows require separate integration work.
 
@@ -200,4 +203,4 @@ Automatic student profile retention is off until a School Admin enables it under
 
 Urdu workspace settings apply to the shared navigation, standard page headings, language preferences and bank import controls. English remains the fallback for untranslated workflow text. The school’s direction setting can override automatic right-to-left layout. Payroll and platform billing record verified or manually confirmed accounting outcomes within their existing role workflows.
 
-Production migration order keeps the existing main history through 0020 and installs the audit features as 0021–0030. Migrations are replayable on local audit databases. Encrypted snapshots made with the older migration catalog require the matching pre-merge worker for recovery.
+Production migration order keeps the existing main history through 0020 and installs the audit features as 0021–0030. Each migration is recorded once in `schema_migrations`. Encrypted snapshots made with the older migration catalog require the matching pre-merge worker for recovery.

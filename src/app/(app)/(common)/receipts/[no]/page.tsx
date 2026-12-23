@@ -49,6 +49,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           <div><dt className="text-muted">Received</dt><dd className="font-bold text-ink">{dateTime(r.received_at)}</dd></div>
           <div><dt className="text-muted">Method</dt><dd className="font-bold text-ink">{r.gateway ?? titleCase(r.method)}{r.reference ? ` · ${r.reference}` : ""}</dd></div>
           <div><dt className="text-muted">Received by</dt><dd className="font-bold text-ink">{r.cashier ?? "Online gateway"}</dd></div>
+          {r.payment_reference && <div><dt className="text-muted">Payment reference</dt><dd className="font-bold break-all text-ink">{r.payment_reference}</dd></div>}
         </dl>
         <div className="mt-6 flex items-center justify-between rounded-12 bg-mint px-5 py-4">
           <span className="text-[13px] font-bold text-brand-dark">Amount received</span>

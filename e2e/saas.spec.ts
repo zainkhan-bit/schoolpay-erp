@@ -258,6 +258,15 @@ test("an expired subscription makes the school read-only (after grace), never de
     await Promise.all([page.waitForURL(/subscription-lapsed/), page.click('button:has-text("Save identity settings")')]);
     const [s] = await sql<{ value: unknown }[]>`select value from school_settings where school_id = 2 and key = 'identity'`;
     expect(JSON.stringify(s?.value ?? {})).not.toContain("BGS-");
+    // The same form sent by the browser itself, before the page's JavaScript has loaded, is refused too.
+    const html = await (await page.request.get("/admin/settings/identity")).text(), unquote = (v = "") => v.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    const form = html.match(/<form[^>]*>(?:(?!<\/form>)[\s\S])*name="admission_format"[\s\S]*?<\/form>/)![0];
+    const hidden = Object.fromEntries([...form.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].map(([t]) => [unquote(t.match(/ name="([^"]*)"/)![1]), unquote(t.match(/ value="([^"]*)"/)?.[1])]));
+    expect(Object.keys(hidden).some((k) => k.startsWith("$ACTION"))).toBe(true);
+    const plain = await page.request.post("/admin/settings/identity", { multipart: { ...hidden, admission_format: "BGS-{SEQ}" }, maxRedirects: 0 });
+    expect([plain.status(), plain.headers().location]).toEqual([303, expect.stringContaining("/subscription-lapsed")]);
+    const [again] = await sql<{ value: unknown }[]>`select value from school_settings where school_id = 2 and key = 'identity'`;
+    expect(JSON.stringify(again?.value ?? {})).not.toContain("BGS-");
     // Reading still works.
     await page.goto("/admin/billing");
     await expect(page.getByText("Expired (read-only)")).toBeVisible();

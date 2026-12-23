@@ -137,7 +137,7 @@ With no merchant account at all, development keeps the built-in demo page (`PAYM
 - [ ] One real payment of a small amount was made, seen in JazzCash's portal and refunded
 
 **Scheduled check.** `GET /api/cron/payments` with `Authorization: Bearer $CRON_SECRET` rechecks open attempts. Vercel's free plan runs cron jobs only
-once a day (the daily `/api/cron/notifications` includes this check), so use an external scheduler or a paid plan. Between runs,
+once a day (the daily `/api/cron/notifications` includes this check), so use an external scheduler or a paid plan. Between runs, (scripts/supabase-scheduler.sql, see docs/BILLING_AND_FOLLOW_UP.md)
 due attempts are also checked while people use the site.
 
 ## Reconciliation, fees and settlement

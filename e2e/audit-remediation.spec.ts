@@ -114,7 +114,7 @@ test("audit remediation: support keeps a downloadable file attached to the ticke
     await Promise.all([page.waitForURL(/\/support\/\d+\?created=1/, { timeout: 30_000 }),
       page.getByRole("button", { name: "Submit ticket" }).click()]);
     const file = page.getByRole("link", { name: "receipt.pdf" });
-    await expect(file).toBeVisible();
+    await expect(async () => { await page.reload(); await expect(file).toBeVisible({ timeout: 1000 }); }).toPass(); // after the malware scan
     const response = await page.request.get((await file.getAttribute("href"))!);
     expect(response.status()).toBe(200);
     expect((await response.body()).toString()).toContain("%PDF-1.4");

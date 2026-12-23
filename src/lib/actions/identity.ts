@@ -62,7 +62,7 @@ export async function issueParentAccount(studentId: number) {
   if (g.user_status && g.user_status !== "invited") redirect(back(studentId, "account_error=already_active"));
   const userId = await sql.begin(async (tx) => {
     if (g.user_id) return g.user_id;
-    const personal = g.email && z.email().safeParse(g.email).success && !(await tx`select 1 from users where lower(email) = ${g.email} union all select 1 from user_identities where value = ${g.email}`).length
+    const personal = g.email && z.email().safeParse(g.email).success && !(await tx<{ taken: boolean }[]>`select email_in_use(${g.email}) as taken`)[0].taken
       ? g.email : null;
     const [u] = await tx<{ id: number }[]>`
       insert into users (school_id, name, email, password_hash, role, status)
@@ -138,7 +138,7 @@ export async function saveIdentitySettings(form: FormData) {
   const format = String(form.get("admission_format") ?? "").trim() || "ADM-{SEQ}";
   if (!validAdmissionFormat(format)) redirect("/admin/settings/identity?error=format");
   if (domain) {
-    const [taken] = await sql`select 1 from schools where lower(email_domain) = ${domain} and id <> ${user.schoolId}`;
+    const [{ taken }] = await sql<{ taken: boolean }[]>`select domain_in_use(${domain}) as taken`;
     if (taken) redirect("/admin/settings/identity?error=domain_taken");
   }
   // Changing the domain affects new addresses only; addresses already issued stay valid and reserved.

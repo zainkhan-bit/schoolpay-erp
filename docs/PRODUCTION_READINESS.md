@@ -23,8 +23,8 @@ Never commit `.env*` files (ignored by `.gitignore`).
 
 ## Deploying this branch
 
-1. **Apply migrations 0016–0019 to Supabase before merging** (the code expects their tables and columns):
-   `DATABASE_URL=… DB_SCHEMA=schoolpay npm run db:migrate` (idempotent; runs every file in order), then grant the app role:
+1. **Apply the new migrations before merging**, as described in RELEASES_AND_RECOVERY.md. The first time, record the existing ones:
+   `DATABASE_URL=… DB_SCHEMA=schoolpay npm run db:migrate -- baseline --through 0038`. Migration 0039 grants the app role:
    ```sql
    grant select, insert, update, delete on all tables in schema schoolpay to schoolpay_app;
    grant usage, select on all sequences in schema schoolpay to schoolpay_app;
@@ -44,10 +44,10 @@ Never commit `.env*` files (ignored by `.gitignore`).
 | Account lockout | ✅ 5 failures → 15 minutes |
 | MFA | ✅ TOTP, email OTP, backup codes; per-role requirement |
 | Secrets in logs | ✅ tokens stored hashed; merchant credentials stored encrypted, never shown or logged; webhook payloads contain no card data |
-| Tenant isolation | ✅ app layer + composite FKs · ⚠ per-tenant RLS for the app role not yet |
+| Tenant isolation | ✅ app layer + composite FKs · PostgreSQL policies for the website's role (0039), active after the switch in TENANT_ISOLATION.md |
 | Financial audit trail | ✅ `audit_log` (who) + `finance_events` (what changed, trigger-written, append-only) |
 | Idempotency | ✅ counter payments, checkout settlement, webhooks, invoice month generation, admission approval |
-| Backups | ⚠ Supabase daily backups (plan-dependent). Enable PITR before a real pilot; test a restore. |
+| Backups | ✅ verified, encrypted school backups and a tested restore drill · ⚠ live Supabase is on the Free plan: no managed backups and no point-in-time recovery, see RELEASES_AND_RECOVERY.md |
 | Error monitoring | ⚠ Only Vercel logs. Add Sentry (or similar) with PII scrubbing. |
 | File storage | ⚠ Admission files in Postgres `bytea`; move to private object storage before scale. |
 | Email deliverability | ⚠ Needs a real SMTP / transactional provider with SPF/DKIM on the sending domain. |
@@ -58,5 +58,5 @@ Never commit `.env*` files (ignored by `.gitignore`).
 * **Real-school pilot:** ready once migrations are applied, SMTP is configured, `SHOW_DEMO_ACCOUNTS=false`, backups/PITR
   are enabled and online payments stay in demo (or one gateway is integrated with its real callback). Run the pilot
   with cash/bank collection at the counter, which is fully implemented and tested.
-* **Public commercial launch:** not yet. Needs real gateway adapters, per-tenant RLS, object storage, error monitoring,
+* **Public commercial launch:** not yet. Needs a gateway validated in its official sandbox, object storage, error monitoring,
   automated backups/restore drills, legal pages reviewed, and a support process.

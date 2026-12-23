@@ -3,12 +3,12 @@ const direct = [
   "academic_years", "applications", "attendance", "attendance_corrections", "attendance_exceptions",
   "audit_log", "biometric_devices", "books", "book_loans", "calendar_events", "campuses", "cash_book",
   "cash_handovers", "classes", "complaints", "concessions", "coordinator_grants", "course_content",
-  "cover_assignments", "device_events", "document_templates", "documents", "employees", "exams", "exam_mark_history",
-  "enrollment_events", "enrollment_sections", "expenses", "fee_structures", "finance_events", "identity_counters", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices",
-  "notification_templates", "passing_policies", "passing_policy_changes", "payment_accounts", "payment_exceptions", "payment_gateways", "payment_intents", "payment_proofs", "payments", "payroll_runs", "promotion_cases", "promotion_events",
-  "platform_invoices", "qr_sessions", "refunds", "result_holds", "role_permissions", "routes", "school_settings",
+  "cover_assignments", "device_events", "document_templates", "documents", "employees", "exams", "exam_mark_history", "fee_months", "fee_month_events", "fee_month_versions",
+  "enrollment_events", "enrollment_sections", "expenses", "fee_structures", "finance_events", "identity_counters", "import_batches", "import_rows", "invoice_adjustments", "guardians", "homework", "invoices", "leave_requests", "live_wallet_orders", "notices", "notification_jobs",
+  "notification_templates", "opening_balances", "passing_policies", "passing_policy_changes", "payment_accounts", "payment_exceptions", "payment_gateways", "payment_intents", "payment_proofs", "payment_requests", "payments", "payroll_runs", "promotion_cases", "promotion_events",
+  "platform_invoices", "qr_sessions", "refunds", "result_holds", "role_permissions", "routes", "scheduled_report_runs", "school_settings",
   "staff_attendance", "student_leave", "student_transfers", "student_enrollments", "students", "subjects", "subscriptions",
-  "subscription_events", "support_tickets", "teacher_assignments", "trip_incidents", "trips", "user_identities", "users", "vehicles",
+  "subscription_events", "support_tickets", "teacher_assignments", "trip_incidents", "trips", "uploads", "user_identities", "users", "vehicles",
 ];
 
 export const schoolBackupScope: Readonly<Record<string, string>> = {
@@ -21,6 +21,8 @@ export const schoolBackupScope: Readonly<Record<string, string>> = {
   section_subjects: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",
   timetable_slots: "exists (select 1 from sections s join classes c on c.id=s.class_id where s.id=r.section_id and c.school_id=$1)",
   application_checks: "exists (select 1 from applications a where a.id=r.application_id and a.school_id=$1)",
+  // A blocked file is not carried into a restored school.
+  upload_files: "exists (select 1 from uploads u where u.id=r.upload_id and u.school_id=$1 and u.status <> 'blocked')",
   application_files: "exists (select 1 from applications a where a.id=r.application_id and a.school_id=$1)",
   exam_marks: "exists (select 1 from exams e where e.id=r.exam_id and e.school_id=$1)",
   exam_schedule: "exists (select 1 from exams e where e.id=r.exam_id and e.school_id=$1)",
@@ -33,5 +35,26 @@ export const schoolBackupScope: Readonly<Record<string, string>> = {
   support_replies: "exists (select 1 from support_tickets t where t.id=r.ticket_id and t.school_id=$1)",
   support_attachments: "exists (select 1 from support_tickets t where t.id=r.ticket_id and t.school_id=$1)",
   biometric_staff_links: "exists (select 1 from biometric_devices d where d.id=r.device_id and d.school_id=$1)",
+  payment_webhook_events: "(r.school_id=$1 or (r.school_id is null and exists (select 1 from payment_intents i where i.id=r.intent_id and i.school_id=$1)))",
   notification_settings: "exists (select 1 from users u where u.id=r.user_id and u.school_id=$1)",
+};
+
+/** Tables that are left out on purpose. Every other table must be in the scope above: the worker stops when it meets one that is in neither. */
+export const notBackedUp: Readonly<Record<string, string>> = {
+  sessions: "Everyone signs in again after a restore.",
+  auth_tokens: "One-time codes and links that have expired by then.",
+  backup_codes: "Sign-in secrets. People create new ones.",
+  application_access_tokens: "One-time codes for applicants.",
+  rate_limits: "Short-lived counters.",
+  notifications: "In-app alerts. The records they point to are restored.",
+  notification_deliveries: "Messages waiting to go out. Restoring them could send them twice.",
+  ai_messages: "Private conversations with the assistant.",
+  contact_requests: "Belongs to the platform, not to a school.",
+  signup_requests: "Belongs to the platform, not to a school.",
+  tenant_backups: "The list of backups itself.",
+  restore_requests: "The list of restores itself.",
+  job_runs: "When scheduled jobs ran. Belongs to the platform.",
+  app_errors: "Failed requests, for the operators. Holds no school data.",
+  request_stats: "Request counts per minute. Belongs to the platform.",
+  schema_migrations: "The ledger belongs to the database it describes.",
 };

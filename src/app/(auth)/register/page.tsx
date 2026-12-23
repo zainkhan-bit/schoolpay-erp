@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AuthShell } from "@/components/shell/auth-shell";
 import { ButtonLink } from "@/components/ui/button";
 import { Notice } from "@/components/ui/form";
-import { sql } from "@/lib/db";
+import { asPublic, sql } from "@/lib/db";
 import { RegisterForm } from "./register-form";
 
 export const metadata: Metadata = { title: "Register a school · School Pay" };
@@ -10,8 +10,8 @@ export const metadata: Metadata = { title: "Register a school · School Pay" };
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {
   const sp = await searchParams;
   const submitted = sp.submitted;
-  const plans = await sql<{ id: number; name: string; price: number }[]>`
-    select id, name, price_monthly as price from subscription_plans where is_active order by price_monthly`;
+  const plans = await asPublic(() => sql<{ id: number; name: string; price: number }[]>`
+    select id, name, price_monthly as price from subscription_plans where is_active order by price_monthly`);
   return (
     <AuthShell
       title="School registration"

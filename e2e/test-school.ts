@@ -2,7 +2,8 @@ import postgres from "postgres";
 import { addDays } from "../src/lib/date-range";
 
 /** A small school created for one test run, so tests never change the demo schools. Spec files run in one worker share this connection, so none of them closes it. */
-export const db = postgres(process.env.DATABASE_URL!, { max: 3, idle_timeout: 5, types: { numeric: { to: 1700, from: [1700], serialize: String, parse: Number } } });
+// A statement that waits for a lock says so after 20 seconds, instead of leaving only a test that ran out of time.
+export const db = postgres(process.env.DATABASE_URL!, { max: 3, idle_timeout: 5, connection: { statement_timeout: 20_000 }, types: { numeric: { to: 1700, from: [1700], serialize: String, parse: Number } } });
 export const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
 export { addDays };
 

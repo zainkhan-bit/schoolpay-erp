@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Hero, Section } from "@/components/features/site";
 import { ButtonLink } from "@/components/ui/button";
-import { sql } from "@/lib/db";
+import { asPublic, sql } from "@/lib/db";
 import { num, pkr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Pricing · School Pay" };
 
 export default async function Pricing() {
-  const plans = await sql<{ id: number; name: string; price_monthly: number; max_students: number; max_campuses: number; features: string[] }[]>`
-    select id, name, price_monthly::float, max_students, max_campuses, features from subscription_plans where is_active order by price_monthly`;
+  const plans = await asPublic(() => sql<{ id: number; name: string; price_monthly: number; max_students: number; max_campuses: number; features: string[] }[]>`
+    select id, name, price_monthly::float, max_students, max_campuses, features from subscription_plans where is_active order by price_monthly`);
   return (
     <>
       <Hero eyebrow="Pricing" title="Simple monthly plans" body="Every plan starts with a 14-day trial. Pay yearly and save 10%. Prices are in Pakistani rupees." />

@@ -56,7 +56,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
         heading: "Reports & Analytics",
         items: [
           { label: "Audit & health", href: "/platform/audit" },
-          { label: "Staged recovery", href: "/platform/backups" },
+          { label: "Backups & recovery", href: "/platform/backups" },
         ],
       },
       {
@@ -112,7 +112,9 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Fees & accounts", href: "/admin/fees" },
           { label: "Fee records", href: "/accountant/fees" },
           { label: "Reconciliation", href: "/accountant/reconciliation" },
+          { label: "Month-end close", href: "/accountant/month-end" },
           { label: "Payment gateways", href: "/accountant/gateways" },
+          { label: "Move from Excel", href: "/move-from-excel" },
           { label: "Staff & payroll", href: "/admin/payroll" },
         ],
       },
@@ -131,6 +133,7 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Users & invitations", href: "/admin/users" },
           { label: "Roles & permissions", href: "/admin/roles" },
           { label: "Biometric devices", href: "/admin/devices" },
+          { label: "Upload safety", href: "/admin/uploads" },
         ],
       },
       {
@@ -197,8 +200,10 @@ export const roleConfig: Record<Role, RoleConfig> = {
           { label: "Print fee vouchers", href: "/print" },
           { label: "Expenses", href: "/accountant/expenses" },
           { label: "Reconciliation", href: "/accountant/reconciliation" },
+          { label: "Month-end close", href: "/accountant/month-end" },
           { label: "Refunds", href: "/accountant/refunds" },
           { label: "Payment gateways", href: "/accountant/gateways" },
+          { label: "Move from Excel", href: "/move-from-excel" },
         ],
       },
       {

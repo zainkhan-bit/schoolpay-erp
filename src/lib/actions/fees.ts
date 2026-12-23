@@ -71,7 +71,7 @@ export async function recordPayment(_: PaymentState, form: FormData): Promise<Pa
         where id = ${invoiceId}`;
       await tx`
         insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-        values (${user.schoolId}, current_date, ${"Fee receipt " + receiptNo}, 'in', ${apply}, ${d.method === "cash" ? "cash" : "bank"}, 'payment', ${p.id}, ${user.id})`;
+        values (${user.schoolId}, school_today(${user.schoolId}), ${"Fee receipt " + receiptNo}, 'in', ${apply}, ${d.method === "cash" ? "cash" : "bank"}, 'payment', ${p.id}, ${user.id})`;
     }
     // notify the guardian if they have a portal account
     await tx`

@@ -14,7 +14,7 @@ import { dayMonth, pkr } from "@/lib/format";
 import { FilterForm } from "@/components/ui/filter-form";
 
 export const metadata: Metadata = { title: "Invoices & reminders · School Pay" };
-const ERR: Record<string, string> = { month: "Choose a billing month.", exists: "Invoices for that month already exist.", select: "Select at least one family." };
+const ERR: Record<string, string> = { month: "Choose a billing month.", exists: "Every student with a monthly fee already has an invoice for that month.", select: "Select at least one family." };
 
 export default async function InvoicesPage({ searchParams }: PageProps<"/accountant/invoices">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
@@ -23,7 +23,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/account
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const q0 = sql<{ period: string; issued: number; billed: number; collected: number }[]>`
     select period, count(*)::int as issued, sum(amount - discount + fine)::float as billed, sum(paid)::float as collected from invoices
-    where school_id = ${user.schoolId} and status <> 'void' group by period order by max(issued_on) desc limit 1`;
+    where school_id = ${user.schoolId} and status <> 'void' and kind = 'fees' group by period order by max(issued_on) desc limit 1`;
   const q1 = sql<{ outstanding: number; accounts: number; overdue: number; overdue_amt: number }[]>`
     select coalesce(sum(amount - discount + fine - paid) filter (where status in ('unpaid','partial','overdue')),0)::float as outstanding,
       count(distinct student_id) filter (where status in ('unpaid','partial','overdue'))::int as accounts,

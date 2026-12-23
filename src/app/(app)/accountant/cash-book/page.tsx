@@ -10,15 +10,16 @@ import { StatCard } from "@/components/ui/stat";
 import { addCashEntry, closeHandover, reversePayment } from "@/lib/actions/finance";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { longDate, pkr, time, todayISO } from "@/lib/format";
+import { longDate, pkr, time } from "@/lib/format";
+import { schoolClock } from "@/lib/school-filters";
 
 export const metadata: Metadata = { title: "Daily cash book · School Pay" };
-const ERR: Record<string, string> = { counted: "Enter the cash counted.", note: "Explain the difference between expected and counted cash.", reason: "Give a reason for the reversal.", description: "Describe the entry.", amount: "Enter an amount.", entry_date: "Entries can't be dated in the future.", online: "This was paid online. Request a refund instead, so the money goes back through the provider." };
+const ERR: Record<string, string> = { counted: "Enter the cash counted.", note: "Explain the difference between expected and counted cash.", reason: "Give a reason for the reversal.", description: "Describe the entry.", amount: "Enter an amount.", entry_date: "Entries can't be dated in the future.", closed_month: "That month is closed. Date the entry today, or ask the administrator to reopen the month.", online: "This was paid online. Request a refund instead, so the money goes back through the provider." };
 
 export default async function CashBook({ searchParams }: PageProps<"/accountant/cash-book">) {
   const user = await requireSchoolUser(["accountant", "school_admin"]);
   const sp = await searchParams;
-  const today = todayISO();
+  const { today } = await schoolClock(user.schoolId);
   const day = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) && sp.date <= today ? sp.date : today;
   const q0 = sql<{ cash: number; cash_n: number; bank: number; bank_n: number; online: number; online_n: number; reversed: number; reversed_n: number; first: string | null; last: string | null }[]>`
     select coalesce(sum(amount) filter (where method = 'cash' and status = 'completed'),0)::float as cash, count(*) filter (where method = 'cash' and status = 'completed')::int as cash_n,

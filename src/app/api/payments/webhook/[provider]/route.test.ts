@@ -15,7 +15,8 @@ vi.mock("@/lib/db", () => {
     if (query.includes("insert into audit_log")) return [];
     throw new Error(`Unexpected SQL: ${query}`);
   }, { json: (value: unknown) => value });
-  return { sql };
+  // The database decides what each scope may touch; here only the settlement logic is under test.
+  return { sql, asWorker: (fn: () => unknown) => fn(), withSchool: (_school: number, fn: () => unknown) => fn() };
 });
 vi.mock("@/lib/finance", () => ({
   settleIntent: state.settle,

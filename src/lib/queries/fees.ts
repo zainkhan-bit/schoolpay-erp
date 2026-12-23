@@ -44,11 +44,11 @@ export async function getFamilyAccount(schoolId: number, guardianId: number) {
 
 export async function getReceipt(receiptNo: string) {
   const [p] = await sql<{
-    receipt_no: string; amount: number; method: string; reference: string; status: string; received_at: Date; gateway: string | null;
+    receipt_no: string; amount: number; method: string; reference: string; status: string; received_at: Date; gateway: string | null; payment_reference: string | null;
     student_id: number; student_name: string; admission_no: string; class_label: string; guardian_id: number | null; guardian_name: string | null;
     invoice_no: string | null; period: string | null; invoice_balance: number | null; cashier: string | null; school_id: number; school_name: string; school_address: string; school_phone: string;
   }[]>`
-    select p.receipt_no, p.amount, p.method, p.reference, p.status, p.received_at, p.gateway,
+    select p.receipt_no, p.amount, p.method, p.reference, p.status, p.received_at, p.gateway, pi.reference as payment_reference,
       s.id as student_id, s.full_name as student_name, s.admission_no, coalesce(c.name || se.name, '—') as class_label,
       g.id as guardian_id, g.name as guardian_name, i.invoice_no, i.period, (i.amount - i.discount + i.fine - i.paid) as invoice_balance,
       u.name as cashier, sc.id as school_id, sc.name as school_name, sc.address as school_address, sc.phone as school_phone
@@ -56,7 +56,7 @@ export async function getReceipt(receiptNo: string) {
     left join sections se on se.id = s.section_id left join classes c on c.id = se.class_id
     left join guardians g on g.id = s.guardian_id
     left join invoices i on i.id = p.invoice_id
-    left join users u on u.id = p.received_by
+    left join users u on u.id = p.received_by left join payment_intents pi on pi.id = split_part(p.online_key, ':', 1) and pi.school_id = p.school_id
     join schools sc on sc.id = p.school_id
     where p.receipt_no = ${receiptNo}`;
   return p ?? null;

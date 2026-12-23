@@ -72,7 +72,7 @@ export async function approveApplication(ref: string) {
       const [inv] = await tx<{ id: number }[]>`
         insert into invoices (school_id, student_id, invoice_no, period, issued_on, due_on, amount, status)
         values (${user.schoolId}, ${st.id}, 'INV-' || lpad(nextval(pg_get_serial_sequence('invoices','id'))::text, 6, '0'),
-          to_char(current_date, 'FMMonth YYYY'), current_date, current_date + 10, ${total}, 'unpaid') returning id`;
+          to_char(school_today(${user.schoolId}), 'FMMonth YYYY'), school_today(${user.schoolId}), school_today(${user.schoolId}) + 10, ${total}, 'unpaid') returning id`;
       await tx`update applications set initial_invoice_id = ${inv.id} where id = ${a.id}`;
       for (const l of lines) await tx`insert into invoice_lines (invoice_id, description, amount) values (${inv.id}, ${l.name}, ${l.amount})`;
     }

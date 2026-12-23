@@ -1,6 +1,6 @@
 import "server-only";
 import type { TransactionSql } from "postgres";
-import { sql } from "./db";
+import { asWorker, sql, withSchool } from "./db";
 import { reportFor, type ReportDef } from "./reports";
 import { REPORT_DAYS, reportScheduleSchema, type ReportSchedule } from "./scheduled-report-core";
 
@@ -39,12 +39,12 @@ export async function getReportOccurrence(schedule: ReportSchedule, timezone: st
 }
 
 export async function queueScheduledReports() {
-  const schools = await sql<{ school_id: number }[]>`
+  const schools = await asWorker(() => sql<{ school_id: number }[]>`
     select s.school_id from school_settings s join schools sc on sc.id = s.school_id
-    where s.key = 'scheduled_report' and s.value->>'active' = 'true' and sc.status <> 'suspended'`;
+    where s.key = 'scheduled_report' and s.value->>'active' = 'true' and sc.status <> 'suspended'`);
   let count = 0;
   for (const { school_id: schoolId } of schools) {
-    const queued = await sql.begin(async (tx) => {
+    const queued = await withSchool(schoolId, () => sql.begin(async (tx) => {
       const [row] = await tx<{ value: unknown; updated_at: Date; timezone: string; email_enabled: boolean }[]>`
         select s.value, s.updated_at, coalesce(loc.value->>'timezone', 'Asia/Karachi') as timezone,
           coalesce(alerts.value->>'email', 'true') = 'true' as email_enabled
@@ -74,7 +74,7 @@ export async function queueScheduledReports() {
         link: `/reports/scheduled/${run.id}`,
       })))}`;
       return recipients.length;
-    });
+    }));
     count += queued;
   }
   return count;

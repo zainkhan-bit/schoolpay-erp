@@ -133,7 +133,7 @@ const userSchema = z.object({
 });
 
 async function upsertStaffUser(schoolId: number, data: z.infer<typeof userSchema>, status: "invited" | "active", password?: string) {
-  const [taken] = await sql`select 1 from users where lower(email) = ${data.email}`;
+  const [{ taken }] = await sql<{ taken: boolean }[]>`select email_in_use(${data.email}) as taken`;
   if (taken) return null;
   const campus = data.campus_id ? (await sql<{ id: number }[]>`select id from campuses where id = ${data.campus_id} and school_id = ${schoolId} and status = 'active'`)[0]?.id ?? null : null;
   const hash = await hashPassword(password ?? crypto.randomUUID());
@@ -296,17 +296,18 @@ export async function checkoutSubscription(form: FormData) {
   const months = d.data.cycle === "yearly" ? 12 : 1;
   // The plan changes and the period extends only when this invoice is paid (never on a click).
   const invoiceNo = await sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext('schoolpay.platform_invoice_no'))`;
-    const [pending] = await tx`select id from platform_invoices where school_id = ${user.schoolId}
-      and status in ('open', 'overdue') and kind = 'upgrade' and applied_at is null`;
+    const [sub] = await tx<{ renews_on: string }[]>`select renews_on::text from subscriptions where school_id = ${user.schoolId} for update`; // two tabs can't ask for two invoices
+    if (!sub) return null;
+    const [pending] = await tx`select id from platform_invoices where school_id = ${user.schoolId} and status in ('open', 'overdue') and kind = 'upgrade' and applied_at is null`;
     if (pending) return null;
-    const [{ n }] = await tx<{ n: number }[]>`select coalesce(max(nullif(regexp_replace(invoice_no, '\\D', '', 'g'), '')::int), 0) + 1 as n from platform_invoices`;
-    const no = `SP-INV-${String(n).padStart(5, "0")}`;
-    const period = d.data.cycle === "yearly" ? `${plan.name} · 12 months` : `${plan.name} · 1 month`;
-    await tx`insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, plan_id, billing_cycle, months, kind, requested_plan_id, requested_billing_cycle)
-      values (${user.schoolId}, ${no}, ${period}, ${amount}, 'open', current_date, current_date + 10, ${plan.id}, ${d.data.cycle}, ${months}, 'upgrade', ${plan.id}, ${d.data.cycle})`;
+    // Paying for the plan the school already has: that is the renewal, if one is waiting.
+    const [same] = await tx<{ invoice_no: string }[]>`select invoice_no from platform_invoices where school_id = ${user.schoolId} and status in ('open', 'overdue') and kind = 'renewal' and plan_id = ${plan.id} and billing_cycle = ${d.data.cycle} limit 1`;
+    if (same) return same.invoice_no;
+    // The service period is written when the payment is recorded: the plan starts with the payment, not with the request.
+    const [made] = await tx<{ invoice_no: string }[]>`insert into platform_invoices (school_id, invoice_no, period, amount, status, issued_on, due_on, plan_id, plan_name, billing_cycle, months, kind, requested_plan_id, requested_billing_cycle)
+      values (${user.schoolId}, next_platform_invoice_no(), ${`${plan.name} · ${months} month${months === 1 ? "" : "s"} from payment`}, ${amount}, 'open', current_date, current_date + 10, ${plan.id}, ${plan.name}, ${d.data.cycle}, ${months}, 'upgrade', ${plan.id}, ${d.data.cycle}) returning invoice_no`;
     await tx`update subscriptions set pending_plan_id = ${plan.id} where school_id = ${user.schoolId}`;
-    return no;
+    return made.invoice_no;
   });
   if (!invoiceNo) redirect("/admin/billing?error=pending");
   await saveSetting(user.schoolId, "billing", { contact: d.data.contact, method: d.data.method });

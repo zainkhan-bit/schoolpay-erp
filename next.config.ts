@@ -50,8 +50,8 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Online admission and support forms accept up to 3 documents of 2 MB each.
-  experimental: { serverActions: { bodySizeLimit: "7mb" } },
+  // Online admission and support forms accept up to 3 documents of 2 MB each, 4 MB together.
+  experimental: { serverActions: { bodySizeLimit: "5mb" } },
 };
 
 export default nextConfig;

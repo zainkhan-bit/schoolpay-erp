@@ -1,4 +1,5 @@
-import { sql } from "@/lib/db";
+import { callback } from "@/lib/bounded";
+import { sql, withSchool } from "@/lib/db";
 import { appUrl } from "@/lib/mailer";
 import { applyReport, finishNotification, recheckAttempt, recordNotification } from "@/lib/online-payments";
 import { readCallback } from "@/lib/payment-callbacks";
@@ -11,11 +12,15 @@ export const maxDuration = 30;
  * provider, then shows the status page. A signed "failed" or "cancelled" may close the attempt, because that moves no money
  * and a later confirmation is still accepted.
  */
-export async function POST(req: Request, ctx: RouteContext<"/api/payments/return/[provider]/[school]">) {
+export const POST = callback(async (req: Request, ctx: RouteContext<"/api/payments/return/[provider]/[school]">) => {
   const params = await ctx.params;
   const call = await readCallback(req, params, "return");
   const go = async (path: string) => Response.redirect(`${await appUrl()}${path}`, 303);
-  if (!call.ok && !call.schoolId) return new Response("Not found", { status: call.status });
+  if (!call.schoolId) return new Response("Not found", { status: call.ok ? 404 : call.status });
+  return go(await withSchool(call.schoolId, () => statusPath(call)));
+}, true);
+
+async function statusPath(call: Awaited<ReturnType<typeof readCallback>>) {
   let reference = call.ok ? undefined : call.reference;
   if (call.ok) {
     reference = call.report.reference;
@@ -32,7 +37,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/payments/return
     select p.id, i.invoice_no, coalesce(u.role = 'student', false) as student from payment_intents p join invoices i on i.id = p.invoice_id left join users u on u.id = p.created_by
     where p.reference = ${reference} and p.school_id = ${call.schoolId!}` : [];
   // The status page checks who is signed in, so this address reveals nothing to anyone else.
-  return go(a ? `/${a.student ? "student" : "parent"}/fees/pay/${encodeURIComponent(a.invoice_no)}/pending?intent=${a.id}` : "/login");
+  return a ? `/${a.student ? "student" : "parent"}/fees/pay/${encodeURIComponent(a.invoice_no)}/pending?intent=${a.id}` : "/login";
 }
 
 export const GET = async () => Response.redirect(`${await appUrl()}/login`, 303);

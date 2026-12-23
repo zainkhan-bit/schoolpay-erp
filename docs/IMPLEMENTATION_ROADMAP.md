@@ -9,8 +9,7 @@
 ## Then (before public launch)
 5. **Real payment gateways**: JazzCash hosted checkout and Easypaisa are built (ONLINE_PAYMENTS.md). Left: a run against JazzCash's
    own sandbox and a merchant agreement per school.
-6. **Per-tenant RLS for the app role**: run each request's queries in a transaction with `set_config('app.school_id')`,
-   add `using (school_id = current_setting('app.school_id')::int)` policies, and drop `bypassrls` from `schoolpay_app`.
+6. **Per-tenant RLS for the app role**: built (0039). What remains is the switch on staging and then production, see TENANT_ISOLATION.md.
 7. **Object storage** for admission files and documents (private bucket, signed URLs), with `max_storage_mb` enforcement.
 8. Custom-domain verification (DNS TXT) for institutional email domains; optional mailbox provisioning via Google Workspace / Microsoft 365.
 9. Platform self-service payment of SchoolPay invoices (same webhook path), dunning emails before expiry.

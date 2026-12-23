@@ -3,7 +3,7 @@
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { sql } from "@/lib/db";
+import { asPublic, sql } from "@/lib/db";
 import { audit } from "@/lib/auth";
 import { DEMO_SLOTS, preferredTime } from "@/lib/demo-requests";
 import { appUrl, sendTeamRequestEmail } from "@/lib/mailer";
@@ -24,6 +24,9 @@ const schema = z.object({
 
 /** Public contact and demo forms. Saved for the School Pay team, shown in Super Admin → Demo requests, and emailed to the team. */
 export async function sendContact(kind: "contact" | "demo", form: FormData) {
+  return asPublic(() => sendContactStep(kind, form));
+}
+async function sendContactStep(kind: "contact" | "demo", form: FormData) {
   const back = kind === "demo" ? "/demo" : "/contact";
   const d = schema.safeParse(Object.fromEntries(form));
   if (!d.success) redirect(`${back}?error=${String(d.error.issues[0]?.path[0] ?? "form")}`);
@@ -42,8 +45,7 @@ export async function sendContact(kind: "contact" | "demo", form: FormData) {
     insert into contact_requests (kind, name, email, phone, school_name, city, preferred_date, preferred_slot, message)
     values (${kind}, ${v.name}, ${v.email}, ${v.phone}, ${v.school_name}, ${kind === "demo" ? v.city : ""}, ${date}, ${slot}, ${v.message}) returning id`;
   const title = kind === "demo" ? "New demo booking" : "New website message";
-  await sql`insert into notifications (user_id, title, body, link)
-    select id, ${title}, ${kind === "demo" ? `${v.school_name} · ${v.city}` : v.name}, ${`/platform/demo-requests?open=${r.id}`} from users where role = 'super_admin' and status = 'active'`;
+  await sql`select notify_platform(${title}, ${kind === "demo" ? `${v.school_name} · ${v.city}` : v.name}, ${`/platform/demo-requests?open=${r.id}`})`;
   await audit(null, `website.${kind}_request`, "contact_request", r.id, { school: v.school_name });
   const link = `${await appUrl()}/platform/demo-requests?open=${r.id}`;
   // Email after the response so the visitor never waits on the mail server.

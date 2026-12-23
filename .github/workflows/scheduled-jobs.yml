@@ -1,0 +1,24 @@
+# A backup scheduler. It does nothing until the repository variable APP_URL and the secret CRON_SECRET are set.
+# GitHub may start it late and pauses it in quiet repositories, so scripts/supabase-scheduler.sql is the main one.
+name: Scheduled jobs
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+    - cron: "10 20 * * *"
+permissions: {}
+concurrency:
+  group: scheduled-jobs
+jobs:
+  call:
+    if: vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      JOB: ${{ github.event.schedule == '10 20 * * *' && 'subscriptions' || 'payments' }}
+    steps:
+      - run: >-
+          curl --fail --silent --show-error --max-time 90
+          --header "Authorization: Bearer $CRON_SECRET"
+          "$APP_URL/api/cron/$JOB"

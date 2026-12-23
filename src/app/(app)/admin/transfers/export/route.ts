@@ -1,9 +1,10 @@
+import { bounded } from "@/lib/bounded";
 import { audit, getUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { listTransfers, readTransferFilter } from "@/lib/queries/transfers";
 
 /** CSV of every transfer matching the filters on the page. */
-export async function GET(req: Request) {
+export const GET = bounded(async (req: Request) => {
   const user = await getUser();
   if (!user?.schoolId || user.role !== "school_admin") return new Response("Forbidden", { status: 403 });
   const { filter: f } = await readTransferFilter(user.schoolId, Object.fromEntries(new URL(req.url).searchParams));
@@ -15,4 +16,4 @@ export async function GET(req: Request) {
     rows.map((r) => [r.admission_no, r.student, r.class_label, r.type, r.state, r.from_place, r.to_place, r.recorded_on, r.effective_on, r.reason, r.dues, r.recorded_by]),
   );
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="transfers-by-${f.basis}-date.csv"`, "cache-control": "no-store" } });
-}
+});

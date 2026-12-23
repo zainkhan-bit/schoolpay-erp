@@ -21,7 +21,7 @@ Branch: `claude/project-thread-1y3f2i` (builds on PR #10 "Email and WhatsApp ale
 
 ### Not done (and why)
 - Real gateway run — the JazzCash adapter is built and tested against a local simulator; it needs sandbox and merchant credentials (ONLINE_PAYMENTS.md).
-- Per-tenant RLS for the app role — larger refactor of every query path; documented in the roadmap.
+- Switching the per-tenant RLS policies (0039) on for the live role, after staging: TENANT_ISOLATION.md.
 - Object storage for uploads, DNS verification of custom domains, mailbox provisioning — external services.
 - Migrations 0016–0019 are **not applied to the live Supabase database** (needs the owner's go-ahead; the live site must not
   get this code before the migrations).

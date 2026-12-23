@@ -147,7 +147,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/admin/setu
           <Card className="p-6">
             <CardHeader title="Invite your staff" subtitle="Each person gets a secure link to set their own password" />
             <p className="mt-3 text-[12px] text-muted">Invite teachers, accountants, HR and other staff now, or later from Users & invitations. Their roles control what they can see.</p>
-            <div className="mt-4 flex flex-wrap gap-2"><ButtonLink href="/admin/users/invite">Invite a staff member</ButtonLink><ButtonLink href="/admin/users/new" variant="secondary">Create an account</ButtonLink><ButtonLink href="/admin/students/import" variant="secondary">Import students</ButtonLink></div>
+            <div className="mt-4 flex flex-wrap gap-2"><ButtonLink href="/admin/users/invite">Invite a staff member</ButtonLink><ButtonLink href="/admin/users/new" variant="secondary">Create an account</ButtonLink><ButtonLink href="/move-from-excel" variant="secondary">Move from Excel</ButtonLink></div>
           </Card>
         </BuilderLayout>
       )}

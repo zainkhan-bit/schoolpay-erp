@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { sql } from "./db";
+import { asPublic, sql, withSchool } from "./db";
 import { date, longDate, pkr } from "./format";
 
 export const DOC_KINDS: Record<string, string> = {
@@ -30,7 +30,10 @@ export async function getDocumentBySerial(serial: string) {
   return d;
 }
 export async function getDocumentByCode(code: string) {
-  const [d] = await sql<DocRecord[]>`${select()} where upper(d.verify_code) = upper(${code})`;
+  // Anyone holding the printed code may check it, so the code decides which school to look in.
+  const [found] = await asPublic(() => sql<{ school: number | null }[]>`select document_school(${code}) as school`);
+  if (!found?.school) return undefined;
+  const [d] = await withSchool(found.school, () => sql<DocRecord[]>`${select()} where upper(d.verify_code) = upper(${code}) and d.school_id = ${found.school}`);
   return d;
 }
 

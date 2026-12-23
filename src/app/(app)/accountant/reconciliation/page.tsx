@@ -7,6 +7,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { FilterBar, filterHref, FilterSelect, rangeChip, rangeParams } from "@/components/ui/filter-bar";
 import { Input, Label, Notice, Select } from "@/components/ui/form";
 import { Pager } from "@/components/ui/pager";
+import { UploadLink } from "@/components/features/upload-link";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { SubmitButton } from "@/components/ui/submit";
 import { DataTable, type Column } from "@/components/ui/table";
@@ -70,8 +71,9 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
   );
   return (
     <>
-      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<><ButtonLink href="/accountant/reconciliation/import" size="sm" variant="secondary">Import bank statement</ButtonLink>{(f.view === "payments" || f.view === "attempts") && <ButtonLink href={filterHref(`${PATH}/export`, params)} prefetch={false} size="sm" variant="secondary">Export statement</ButtonLink>}</>} />
+      <PageHeader title="Payment reconciliation" subtitle="Match provider transactions to invoices" actions={<><ButtonLink href="/accountant/reconciliation/trace" size="sm" variant="secondary">Trace a payment</ButtonLink><ButtonLink href="/accountant/reconciliation/import" size="sm" variant="secondary">Import bank statement</ButtonLink>{(f.view === "payments" || f.view === "attempts") && <ButtonLink href={filterHref(`${PATH}/export`, params)} prefetch={false} size="sm" variant="secondary">Export statement</ButtonLink>}</>} />
       <div className="mb-4 space-y-3 empty:hidden">
+        {counts.late > 0 && <Notice tone="amber">{counts.late} online payment{counts.late === 1 ? " is" : "s are"} still waiting for a check that should have run by now. Open <Link href={`${PATH}?view=attempts&state=open&range=all`} className="font-bold underline">Payment attempts</Link> and choose Check with provider. If this keeps showing, tell SchoolPay support that the payment check job has stopped.</Notice>}
         {sp.reconciled && <Notice>{sp.reconciled} payment(s) marked as matched with the provider statement.</Notice>}
         {typeof sp.error === "string" && <Notice tone="coral">{ERR[sp.error] ?? "Something went wrong. Try again."}</Notice>}
         {typeof sp.refund === "string" && REFUND[sp.refund] && <Notice tone={["failed", "unknown", "manual"].includes(sp.refund) ? "amber" : "mint"}>{REFUND[sp.refund]}</Notice>}
@@ -162,7 +164,7 @@ export default async function Reconciliation({ searchParams }: PageProps<"/accou
                   <dt className="text-muted">Invoice</dt><dd><Link href={`/invoices/${r.invoice_no}`} className="font-bold text-brand">{r.invoice_no}</Link>, {pkr(r.balance)} left to pay</dd>
                   <dt className="text-muted">Sent</dt><dd>{date(`${r.transferred_on}T12:00:00`)}, submitted {ago(r.sent_at)}{r.payer ? ` by ${r.payer}` : ""}</dd>
                   <dt className="text-muted">Payment reference</dt><dd>{r.reference}</dd>
-                  <dt className="text-muted">Proof</dt><dd>{r.proof ? <a href={`${PATH}/proof/${r.id}`} className="font-bold break-all text-brand" download>{r.proof}</a> : "None attached"}</dd>
+                  <dt className="text-muted">Proof</dt><dd>{r.proof ? <UploadLink href={`${PATH}/proof/${r.id}`} name={r.proof} status={r.proof_status} removed={r.proof_removed} /> : "None attached"}</dd>
                 </dl>
                 {r.status === "processing" && r.matches.length > 0 && <div className="mt-3"><Notice tone="coral">{r.matches.some((m) => m.posted) ? "This reference was already posted" : "The same reference was also submitted"}: {r.matches.map((m) => m.label).join(", ")}.</Notice></div>}
                 {r.status === "processing" && r.balance < r.amount && <div className="mt-3"><Notice tone="amber">{r.balance > 0 ? `Only ${pkr(r.balance)} is left on this invoice.` : "This invoice was settled another way."} If the money arrived, confirm it. The part above the balance is held under Exceptions.</Notice></div>}

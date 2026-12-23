@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/shell/auth-shell";
 import { Notice } from "@/components/ui/form";
 import { getUser } from "@/lib/auth";
-import { sql } from "@/lib/db";
+import { asPublic, sql } from "@/lib/db";
 import { roleConfig } from "@/lib/roles";
 import { LoginForm } from "./login-form";
 
@@ -15,7 +15,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const user = await getUser();
   if (user) redirect(roleConfig[user.role].home);
   const error = sp.error as string | undefined;
-  const [school] = typeof sp.school === "string" ? await sql<{ name: string; city: string }[]>`select name, city from schools where slug = ${sp.school} and status <> 'suspended'` : [];
+  const slug = typeof sp.school === "string" ? sp.school : null;
+  const [school] = slug ? await asPublic(() => sql<{ name: string; city: string }[]>`select name, city from schools where slug = ${slug} and status <> 'suspended'`) : [];
 
   return (
     <AuthShell title="Sign in" subtitle="Use the email and password your school gave you." active="/login">

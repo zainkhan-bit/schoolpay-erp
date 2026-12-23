@@ -7,10 +7,10 @@ const db = () => postgres(process.env.DATABASE_URL ?? "postgres://schoolpay:scho
 
 test("teacher saves a register and the parent gets an absence alert", async ({ browser }) => {
   const sql = db();
-  // A past school day with no register yet, so the test never touches real attendance.
+  // A school day of this year with no register yet, so the test never touches real attendance.
   const [{ day }] = await sql<{ day: string }[]>`
-    select d::date::text as day from generate_series(date '2020-01-06', date '2020-12-31', '1 day') d
-    where extract(isodow from d) < 6 and not exists (select 1 from attendance a join students s on s.id = a.student_id where s.section_id = 16 and a.on_date = d::date)
+    select d::date::text as day from academic_years y, generate_series(y.starts_on + 3, current_date - 1, '1 day') d
+    where y.school_id = 1 and y.is_current and extract(isodow from d) < 6 and not exists (select 1 from attendance a join students s on s.id = a.student_id where s.section_id = 16 and a.on_date = d::date)
     limit 1`;
   try {
     const teacher = await browser.newPage();
@@ -32,14 +32,19 @@ test("teacher saves a register and the parent gets an absence alert", async ({ b
     await signIn(parent, "parent@cedar.edu.pk");
     await parent.goto("/notifications");
     await expect(parent.locator("main")).toContainText("Ayesha Malik was marked absent");
-    const ayesha = teacher.getByRole("group", { name: "Status for Ayesha Malik" });
-    await ayesha.locator("label").filter({ hasText: "Late" }).click();
+    // Correcting a saved mark needs its own permission, which Cedar's teachers get only when the school allows it.
+    const late = (page: typeof teacher) => page.getByRole("group", { name: "Status for Ayesha Malik" });
+    await late(teacher).locator("label").filter({ hasText: "Late" }).click();
+    await teacher.getByRole("button", { name: "Save attendance" }).click();
+    await expect(teacher.getByText("Your role cannot change one or more existing attendance marks.")).toBeVisible();
+    await sql`update role_permissions set allowed = true where school_id = 1 and role = 'teacher' and permission = 'attendance.edit'`;
     await teacher.getByRole("button", { name: "Save attendance" }).click();
     await expect(teacher.getByText(/Attendance saved for 1 student on/)).toBeVisible();
     await teacher.reload();
-    await expect(teacher.getByRole("group", { name: "Status for Ayesha Malik" }).getByRole("radio", { name: "Late" })).toBeChecked();
+    await expect(late(teacher).getByRole("radio", { name: "Late" })).toBeChecked();
     expect(errors).toEqual([]);
   } finally {
+    await sql`update role_permissions set allowed = false where school_id = 1 and role = 'teacher' and permission = 'attendance.edit'`;
     await sql`delete from attendance where on_date = ${day} and student_id in (select id from students where section_id = 16)`;
     await sql`delete from notifications where title = 'Absence alert' and body like ${"%" + new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + "%"} and created_at > now() - interval '1 hour'`;
     await sql.end();

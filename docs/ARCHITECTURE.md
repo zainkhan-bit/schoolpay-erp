@@ -33,10 +33,10 @@ Browser ──► Next.js page (server component) ──► requireSchoolUser(ro
 * **Database guard rails** (defence in depth, see migrations 0017–0019): composite foreign keys make cross-school links
   impossible for students, guardians, invoices, payments, refunds, concessions, attendance, payment intents and leave;
   check constraints keep amounts sane; triggers write history and make payments and the finance log immutable.
-* **RLS:** every table has Row Level Security enabled with no policies, so Supabase's public `anon`/`authenticated` keys
-  can read nothing. The application connects with a dedicated server role (`schoolpay_app`) that bypasses RLS; tenant
-  isolation is enforced by the application plus the constraints above. Per-tenant RLS policies for the app role are on
-  the roadmap (they need a per-transaction `set_config('app.school_id', …)` in every query path).
+* **RLS:** every table has Row Level Security. The website connects as `schoolpay_app`, and policies give each transaction only
+  the rows of the school in its session (migration 0039). Supabase's public `anon`/`authenticated` keys have no policy and read nothing.
+  How it works and how it is switched on: TENANT_ISOLATION.md.
+* **Migrations:** recorded once in `schema_migrations` with a checksum. Releases, backups and restores: RELEASES_AND_RECOVERY.md.
 
 ## Modules (routes under `src/app/(app)`)
 

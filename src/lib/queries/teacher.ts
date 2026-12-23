@@ -16,16 +16,27 @@ export const getTeacher = cache(async (userId: number): Promise<TeacherCtx> => {
 
 export type MySection = { id: number; label: string; class_id: number; students: number; is_class_teacher: boolean; /** Only here to cover today. */ covering: boolean; subjects: { id: number; name: string }[] };
 
+/**
+ * The only sections acts_for_section() can say yes to for these teachers: a subject there, an assignment that reaches it, or a covered lesson.
+ * The function looks up several tables per section, so asking it for a whole school made this the slowest query on a busy morning.
+ */
+export const possibleSections = (employees: ReturnType<typeof sql>, on: string) => sql`(
+  select ss.section_id from section_subjects ss where ss.teacher_id in (${employees})
+  union select x.id from teacher_assignments a join classes xc on xc.school_id = a.school_id join sections x on x.class_id = xc.id
+    where a.employee_id in (${employees}) and (a.section_id is null or a.section_id = x.id) and (a.class_id is null or a.class_id = xc.id)
+  union select ts.section_id from cover_assignments ca join timetable_slots ts on ts.id = ca.slot_id where ca.cover_teacher_id in (${employees}) and ca.on_date = ${on})`;
+
 export async function mySections(schoolId: number, employeeId: number): Promise<MySection[]> {
   const today = todayISO();
   const rows = await sql<{ id: number; label: string; class_id: number; students: number; is_class_teacher: boolean; covering: boolean; subjects: { id: number; name: string }[] | null }[]>`
+    with possible as materialized ${possibleSections(sql`${employeeId}::int`, today)}, mine as materialized (select p.section_id from possible p where acts_for_section(${employeeId}, p.section_id, ${today}))
     select se.id, c.name || se.name as label, c.id as class_id,
       (select count(*) from students s where s.section_id = se.id and s.status = 'active')::int as students,
       coalesce(${employeeId} in (section_teacher_on(se.id, ${today}), standing_teacher_on(se.id, ${today})), false) as is_class_teacher,
       not teaches_section(${employeeId}, se.id, ${today}) as covering,
       (select json_agg(json_build_object('id', su.id, 'name', su.name) order by su.name) from section_subjects ss join subjects su on su.id = ss.subject_id where ss.section_id = se.id and ss.teacher_id = ${employeeId}) as subjects
-    from sections se join classes c on c.id = se.class_id
-    where c.school_id = ${schoolId} and acts_for_section(${employeeId}, se.id, ${today})
+    from mine join sections se on se.id = mine.section_id join classes c on c.id = se.class_id
+    where c.school_id = ${schoolId}
     order by c.grade_level, se.name`;
   return rows.map((r) => ({ ...r, subjects: r.subjects ?? [] }));
 }

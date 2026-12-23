@@ -1,6 +1,6 @@
 import "server-only";
 import type { TransactionSql } from "postgres";
-import { sql } from "./db";
+import { asWorker, sql, withSchool } from "./db";
 import { allocatePayment, payableInvoice } from "./fees-core";
 import { pkrExact as pkr } from "./format";
 import { gatewayForAttempt, noteProviderAnswer, transferKey } from "./payment-accounts";
@@ -15,12 +15,12 @@ import { fromMinorUnits, GatewayError, maskPayload, toMinorUnits, type ProviderR
 type Tx = TransactionSql;
 export type Via = "simulator" | "webhook" | "notification" | "status_check" | "review" | "staff";
 export type ExceptionKind = "amount_mismatch" | "amount_unconfirmed" | "merchant_mismatch" | "currency_mismatch" | "reference_mismatch" |
-  "duplicate_reference" | "excess" | "unmatched" | "dispute" | "provider_refund" | "provider_reversal";
+  "duplicate_reference" | "excess" | "unmatched" | "dispute" | "provider_refund" | "provider_reversal" | "no_answer";
 
 export const EXCEPTIONS: Record<ExceptionKind, string> = {
   amount_mismatch: "Amount differs", amount_unconfirmed: "Amount not confirmed", merchant_mismatch: "Different merchant account", currency_mismatch: "Different currency",
   reference_mismatch: "Different reference", duplicate_reference: "Provider reference used twice", excess: "Paid more than was due", unmatched: "No matching payment attempt",
-  dispute: "Disputed by the payer", provider_refund: "Refunded at the provider", provider_reversal: "Reversed at the provider",
+  dispute: "Disputed by the payer", provider_refund: "Refunded at the provider", provider_reversal: "Reversed at the provider", no_answer: "No final answer from the provider",
 };
 
 type Attempt = {
@@ -59,7 +59,7 @@ export async function postOnlinePayment(tx: Tx, p: { schoolId: number; invoiceId
     values (${p.schoolId}, ${p.invoiceId}, ${p.studentId}, ${receipt}, ${p.amount}, ${p.transfer ?? "online"}, ${p.reference}, 'completed', ${p.gateway}, ${p.key}, ${p.transfer ? p.userId ?? null : null}, ${Boolean(p.transfer)}) returning id`;
   await tx`update invoices set paid = paid + ${p.amount}::numeric, status = case when paid + ${p.amount}::numeric >= amount - discount + fine then 'paid' else 'partial' end where id = ${p.invoiceId}`;
   await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-    values (${p.schoolId}, current_date, ${`${p.transfer ? "Transfer" : "Online"} receipt ${receipt} (${p.gateway})`}, 'in', ${p.amount}, 'bank', 'payment', ${row.id}, ${p.userId ?? null})`;
+    values (${p.schoolId}, school_today(${p.schoolId}), ${`${p.transfer ? "Transfer" : "Online"} receipt ${receipt} (${p.gateway})`}, 'in', ${p.amount}, 'bank', 'payment', ${row.id}, ${p.userId ?? null})`;
   return { id: row.id, receipt };
 }
 
@@ -79,7 +79,7 @@ async function post(tx: Tx, a: Attempt, minor: number, providerRef: string, via:
   if (extra > 0) {
     // The school holds this money, so the bank side of the cash book must show it even though no invoice took it.
     await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type)
-      values (${a.school_id}, current_date, ${`Online payment above the balance, held (${a.gateway} ${a.reference ?? a.id})`}, 'in', ${fromMinorUnits(extra)}, 'bank', 'online_excess')`;
+      values (${a.school_id}, school_today(${a.school_id}), ${`Online payment above the balance, held (${a.gateway} ${a.reference ?? a.id})`}, 'in', ${fromMinorUnits(extra)}, 'bank', 'online_excess')`;
     await raise(tx, a, "excess", fromMinorUnits(extra), `${pkr(minor / 100)} was confirmed, but invoice ${inv?.invoice_no ?? ""} had ${pkr(due / 100)} left to pay.`);
   }
   const body = paid ? `${pkr(applied / 100)} received. Receipt ${paid.receipt}${extra > 0 ? `. ${pkr(extra / 100)} was more than the balance; the accounts office will contact you.` : ""}`
@@ -94,8 +94,27 @@ async function post(tx: Tx, a: Attempt, minor: number, providerRef: string, via:
 
 const attemptColumns = (q: Tx | typeof sql) => q`id, school_id, invoice_id, amount::text, gateway, mode, merchant_id, reference, method, status, payment_id, created_by, provider_ref, settled_on::text, account_id, transfer_ref`;
 
+/**
+ * Runs `fn` inside the school an attempt belongs to. Payments are followed by jobs, provider callbacks and the family's own
+ * pages, so the school always comes from the stored attempt, never from the caller.
+ */
+async function inAttemptSchool<T>(intentId: string, fn: (schoolId: number) => Promise<T>): Promise<T | null> {
+  const [a] = await asWorker(() => sql<{ school_id: number }[]>`select school_id from payment_intents where id = ${intentId}`);
+  return a ? withSchool(a.school_id, () => fn(a.school_id)) : null;
+}
+
+const OPEN = ["created", "processing", "missing"];
+
 /** Applies what a provider said (already authenticated) to an attempt. */
 export async function applyReport(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
+  return (await inAttemptSchool(intentId, async () => {
+    const applied = await applyInSchool(intentId, r, via);
+    if (!OPEN.includes(applied.status)) await sql`update payment_exceptions set status = 'resolved', resolution = 'answered', reason = 'The provider gave a final answer later.', resolved_at = now() where intent_id = ${intentId} and kind = 'no_answer' and status = 'open'`;
+    return applied;
+  })) ?? { status: "missing", reason: "missing" };
+}
+
+async function applyInSchool(intentId: string, r: ProviderReport, via: Via): Promise<Applied> {
   return sql.begin(async (tx): Promise<Applied> => {
     const [a] = await tx<Attempt[]>`select ${attemptColumns(tx)} from payment_intents where id = ${intentId} for update`;
     if (!a) return { status: "missing", reason: "missing" };
@@ -168,13 +187,17 @@ export type Checked = Applied & { problem?: string; checked: boolean };
  * so reloading the page can't flood the provider.
  */
 export async function recheckAttempt(intentId: string, opts: { schoolId?: number; force?: boolean } = {}): Promise<Checked> {
+  return (await inAttemptSchool(intentId, (schoolId) => (opts.schoolId && opts.schoolId !== schoolId ? Promise.resolve(null) : askProvider(intentId, schoolId, Boolean(opts.force))))) ?? { status: "missing", checked: false };
+}
+
+async function askProvider(intentId: string, schoolId: number, force: boolean): Promise<Checked> {
   const [a] = await sql<(Attempt & { check_count: number; overdue: boolean; stale: boolean })[]>`
     update payment_intents set checked_at = now(), check_count = check_count + 1,
       next_check_at = case when status in ('review') or check_count >= ${CHECKS.length} then null
         when status = 'succeeded' then case when settled_on is null then now() + interval '1 day' end
         else now() + make_interval(mins => (${`{${CHECKS.join(",")}}`}::text::int[])[check_count + 1]) end
-    where id = ${intentId} and mode in ('sandbox','live') ${opts.schoolId ? sql`and school_id = ${opts.schoolId}` : sql``}
-      and (${Boolean(opts.force)} or checked_at is null or checked_at < now() - interval '10 seconds')
+    where id = ${intentId} and mode in ('sandbox','live') and school_id = ${schoolId}
+      and (${force} or checked_at is null or checked_at < now() - interval '10 seconds')
     returning ${attemptColumns(sql)}, check_count, expires_at < now() - interval '5 minutes' as overdue, expires_at < now() - interval '1 day' as stale`;
   if (!a) {
     const [now] = await sql<{ status: string }[]>`select status from payment_intents where id = ${intentId}`;
@@ -188,18 +211,30 @@ export async function recheckAttempt(intentId: string, opts: { schoolId?: number
   } catch (e) {
     const message = e instanceof GatewayError ? e.message : "The provider’s answer could not be read.";
     await sql`update payment_intents set provider_message = ${message} where id = ${a.id}`;
+    await lastCheck(a);
     if (e instanceof GatewayError && (e.code === "unreachable" || e.code === "credentials")) await noteProviderAnswer(accountId, e.code, message);
     return { status: a.status, checked: false, problem: message };
   }
   await noteProviderAnswer(accountId, "ok");
   // Past its time and not paid: the family may start again. A late confirmation is still accepted.
   if ((report.state === "not_found" && a.overdue) || (report.state === "pending" && a.stale)) report = { ...report, state: "expired" };
-  return { ...(await applyReport(a.id, report, "status_check")), checked: true };
+  const applied = await applyReport(a.id, report, "status_check");
+  await lastCheck({ ...a, status: applied.status });
+  return { ...applied, checked: true };
+}
+
+/** The automatic checks are used up without a final answer. Money may be behind this attempt, so a person has to look in the provider's portal. */
+async function lastCheck(a: Attempt & { check_count: number }) {
+  if (a.check_count <= CHECKS.length || !["created", "processing"].includes(a.status)) return;
+  await sql.begin(async (tx) => {
+    const [seen] = await tx`select 1 from payment_exceptions where intent_id = ${a.id} and kind = 'no_answer'`;
+    if (!seen) await raise(tx, a, "no_answer", a.amount, `${a.gateway} gave no final answer in ${a.check_count} checks. Look this payment up in the provider’s portal, then ask the provider again under Payment attempts, or close it.`);
+  });
 }
 
 /** Background look at attempts whose next check is due. Runs from the cron routes and after ordinary requests. */
 export async function recheckDue(limit = 20) {
-  const due = await sql<{ id: string }[]>`select id from payment_intents where next_check_at <= now() and mode in ('sandbox','live') order by next_check_at limit ${limit}`;
+  const due = await asWorker(() => sql<{ id: string }[]>`select id from payment_intents where next_check_at <= now() and mode in ('sandbox','live') order by next_check_at limit ${limit}`);
   const seen: Record<string, number> = {};
   for (let i = 0; i < due.length; i += 4) {
     for (const r of await Promise.all(due.slice(i, i + 4).map((d) => recheckAttempt(d.id).catch((): Checked => ({ status: "error", checked: false }))))) {
@@ -300,7 +335,7 @@ export async function postRefund(tx: Tx, refundId: number, schoolId: number, by:
       where id = ${rf.exception_id} returning reference`;
     label = `Refund of money held from ${e?.reference ?? "an online payment"}`;
   }
-  await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${schoolId}, current_date, ${label}, 'out', ${rf.amount}, 'bank', 'refund', ${refundId}, ${by.userId})`;
+  await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by) values (${schoolId}, school_today(${schoolId}), ${label}, 'out', ${rf.amount}, 'bank', 'refund', ${refundId}, ${by.userId})`;
   await tx`insert into notifications (user_id, title, body, link, category)
     select distinct i.created_by, 'Refund sent', ${`${pkr(rf.amount)} has been refunded to the account you paid from.`}, '/notifications', 'fees'
     from payment_intents i left join payment_exceptions e on e.intent_id = i.id where i.created_by is not null and (i.payment_id = ${rf.payment_id} or e.id = ${rf.exception_id})`;
@@ -309,7 +344,7 @@ export async function postRefund(tx: Tx, refundId: number, schoolId: number, by:
 
 export async function reopenInvoice(tx: Tx, invoiceId: number, schoolId: number, amount: number) {
   await tx`update invoices set paid = greatest(paid - ${amount}, 0),
-    status = case when status = 'void' then status when paid - ${amount} <= 0 then (case when due_on < current_date then 'overdue' else 'unpaid' end) else 'partial' end
+    status = case when status = 'void' then status when paid - ${amount} <= 0 then (case when due_on < school_today(${schoolId}) then 'overdue' else 'unpaid' end) else 'partial' end
     where id = ${invoiceId} and school_id = ${schoolId}`;
 }
 
@@ -346,7 +381,7 @@ export async function reverseReceipt(tx: Tx, paymentId: number, schoolId: number
   if (!p) return null;
   if (p.invoice_id) await reopenInvoice(tx, p.invoice_id, schoolId, p.amount);
   await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-    values (${schoolId}, current_date, ${`Reversal of ${p.receipt_no}`}, 'out', ${p.amount}, ${p.method === "cash" ? "cash" : "bank"}, 'reversal', ${p.id}, ${userId})`;
+    values (${schoolId}, school_today(${schoolId}), ${`Reversal of ${p.receipt_no}`}, 'out', ${p.amount}, ${p.method === "cash" ? "cash" : "bank"}, 'reversal', ${p.id}, ${userId})`;
   return p;
 }
 
@@ -357,7 +392,7 @@ export type Resolution = "apply" | "refund" | "post" | "reverse" | "close";
 export const RESOLUTIONS: Record<ExceptionKind, Resolution[]> = {
   excess: ["apply", "refund", "close"], amount_mismatch: ["post", "close"], amount_unconfirmed: ["post", "close"],
   merchant_mismatch: ["close"], currency_mismatch: ["close"], reference_mismatch: ["close"], duplicate_reference: ["post", "close"], unmatched: ["close"],
-  dispute: ["reverse", "close"], provider_refund: ["reverse", "close"], provider_reversal: ["reverse", "close"],
+  dispute: ["reverse", "close"], provider_refund: ["reverse", "close"], provider_reversal: ["reverse", "close"], no_answer: ["close"],
 };
 
 export async function resolveException(id: number, schoolId: number, userId: number, action: Resolution, reason: string): Promise<{ ok: true; note: string } | { ok: false; error: string }> {
@@ -393,7 +428,7 @@ export async function resolveException(id: number, schoolId: number, userId: num
       }
       const used = Math.min(held, due), left = Math.round((held - used) * 100) / 100;
       await tx`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-        values (${schoolId}, current_date, ${`Held online money used for ${receipts.join(", ")}`}, 'out', ${used}, 'bank', 'online_excess', ${id}, ${userId})`;
+        values (${schoolId}, school_today(${schoolId}), ${`Held online money used for ${receipts.join(", ")}`}, 'out', ${used}, 'bank', 'online_excess', ${id}, ${userId})`;
       await close(`applied:${receipts.join(",")}`);
       if (left > 0) await tx`insert into payment_exceptions (school_id, intent_id, kind, amount, provider, reference, detail) values (${schoolId}, ${a.id}, 'excess', ${left}, ${a.gateway}, ${e.reference}, ${`Left over after ${receipts.join(", ")}.`})`;
       note = `Posted as ${receipts.join(", ")}.${left > 0 ? ` ${pkr(left)} is still held.` : ""}`;

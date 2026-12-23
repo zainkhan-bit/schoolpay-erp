@@ -1,0 +1,110 @@
+# Capacity, limits and load tests
+
+## The way of a request
+
+| Step | On Vercel (live) | On your own machine (`npm run start:cluster`) |
+| --- | --- | --- |
+| 1. Door | Vercel's network ends HTTPS and picks a function instance | Your reverse proxy ends HTTPS. Node's cluster gives each connection to a worker |
+| 2. App | Next.js functions in Mumbai (`bom1` in `vercel.json`). Instances start and stop by themselves | One worker per CPU core (`WEB_CONCURRENCY`) |
+| 3. Database | Supabase's transaction pooler (port 6543), then PostgreSQL in Mumbai | PostgreSQL directly |
+
+Nothing that has to last is kept in an app process. Sessions, rate limits, payment attempts, jobs and quarantined files are rows in the database, so any instance can answer any request.
+Jobs and payment callbacks may run in several instances at once: each row is claimed with a lock, and receipts and provider events are unique.
+
+**In the repository:** region, scheduled jobs, pool size, time limits, the cluster and its worker replacement.
+**On the hosting platform, checked read-only on 22 December 2026:** Supabase runs PostgreSQL 17 in Mumbai on the *Free* plan: 60 connections, 200 pooler clients, up to 0.5 GB memory, 500 MB database (53 MB used).
+**Not verified:** Vercel's plan, instance limit and Fluid Compute setting. Look in the dashboard. Functions in more than one region need Vercel Pro; the database is in one region anyway.
+**Set by Vercel:** a request or answer of at most 4.5 MB, and at most 300 seconds per function on Hobby.
+
+## Connection budget
+
+| Who | Connections |
+| --- | --- |
+| One Vercel instance | 5 (`DB_POOL_MAX`), closed after 5 idle seconds |
+| One cluster | 40 for all workers together (`DB_POOL_BUDGET`), 3 to 10 each |
+| Scheduled jobs | none of their own: they are requests to the website |
+| Backup worker, scan worker, monitor setup | 1 or 2 each, directly |
+
+With 200 pooler clients, 40 busy Vercel instances fit (40 × 5). Alerts start at 80% of the database's connections. For more, raise the Supabase compute size first and `DB_POOL_MAX` last.
+
+| Limit | Value | Setting |
+| --- | --- | --- |
+| One statement on a page | 15 s | `DB_STATEMENT_MS` |
+| One statement in a job or export | 50 s | |
+| Waiting for a lock | 10 s | |
+| Waiting for a free connection | 8 s | `DB_WAIT_MS` |
+| Exports and batch work per process | 2 at once, 20 waiting for up to 15 s | `HEAVY_AT_ONCE` |
+
+## When it is busy
+
+* A page that gets no connection in time says "SchoolPay is very busy" with a button to try again. It doesn't hang.
+* Exports, PDFs, invoice runs and imports share two places per process, so registers and fee collection keep connections. A 23rd export at the same time is told to try later.
+* A payment keeps its form token. Pressing again, or sending the request again after a fault, gives the same receipt.
+* A provider's callback that finds no room gets `503` and is sent again by the provider. The attempt stays pending, and the recheck job asks the provider as well.
+
+## What happens when a part fails
+
+`e2e/multi-instance.spec.ts` stops a worker under traffic. A new one answered after 0.4 to 1.9 seconds and sessions went on. Of 340 to 786 requests, 2 to 5 failed: those the dying worker had in hand.
+Ten repeats of one payment posted once. After a lock on the whole database was released, the site answered within 0.1 seconds.
+
+**This covers the loss of one worker on one machine.** Loss of the machine, the database host or the region was not tested. On Vercel, instances are replaced by Vercel. The database has one host, and losing it means a restore ([RELEASES_AND_RECOVERY.md](RELEASES_AND_RECOVERY.md)).
+
+## Load tests
+
+```
+npm run build:e2e
+DATABASE_URL=<owner, local, empty> npm run db:migrate          # then db:seed and scripts/load-seed.mjs [schools=10] [students=810]
+DATABASE_URL=<schoolpay_app, local> PORT=3200 WEB_CONCURRENCY=3 RATE_LIMITS=off npm run start:cluster
+DATABASE_URL=<owner, local> npm run load-test -- <attendance|fees|results|mixed> <sessions> <seconds> <seconds between clicks> <arrival seconds>
+```
+
+Each session is a different person who opens a page, waits, and does the next thing. Teachers save a whole register, cashiers take a payment (one in five presses twice), parents read, and in *mixed* office staff export lists while the scheduled jobs run.
+Afterwards the script compares every register and every payment with the database. It refuses to run against anything but this computer.
+
+**A run passes when** 95% of reads take at most 2 s, 95% of writes at most 3 s, fewer than 1% fail, and at most 80% of the connections are used. It stops when 10% fail. These were fixed before the first run.
+
+### Measured on 22 December 2026
+
+One computer with 4 cores and 15 GB, shared by 3 app workers, PostgreSQL 16 (97 usable connections) and the load script.
+Data: 10 invented schools plus the demo school, **9,348 students**, 52,344 invoices, 43,893 payments, 532,141 attendance marks, 68,568 exam marks (213 MB).
+
+Everybody clicks **every 3 seconds** and arrives within 10 seconds. Times are p50 / p95 in milliseconds.
+
+| Sessions | Attendance morning | Fee due day | Results day (reads only) | Mixed |
+| --- | --- | --- | --- | --- |
+| 10 | 3/s · read 41/117 · write 62/111 | 3/s · 25/55 · 22/50 | 2/s · 28/55 | 3/s · 30/44 · 29/62 |
+| 50 | 14/s · 36/62 · 66/129 | 12/s · 30/73 · 19/34 | 13/s · 26/47 | 12/s · 30/50 · 30/67 |
+| 100 | 26/s · 43/128 · 76/192 | 25/s · 36/110 · 23/46 | 26/s · 26/49 | 25/s · 28/57 · 23/79 |
+| 200 | 50/s · 61/231 · 110/462 | 49/s · 29/82 · 19/73 | 51/s · 46/193 | 47/s · 34/111 · 47/238 |
+| **300** | **64/s · 680/1134 · 1743/2628** | **69/s · 70/609 · 35/357** | **73/s · 106/804** | **71/s · 83/554 · 89/1025** |
+| 500 | *failed*: 65/s · 2661/4045 · 8291/9254 | *failed*: 87/s · 1372/2458 · 878/1807 | *failed*: 87/s · 1595/2726 | *failed*: 83/s · 1462/2258 · 1226/4972 |
+
+| Other runs | Result |
+| --- | --- |
+| 500 sessions, a click every **10 seconds** | All four passed: 35 to 42/s, reads p95 56 to 136 ms, writes p95 32 to 261 ms |
+| Sustained: 300 sessions, mixed, 100 seconds | Passed: 91/s, reads 79/393, writes 56/306, CPU 74%, memory steady near 490 MB per worker |
+| Spike: 500 sessions within 1 second | Over the limits (reads p95 4.7 s, writes 4.9 s), no failed request. The next run with 100 sessions was normal again |
+
+No request failed in any run of this table, at most 34 of 97 connections were used, no message was left waiting, and every register, invoice balance and payment was right, with no double entries.
+
+**The highest load that met the limits: 300 active people clicking every 3 seconds, or 500 clicking every 10 seconds.** That is about 70 to 90 requests per second.
+
+**First bottleneck.** With 200 teachers, the attendance page failed the limits (reads p95 3.0 s): one query ran two permission functions for every section of the school, 62 ms each time. It now finds the few possible sections first. The same run afterwards: reads p95 231 ms, writes 462 ms.
+The next limit is the processor, shared here by the app, the database and the load script. More workers or connections didn't help on 4 cores.
+
+### Everything together
+
+`node scripts/combined-rehearsal.mjs` runs the real cluster, monitor and load test on one local copy; only GitHub is a stand-in. 200 mixed sessions for 80 seconds, and after 20 seconds the results page was broken on purpose:
+
+| | Result on 22 December 2026 |
+| --- | --- |
+| Alert | One, 13.9 s after the page broke, with a round every 5 s (10 s of that is the second try). `/api/health` stayed 200 |
+| Recovery | Reported 9.7 s after the repair |
+| Failed requests | 175 of about 4,800: only the results page and the student list, which reads the same column. The alert for the error rate stays open until 15 minutes have passed |
+| Everything else | 60/s, reads p95 336 ms, writes p95 585 ms |
+| Books | 70 registers and 242 payments right, no wrong invoice, no repeated receipt, nothing in another school |
+
+In production the monitor runs every 5 minutes, so an alert can take that much longer. The uptime service on `/api/health` is faster for a full outage.
+
+**What these numbers don't say.** They hold for this computer and this data. The live site has more app instances but a much smaller database (0.5 GB memory, shared processor), so its capacity is still unknown.
+Measure it on a staging project with the same Supabase size before promising a number. Never run the script against the live site.

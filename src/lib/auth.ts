@@ -1,15 +1,16 @@
 import "server-only";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { sql } from "./db";
+import { asAuth, hashToken, SESSION_COOKIE, sql } from "./db";
+
+export { hashToken, SESSION_COOKIE };
 import { kickDeliveries } from "./delivery";
 import { roleConfig, type Role } from "./roles";
 import { effectiveSubscription, type SubscriptionState } from "./subscription-core";
 
-export const SESSION_COOKIE = "sp_session";
 const SESSION_DAYS = 7;
 export const MAX_FAILED_LOGINS = 5;
 
@@ -29,8 +30,6 @@ export type SessionUser = {
   readOnly: boolean;
 };
 
-export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
-
 export async function hashPassword(pw: string) {
   return bcrypt.hash(pw, 10);
 }
@@ -49,10 +48,10 @@ async function requestMeta() {
 export async function createSession(userId: number) {
   const token = randomBytes(32).toString("hex");
   const { ua, ip } = await requestMeta();
-  await sql`
+  await asAuth(() => sql`
     insert into sessions (id, user_id, user_agent, ip, expires_at)
-    values (${hashToken(token)}, ${userId}, ${ua}, ${ip}, now() + ${SESSION_DAYS + " days"}::interval)`;
-  await sql`update users set last_login_at = now(), failed_logins = 0 where id = ${userId}`;
+    values (${hashToken(token)}, ${userId}, ${ua}, ${ip}, now() + ${SESSION_DAYS + " days"}::interval)`);
+  await asAuth(() => sql`update users set last_login_at = now(), failed_logins = 0 where id = ${userId}`);
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -68,7 +67,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const id = hashToken(token);
-  const [row] = await sql<
+  const [row] = await asAuth(() => sql<
     { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; renews_on: string | null; grace_days: number | null; school_status: string | null; stale: boolean }[]
   >`
     select u.id, u.name, u.email, u.role, u.school_id, s.name as school_name, u.locale,
@@ -81,10 +80,10 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     left join subscription_plans sp on sp.id = sub.plan_id
     left join school_settings ss on ss.school_id = u.school_id and ss.key = 'security'
     where se.id = ${id} and se.expires_at > now() and u.status = 'active' and (u.access_expires_on is null or u.access_expires_on >= current_date) and coalesce(s.status, 'active') <> 'suspended'
-      and (ss.value->>'sessionTimeoutMinutes' is null or se.last_seen_at > now() - make_interval(mins => (ss.value->>'sessionTimeoutMinutes')::int))`;
+      and (ss.value->>'sessionTimeoutMinutes' is null or se.last_seen_at > now() - make_interval(mins => (ss.value->>'sessionTimeoutMinutes')::int))`);
   if (!row) return null;
   // touch at most once a minute, and only spend the round trip when it is due
-  if (row.stale) await sql`update sessions set last_seen_at = now() where id = ${id}`;
+  if (row.stale) await asAuth(() => sql`update sessions set last_seen_at = now() where id = ${id}`);
   // send queued email and WhatsApp alerts once this response is out
   await kickDeliveries().catch(() => {});
   return {
@@ -118,17 +117,22 @@ export async function requireUser(roles?: Role[]): Promise<SessionUser> {
  * individual action can forget the check. Reading and exporting keep working; nothing is deleted.
  * Billing actions pass `allowLapsed` so the school can renew.
  */
+/** A form being sent: by the page's JavaScript (its own header), or by the browser itself before that has loaded. */
+async function sendsForm() {
+  const h = await headers();
+  return h.has("next-action") || /^(multipart\/form-data|application\/x-www-form-urlencoded)/i.test(h.get("content-type") ?? "");
+}
 export async function requireSchoolUser(roles?: Role[], opts: { allowLapsed?: boolean } = {}) {
   const user = await requireUser(roles);
   if (!user.schoolId) redirect(roleConfig[user.role].home);
-  if (user.readOnly && !opts.allowLapsed && (await headers()).has("next-action")) redirect("/subscription-lapsed");
+  if (user.readOnly && !opts.allowLapsed && (await sendsForm())) redirect("/subscription-lapsed");
   return user as SessionUser & { schoolId: number };
 }
 
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) await sql`delete from sessions where id = ${hashToken(token)}`;
+  if (token) await asAuth(() => sql`delete from sessions where id = ${hashToken(token)}`);
   jar.delete(SESSION_COOKIE);
 }
 
@@ -145,7 +149,9 @@ export async function createToken(userId: number, kind: TokenKind, minutes: numb
 
 export type TokenCheck = { ok: true; userId: number; tokenId: number } | { ok: false; reason: "invalid" | "expired" | "used" | "too_many" };
 
-export async function checkToken(kind: TokenKind, token: string, userId?: number): Promise<TokenCheck> {
+export const checkToken = (kind: TokenKind, token: string, userId?: number) => asAuth(() => findToken(kind, token, userId));
+
+async function findToken(kind: TokenKind, token: string, userId?: number): Promise<TokenCheck> {
   const rows = await sql<{ id: number; user_id: number; expires_at: Date; used_at: Date | null; attempts: number }[]>`
     select id, user_id, expires_at, used_at, attempts from auth_tokens
     where kind = ${kind} and token = ${hashToken(token)} ${userId ? sql`and user_id = ${userId}` : sql``}
@@ -168,7 +174,7 @@ export async function checkToken(kind: TokenKind, token: string, userId?: number
 }
 
 export async function consumeToken(tokenId: number) {
-  await sql`update auth_tokens set used_at = now() where id = ${tokenId}`;
+  await asAuth(() => sql`update auth_tokens set used_at = now() where id = ${tokenId}`);
 }
 
 /** Write an audit-log entry for the current user. */

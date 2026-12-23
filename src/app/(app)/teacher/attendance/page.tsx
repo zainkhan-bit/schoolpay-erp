@@ -29,7 +29,7 @@ export default async function TeacherAttendance({ searchParams }: PageProps<"/te
   const leaves = await sql<{ id: number; student: string; section: string; from_date: string; to_date: string; reason: string; parent: string | null }[]>`
     select l.id, s.full_name as student, c.name || se.name as section, l.from_date::text, l.to_date::text, l.reason, u.name as parent
     from student_leave l join students s on s.id = l.student_id join sections se on se.id = s.section_id join classes c on c.id = se.class_id
-    left join users u on u.id = l.requested_by where l.status = 'pending' and l.school_id = ${user.schoolId} and ${t.employeeId} in (section_teacher_on(se.id, ${today}), standing_teacher_on(se.id, ${today})) order by l.from_date`;
+    left join users u on u.id = l.requested_by where l.status = 'pending' and l.school_id = ${user.schoolId} and case when se.id in ${sql(sections.map((x) => x.id))} then ${t.employeeId} in (section_teacher_on(se.id, ${today}), standing_teacher_on(se.id, ${today})) else false end order by l.from_date`;
   return (
     <>
       <PageHeader title="Class attendance" subtitle={`${section.label} · ${longDate(onDate + "T12:00:00")}`} />

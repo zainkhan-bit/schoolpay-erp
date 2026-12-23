@@ -1,5 +1,5 @@
 import "server-only";
-import { sql } from "./db";
+import { sql, withSchool } from "./db";
 import { callbackGateways } from "./payment-accounts";
 import { REAL_PROVIDERS, type PaymentGateway, type ProviderReport } from "./gateways";
 
@@ -13,6 +13,11 @@ export async function readCallback(req: Request, params: { provider: string; sch
   const provider = REAL_PROVIDERS.find((p) => p.toLowerCase() === params.provider);
   const schoolId = /^\d{1,9}$/.test(params.school) ? Number(params.school) : 0;
   if (!provider || !schoolId) return { ok: false, status: 404 };
+  // The address only says which school's keys to try. Nothing is trusted until one of them has verified the signature.
+  return withSchool(schoolId, () => verifyFor(schoolId, provider, req, source));
+}
+
+async function verifyFor(schoolId: number, provider: (typeof REAL_PROVIDERS)[number], req: Request, source: "ipn" | "return"): ReturnType<typeof readCallback> {
   const gateways = await callbackGateways(schoolId, provider);
   if (!gateways.length) return { ok: false, status: 404 };
   const body = await req.text();

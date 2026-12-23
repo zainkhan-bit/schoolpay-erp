@@ -91,7 +91,7 @@ export async function returnLoan(loanId: number, form: FormData) {
   await sql`update books set available = least(copies, available + 1) where id = ${l.book_id}`;
   if (l.fine > 0 && form.get("fine_paid") === "on") {
     await sql`insert into cash_book (school_id, entry_date, description, direction, amount, account, ref_type, ref_id, created_by)
-      values (${user.schoolId}, current_date, ${`Library fine · ${l.title}`}, 'in', ${l.fine}, 'cash', 'library_fine', ${l.id}, ${user.id})`;
+      values (${user.schoolId}, school_today(${user.schoolId}), ${`Library fine · ${l.title}`}, 'in', ${l.fine}, 'cash', 'library_fine', ${l.id}, ${user.id})`;
   }
   await audit(user, "library.book_returned", "book_loan", l.id, { fine: l.fine });
   revalidatePath("/library");

@@ -10,7 +10,7 @@ export type TenantRow = {
 export async function listTenants() {
   return sql<TenantRow[]>`
     select s.id, s.name, s.city, s.status, s.sync_status, s.created_at::text, p.name as plan, sub.status as sub_status, sub.renews_on::text, sub.amount::float, sub.billing_cycle,
-      (select count(*) from students st where st.school_id = s.id and st.status = 'active')::int as students,
+      (select n.students from school_counts(s.id) n) as students,
       (select count(*) from users u where u.school_id = s.id and u.role not in ('parent','student'))::int as staff,
       (select count(*) from platform_invoices pi where pi.school_id = s.id and pi.status = 'overdue')::int as overdue,
       (select max(u.last_login_at)::text from users u where u.school_id = s.id) as last_login

@@ -6,12 +6,15 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Field, FieldGrid } from "@/components/ui/field";
-import { FormField, Input, Notice, Select, Textarea } from "@/components/ui/form";
+import { FormField, Notice, Select, Textarea } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
 import { rateTicket, replyTicket, setTicketStatus } from "@/lib/actions/support";
 import { TICKET_CATEGORIES } from "@/lib/support-categories";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { UploadLink } from "@/components/features/upload-link";
+import { FileInput } from "@/components/ui/file-input";
+import { MAX_DOCUMENT, type UploadStatus } from "@/lib/upload-rules";
 import { dateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Support ticket · School Pay" };
@@ -26,10 +29,10 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
     where t.id = ${id} and (${user.role === "super_admin"} or t.user_id = ${user.id} or (${user.role === "school_admin"} and t.school_id = ${user.schoolId ?? 0}))`;
   if (!t) notFound();
   const replies = await sql<{ id: number; body: string; attachment_name: string; created_at: string; name: string | null; staff: boolean }[]>`
-    select r.id, r.body, r.attachment_name, r.created_at::text, u.name, u.role = 'super_admin' as staff from support_replies r left join users u on u.id = r.user_id where r.ticket_id = ${t.id} order by r.created_at`;
-  const files = await sql<{ id: number; reply_id: number | null; name: string }[]>`select id, reply_id, name from support_attachments where ticket_id = ${t.id}`;
+    select r.id, r.body, r.attachment_name, r.created_at::text, coalesce(u.name, 'School Pay support') as name, coalesce(u.role = 'super_admin', true) as staff from support_replies r left join users u on u.id = r.user_id where r.ticket_id = ${t.id} order by r.created_at`;
+  const files = await sql<{ id: number; reply_id: number | null; name: string; status: UploadStatus | null; removed: boolean }[]>`select a.id, a.reply_id, a.name, u.status, u.removed_at is not null as removed from support_attachments a left join uploads u on u.id = a.upload_id where a.ticket_id = ${t.id}`;
   const download = (replyId: number | null) => files.filter((file) => file.reply_id === replyId).map((file) =>
-    <a key={file.id} className="block text-xs font-bold text-brand underline" href={`/support/${t.id}/files/${file.id}`}>{file.name}</a>);
+    <p key={file.id} className="mt-2 text-xs"><UploadLink href={`/support/${t.id}/files/${file.id}`} name={file.name} status={file.status} removed={file.removed} /></p>);
   const ref = `SUP-${String(t.id).padStart(4, "0")}`;
   const closed = t.status === "resolved" || t.status === "closed";
   const mine = t.user_id === user.id;
@@ -57,7 +60,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/s
               <CardHeader title="Reply" subtitle="Avoid passwords and sensitive student data" />
               <form action={replyTicket.bind(null, t.id)} className="mt-4 space-y-4">
                 <FormField label="Reply" name="body"><Textarea id="body" name="body" rows={4} required placeholder="Enter reply" /></FormField>
-                <FormField label="Attachment" name="attachment" hint="(optional file)"><Input id="attachment" name="attachment" type="file" accept="application/pdf,image/jpeg,image/png" className="py-2" /></FormField>
+                <FormField label="Attachment" name="attachment" hint="(optional file)"><FileInput id="attachment" name="attachment" maxEach={MAX_DOCUMENT} accept="application/pdf,image/jpeg,image/png" className="py-2" /></FormField>
                 <SubmitButton>Send reply</SubmitButton>
               </form>
             </Card>

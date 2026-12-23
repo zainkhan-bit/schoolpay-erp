@@ -9,12 +9,12 @@ import { getSetting } from "./settings";
  */
 export async function applyLateFees(schoolId: number) {
   const fees = await getSetting(schoolId, "fees");
-  await sql`update invoices set status = 'overdue' where school_id = ${schoolId} and status in ('unpaid','partial') and due_on < current_date`;
+  await sql`update invoices set status = 'overdue' where school_id = ${schoolId} and status in ('unpaid','partial') and due_on < school_today(${schoolId})`;
   if (!(fees.lateFee > 0)) return 0;
   const r = await sql`
     update invoices set fine = fine + ${fees.lateFee}, fine_applied_at = now()
     where school_id = ${schoolId} and status = 'overdue' and fine_applied_at is null
-      and due_on + ${fees.lateFeeGraceDays}::int < current_date and amount - discount + fine - paid > 0
+      and due_on + ${fees.lateFeeGraceDays}::int < school_today(${schoolId}) and amount - discount + fine - paid > 0
     returning id`;
   return r.count;
 }

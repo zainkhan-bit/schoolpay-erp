@@ -1,3 +1,4 @@
+import { bounded } from "@/lib/bounded";
 import { audit, getUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { sql } from "@/lib/db";
@@ -5,7 +6,7 @@ import { parseIds } from "@/lib/ids";
 import { exportStudents, readStudentFilter, type StudentExportRow } from "@/lib/queries/students";
 
 /** CSV of the ticked students (ids=1,2,3), or of everyone matching the directory's filters. Scoped to the admin's own school. */
-export async function GET(req: Request) {
+export const GET = bounded(async (req: Request) => {
   const user = await getUser();
   if (!user?.schoolId || user.role !== "school_admin") return new Response("Forbidden", { status: 403 });
   const search = new URL(req.url).searchParams;
@@ -33,4 +34,4 @@ export async function GET(req: Request) {
     rows.map((r) => [r.admission_no, r.full_name, r.gender, r.date_of_birth, r.class_label, r.roll_no, r.status, r.guardian_name, r.guardian_phone, r.guardian_email, r.admitted_on]),
   );
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="students-${new Date().toISOString().slice(0, 10)}.csv"`, "cache-control": "no-store" } });
-}
+});

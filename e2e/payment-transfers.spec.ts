@@ -68,6 +68,8 @@ test("a bank transfer is submitted with proof, waits for an accountant, and post
   await desk.goto(QUEUE);
   await expect(item(desk, "FT-1001")).toContainText("Test Bank");
   await expect(item(desk, "FT-1001")).toContainText("PKR 4,500 left to pay");
+  // The proof opens once the malware scan has found it clean.
+  await expect.poll(async () => (await desk.request.get(`/accountant/reconciliation/proof/${sent.id}`)).status()).toBe(200);
   const proof = await desk.request.get(`/accountant/reconciliation/proof/${sent.id}`);
   expect([proof.status(), proof.headers()["content-disposition"].startsWith("attachment"), (await proof.body()).equals(PNG)]).toEqual([200, true, true]);
   // Two tabs confirm at the same moment.
@@ -105,6 +107,7 @@ test("a wallet transfer is rejected with a reason the family can read, then sent
   expect(await a.state(inv.id)).toMatchObject({ status: "unpaid", payments: [], attempts: [{ status: "failed" }] });
   await chooseTransfer(family, inv.no, "JazzCash Wallet Transfer");
   await submit(family, "WAL-2002");
+  await expect(family.getByRole("heading", { name: "Transfer awaiting verification" })).toBeVisible();
   await confirm(desk, "WAL-2002");
   await expect(desk.getByText(/Transfer confirmed\. Receipt RCPT-/)).toBeVisible();
   expect(await a.state(inv.id)).toMatchObject({ status: "paid", paid: 2000, payments: [{ reference: "WAL-2002" }] });
@@ -255,6 +258,7 @@ test("a transfer to an account the school has since disabled can still be report
   await family.reload();
   await expect(family.getByText("The school no longer uses this account")).toBeVisible();
   await submit(family, "WAL-7001");
+  await expect.poll(async () => (await attempt(inv.id)).transfer_ref).toBe("WAL-7001"); // saved before the accountant looks
   await confirm(desk, "WAL-7001", 900);
   await expect(desk.getByText("Transfer confirmed")).toBeVisible();
   expect(await attempt(inv.id)).toMatchObject({ status: "succeeded", account_id: walletId });

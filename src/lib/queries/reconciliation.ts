@@ -1,4 +1,5 @@
 import "server-only";
+import type { UploadStatus } from "../upload-rules";
 import { sql } from "../db";
 import { JAZZCASH_METHODS } from "../gateways/jazzcash";
 import type { ExceptionKind } from "../online-payments";
@@ -98,14 +99,14 @@ export async function reconExceptions(schoolId: number, f: ReconFilter, page = 1
 
 export type TransferRow = {
   id: string; reference: string; gateway: string; account: string | null; method: string; amount: number; confirmed_amount: number | null; status: string; created_at: string; sent_at: string; transfer_ref: string; transferred_on: string;
-  settled_on: string | null; provider_message: string; verified_at: string | null; verifier: string | null; payer: string | null; proof: string | null; invoice_no: string; balance: number; student: string; admission_no: string; receipt_no: string | null;
+  settled_on: string | null; provider_message: string; verified_at: string | null; verifier: string | null; payer: string | null; proof: string | null; proof_status: UploadStatus | null; proof_removed: boolean; invoice_no: string; balance: number; student: string; admission_no: string; receipt_no: string | null;
   matches: { label: string; posted: boolean }[]; count: number;
 };
 /** Transfers families say they made. Oldest first while they wait, newest first once decided. */
 export async function reconTransfers(schoolId: number, f: ReconFilter, page = 1, pageSize = 50) {
   return sql<TransferRow[]>`
     select a.id, a.reference, a.gateway, nullif(a.account_label, '') as account, a.method, a.amount, a.confirmed_amount, a.status, a.created_at::text, a.sent_at::text, a.transfer_ref, a.transferred_on::text, a.settled_on::text, a.provider_message,
-      a.verified_at::text, v.name as verifier, u.name as payer, f.name as proof, i.invoice_no, s.full_name as student, s.admission_no, p.receipt_no, count(*) over ()::int as count,
+      a.verified_at::text, v.name as verifier, u.name as payer, f.name as proof, fu.status as proof_status, fu.removed_at is not null as proof_removed, i.invoice_no, s.full_name as student, s.admission_no, p.receipt_no, count(*) over ()::int as count,
       case when i.status in ('unpaid','partial','overdue') then greatest(i.amount - i.discount + i.fine - i.paid, 0) else 0 end as balance,
       coalesce((select json_agg(json_build_object('label', m.label, 'posted', m.posted)) from (
         select coalesce(mp.receipt_no, m.reference) as label, m.status = 'succeeded' as posted from payment_intents m left join payments mp on mp.id = m.payment_id
@@ -114,7 +115,7 @@ export async function reconTransfers(schoolId: number, f: ReconFilter, page = 1,
           and upper(regexp_replace(o.reference, '[^A-Za-z0-9]', '', 'g')) = a.transfer_key
           and not exists (select 1 from payment_intents x where x.payment_id = o.id and x.transfer_key = a.transfer_key) limit 5) m), '[]'::json) as matches
     from payment_intents a join invoices i on i.id = a.invoice_id join students s on s.id = i.student_id left join payments p on p.id = a.payment_id left join users v on v.id = a.verified_by left join users u on u.id = a.created_by
-      left join payment_proofs f on f.intent_id = a.id
+      left join payment_proofs f on f.intent_id = a.id left join uploads fu on fu.id = f.upload_id
     where a.school_id = ${schoolId} and a.mode = 'manual' and a.status = ${f.state ?? "processing"} ${timeIn(sql`a.sent_at`, f.range)}
       ${f.provider ? sql`and a.gateway = ${f.provider}` : sql``} ${f.method ? sql`and a.method = ${f.method}` : sql``}
       ${f.student ? sql`and (s.full_name ilike ${like(f.student)} or s.admission_no ilike ${like(f.student)})` : sql``}
@@ -124,9 +125,10 @@ export async function reconTransfers(schoolId: number, f: ReconFilter, page = 1,
 }
 
 export async function reconCounts(schoolId: number) {
-  const [c] = await sql<{ exceptions: number; open_attempts: number; transfers: number; refunds: number; held: number }[]>`
+  const [c] = await sql<{ exceptions: number; open_attempts: number; transfers: number; refunds: number; held: number; late: number }[]>`
     select (select count(*) from payment_exceptions where school_id = ${schoolId} and status = 'open')::int as exceptions,
       (select count(*) from payment_intents where school_id = ${schoolId} and mode in ('sandbox','live') and status in ('processing','review'))::int as open_attempts,
+      (select count(*) from payment_intents where school_id = ${schoolId} and mode in ('sandbox','live') and status in ('created','processing') and next_check_at < now() - interval '30 minutes')::int as late,
       (select count(*) from payment_intents where school_id = ${schoolId} and mode = 'manual' and status = 'processing')::int as transfers,
       (select count(*) from refunds where school_id = ${schoolId} and (status = 'pending' or (status = 'approved' and provider_status <> '')))::int as refunds,
       (select coalesce(sum(amount), 0) from payment_exceptions where school_id = ${schoolId} and status = 'open' and kind = 'excess') as held`;

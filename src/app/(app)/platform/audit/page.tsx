@@ -10,7 +10,8 @@ import { Pager } from "@/components/ui/pager";
 import { StatCard } from "@/components/ui/stat";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { dateTime, num } from "@/lib/format";
+import { ago, dateTime, num } from "@/lib/format";
+import { serviceChecks } from "@/lib/monitor";
 import { platformHealth } from "@/lib/queries/platform";
 import { auditFilter } from "./filter";
 import { FilterForm } from "@/components/ui/filter-form";
@@ -38,11 +39,14 @@ export default async function PlatformAudit({ searchParams }: PageProps<"/platfo
         (select count(*) from users where status = 'locked')::int as locked,
         (select count(*) from audit_log a join users u on u.id = a.user_id where u.role = 'super_admin' and a.action like 'auth.login%' and a.created_at > now() - interval '7 days')::int as privileged`,
   ]);
+  const [checks, failures] = await Promise.all([serviceChecks(), sql<{ at: string; route: string; name: string; code: string; reference: string }[]>`
+    select at::text, route, name, code, coalesce(nullif(digest, ''), request_id) as reference from app_errors order by at desc limit 8`]);
   const services: [string, boolean, string][] = [
     ["Database", health.dbMs < 500, `${health.dbMs} ms · ${health.db_size}`],
     ["Web app", true, "Serving requests"],
     ["Notification queue", health.queued_jobs === 0, health.queued_jobs ? `${health.queued_jobs} jobs waiting` : "No backlog"],
     ["Message delivery", health.failed_jobs === 0, health.failed_jobs ? `${health.failed_jobs} sends with failures` : "All delivered"],
+    ...checks.map((c): [string, boolean, string] => [c.label, c.ok, `${c.detail}${c.since ? ` · ${c.key.startsWith("job-") ? "last run" : "since"} ${ago(c.since)}` : ""}`]),
     ["Sessions", true, `${num(health.sessions)} active`],
     ["Security", health.alerts === 0, health.alerts ? `${health.alerts} critical events (7 days)` : "No critical events"],
   ];
@@ -77,6 +81,13 @@ export default async function PlatformAudit({ searchParams }: PageProps<"/platfo
             <CardHeader title="Service health" subtitle="Database, queues and sessions" action={<Badge tone={services.every((s) => s[1]) ? "mint" : "amber"}>{services.filter((s) => s[1]).length} / {services.length}</Badge>} />
             <ul className="mt-3 divide-y divide-line">
               {services.map(([name, ok, note]) => <li key={name} className="flex items-center justify-between py-2 text-[12px]"><span className="font-bold text-ink">{name}</span><span className="flex items-center gap-2 text-muted">{note}<StatusBadge status={ok ? "healthy" : "degraded"} /></span></li>)}
+            </ul>
+          </Card>
+          <Card className="p-6">
+            <CardHeader title="Failed requests" subtitle="Latest first. The reference is what the person saw" />
+            <ul className="mt-3 divide-y divide-line text-[12px]">
+              {!failures.length && <li className="py-2 text-muted">None recorded.</li>}
+              {failures.map((f, i) => <li key={i} className="py-2"><p className="font-bold break-all text-ink">{f.route}</p><p className="break-all text-muted">{ago(f.at)} · {f.name} {f.code} · <span className="font-mono">{f.reference}</span></p></li>)}
             </ul>
           </Card>
           <Card className="p-6">
