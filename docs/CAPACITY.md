@@ -92,6 +92,19 @@ No request failed in any run of this table, at most 34 of 97 connections were us
 **First bottleneck.** With 200 teachers, the attendance page failed the limits (reads p95 3.0 s): one query ran two permission functions for every section of the school, 62 ms each time. It now finds the few possible sections first. The same run afterwards: reads p95 231 ms, writes 462 ms.
 The next limit is the processor, shared here by the app, the database and the load script. More workers or connections didn't help on 4 cores.
 
+### 100 schools, measured on 23 December 2026
+
+The same computer, 100 invented schools with **21,248 students**, 1.2 million attendance marks and isolation on. The answers to "whose child is this" and "who has this class today" were planned again by PostgreSQL in every statement. Migration 0050 keeps the plans. Same data and same load, reads and writes as p50 / p95 in milliseconds:
+
+| Mixed and attendance | Before 0050 | After 0050 |
+| --- | --- | --- |
+| Mixed, 200 sessions | 84/535 · 100/1150 | 37/197 · 38/269 |
+| Mixed, 300 sessions | *failed*: 302/1473 · 655/3452 | 127/1026 · 370/2510 |
+| Attendance morning, 300 sessions | 283/1005 · 802/2752 | 89/629 · 135/1108 |
+
+With 0050 and 300 sessions, fee due day gave 44/532 · 29/419 and results day 47/360. No request failed and every register and payment was right.
+What is left is mostly the app rendering pages, so the next step up is more app instances.
+
 ### Everything together
 
 `node scripts/combined-rehearsal.mjs` runs the real cluster, monitor and load test on one local copy; only GitHub is a stand-in. 200 mixed sessions for 80 seconds, and after 20 seconds the results page was broken on purpose:
