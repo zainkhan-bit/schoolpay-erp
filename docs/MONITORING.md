@@ -5,7 +5,7 @@ Three layers, from the simplest to the most detailed.
 | Layer | Watches | Works while SchoolPay is down |
 | --- | --- | --- |
 | **Uptime monitor** on `GET /api/health` (any service, every minute) | Hosting, app and database | yes |
-| **`scripts/monitor.mjs`**, run by GitHub Actions every 5 minutes or by any machine with `--every 60` | The above, signing in, three pages, scheduled jobs, backlogs, backups, errors, database load | yes |
+| **`scripts/monitor.mjs`**, run by GitHub Actions or by any machine with `--every 60` | The above, signing in, three pages, scheduled jobs, backlogs, backups, errors, database load | yes |
 | **Platform, Audit & health** in the app | The same internal checks and the latest failed requests | no |
 
 ## The health address
@@ -17,7 +17,7 @@ Three layers, from the simplest to the most detailed.
 
 * **Sign-in** through the real form as a parent and as an accountant of a synthetic school.
 * **Pages**: parent fees, results, accountant reconciliation. The page must show the synthetic student's own words. A trip back to sign-in, an error screen or a missing part is a failure even with status 200.
-* **Internal checks** from `/api/monitor` (needs `MONITOR_SECRET`):
+* **Internal checks** from `/api/monitor` (with `MONITOR_SECRET`, or as this repository's Monitor workflow):
 
 | Check | Alert when |
 | --- | --- |
@@ -52,14 +52,21 @@ Error messages, addresses with ids, form contents, names and cookies are never r
 
 ## Switching it on
 
-1. Release migration 0044.
-2. Choose `MONITOR_SECRET` and `MONITOR_PASSWORD` (`openssl rand -base64 24`, one each).
-3. Create the synthetic school: `DATABASE_URL=<owner connection> DB_SCHEMA=schoolpay MONITOR_PASSWORD=… npm run monitor:setup`. It holds one invented student. Its addresses end in `.invalid` and can receive nothing.
-4. Vercel: `MONITOR_SECRET`. GitHub, Settings, Secrets and variables, Actions: secrets `MONITOR_SECRET`, `MONITOR_PASSWORD`, optionally `ALERT_WEBHOOK_URL`, and the variable `APP_URL`.
-5. Run the workflow *Monitor* once by hand, then break something in staging and wait for the issue.
-6. Add an uptime service on `/api/health` every minute with an alert by phone or email. GitHub often starts scheduled runs late and pauses them in quiet repositories.
+On GitHub it needs **no secret**. GitHub signs a statement about each run, and SchoolPay accepts it only from `monitor.yml` on the main branch of this repository (`src/lib/github-token.ts`).
+The passwords of the two synthetic accounts are made new for each round and stored nowhere.
+
+1. Release migrations 0044 and 0051.
+2. Create the synthetic school once: `npm run monitor:setup` with the owner's connection, or `scripts/monitor-setup.sql` in the SQL editor. It holds one invented student. Its addresses end in `.invalid` and can receive nothing.
+3. *Actions, Monitor, Run workflow, pages*: a green run. Then break something **in staging** and wait for the alert.
+4. **Start it on time.** GitHub's own schedule was hours late here (on 23 December 2026: one start in 12 hours instead of 144). The scheduler in the database can start it every 5 minutes. Create a fine-grained token under *GitHub, Settings, Developer settings*: only this repository, only the permission *Actions: read and write*. Store it with the last lines of `scripts/supabase-scheduler.sql`. Renew it before it expires.
+5. Add an uptime service on `/api/health` every minute with an alert by phone or email. It is the only layer that depends on neither GitHub nor Supabase.
+6. Optional: the secret `ALERT_WEBHOOK_URL` for Slack or Discord.
+
+A monitor on a machine of your own uses `MONITOR_SECRET` (also set on the website) and `MONITOR_PASSWORD` (give the same one to `monitor:setup`), at least 20 random characters each.
+
+*Run workflow, uploads* sends one invented document through the malware scan of the real website: closed while it waits, open and unchanged after the scan, refused to anybody else.
 
 ## Limits
 
-* Response times and request counts come from Node's own HTTP server, so they are complete for the cluster (`npm run start:cluster`). **On Vercel they still have to be verified**; use Vercel's Observability there. The page checks and stored errors don't depend on it.
+* Response times and request counts come from Node's own HTTP server, so they are complete for the cluster (`npm run start:cluster`). **On Vercel none arrive** (checked on 23 December 2026), so the error share and the response time say nothing there; use Vercel's Observability. The page checks and stored errors don't depend on it.
 * Detection takes at most one interval plus about 10 seconds for the second try and the timeout of 15 seconds.

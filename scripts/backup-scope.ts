@@ -53,6 +53,7 @@ export const notBackedUp: Readonly<Record<string, string>> = {
   signup_requests: "Belongs to the platform, not to a school.",
   tenant_backups: "The list of backups itself.",
   restore_requests: "The list of restores itself.",
+  scheduler_keys: "The fingerprint of the database's own scheduler key. A new database makes a new one.",
   job_runs: "When scheduled jobs ran. Belongs to the platform.",
   app_errors: "Failed requests, for the operators. Holds no school data.",
   request_stats: "Request counts per minute. Belongs to the platform.",

@@ -1,29 +1,37 @@
-# Watches SchoolPay from outside. It does nothing until the repository variable APP_URL is set (docs/MONITORING.md).
-# Alerts are issues in this repository, so they work while SchoolPay is down. GitHub may start a scheduled run some minutes late,
-# so a one-minute uptime monitor on /api/health belongs next to it.
+# Watches SchoolPay from outside. No secret is needed (docs/MONITORING.md).
+# Alerts are issues in this repository, so they work while SchoolPay is down. GitHub may start a scheduled run hours late,
+# so the database's scheduler can start it on time (scripts/supabase-scheduler.sql), and a one-minute uptime monitor on /api/health belongs next to it.
 name: Monitor
 on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      what:
+        description: "pages: one round of checks. uploads: one invented document through the malware scan"
+        type: choice
+        options: [pages, uploads]
 permissions:
+  id-token: write
   issues: write
   contents: read
 concurrency:
-  group: monitor
+  group: monitor-${{ inputs.what || 'pages' }}
 jobs:
   check:
-    if: vars.APP_URL != ''
+    if: github.ref == 'refs/heads/main' && github.repository == 'zainkhan-bit/schoolpay-erp'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 30
     env:
-      APP_URL: ${{ vars.APP_URL }}
+      APP_URL: ${{ vars.APP_URL || 'https://schoolpay-erp.vercel.app' }}
       MONITOR_ENV: production
-      MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}
-      MONITOR_PASSWORD: ${{ secrets.MONITOR_PASSWORD }}
       ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: scripts, persist-credentials: false }
-      - run: node scripts/monitor.mjs
+      - if: inputs.what != 'uploads'
+        run: node scripts/monitor.mjs
+        timeout-minutes: 4
+      - if: inputs.what == 'uploads'
+        run: node scripts/upload-check.mjs

@@ -21,7 +21,7 @@ Jobs and payment callbacks may run in several instances at once: each row is cla
 | Who | Connections |
 | --- | --- |
 | One Vercel instance | 5 (`DB_POOL_MAX`), closed after 5 idle seconds |
-| One cluster | 40 for all workers together (`DB_POOL_BUDGET`), 3 to 10 each |
+| One cluster | 12 for all workers together (`DB_POOL_BUDGET`), 3 to 10 each |
 | Scheduled jobs | none of their own: they are requests to the website |
 | Backup worker, scan worker, monitor setup | 1 or 2 each, directly |
 
@@ -105,6 +105,32 @@ The same computer, 100 invented schools with **21,248 students**, 1.2 million at
 With 0050 and 300 sessions, fee due day gave 44/532 · 29/419 and results day 47/360. No request failed and every register and payment was right.
 What is left is mostly the app rendering pages, so the next step up is more app instances.
 
+### Production-like staging, measured on 23 December 2026
+
+The database ran in Supabase's own image of the same version as live (**PostgreSQL 17.12**), with live's 60 connections and `shared_buffers` 224 MB, limited to **2 processors and 512 MB**, the size of Supabase's free plan. Beside it on the same 4-core computer: 3 app workers and the load script. School isolation was on.
+Data: 13 invented schools (live has 13) plus the demo schools, **11,778 students**, 66,924 invoices, 677,941 attendance marks, 201 MB. Live is at 56 MB. A click every 3 seconds, everybody there within 8 seconds. Reads and writes are p95 in milliseconds.
+
+| Mixed, sessions | Requests/s | Reads | Writes | Connections | |
+| --- | --- | --- | --- | --- | --- |
+| 50 | 13 | 53 | 78 | 27 of 57 | passed (1 GB, 30 app connections) |
+| 100 | 25 | 50 | 85 | 32 of 57 | passed (same) |
+| 200 | 51 | 191 | 214 | 16 of 57 | passed |
+| 300 | 74 | 253 | 540 | 16 of 57 | passed |
+| **400** | **96** | **308** | **500** | 16 of 57 | **passed** |
+| 400 for 3 minutes | 124 | 240 | 244 | 16 of 57 | passed, 1,155 payments and 140 registers right |
+| 500 | 84 | 2190 | 5089 | 16 of 57 | *failed*: no errors, but too slow |
+
+At 400 sessions, attendance morning (439 / 1103), fee due day (236 / 161) and results day (585) passed as well. At 500, fee due day and results day passed and attendance morning failed (1953 / 4165). No request failed and all data was right in every one of these runs.
+
+**Spike.** On top of 100 people collecting fees, 500 parents arrived within 2 seconds and clicked every second. Reads went up to several seconds, nothing failed, 167 payments were right. The pages were back under 2 seconds about 3 seconds after the last click of the spike, and normal (50 ms) one or two seconds later.
+
+**Why 500 fails.** The processor: three app workers, the database and the load script used all 4 cores. No statement was slow. Asking for the attendance checks in parallel made no difference, so it was not kept.
+
+**More connections were the danger, not the help.** With 10 connections per worker (30), the 512 MB database ran out of memory at 300 sessions and restarted twice; with 1 GB it survived, but 400 sessions were three times slower than with 12. Every connection keeps about 20 MB of its own. `npm run start:cluster` therefore shares **12** connections among its workers now (`DB_POOL_BUDGET`).
+On Vercel each instance takes up to 5, so the number of instances decides. Connect through Supabase's transaction pooler (port 6543), which holds the number of real connections down.
+
+**This is still not the live system.** Vercel's instances, the network between Vercel and Supabase and Supabase's shared processor were not part of it.
+
 ### Everything together
 
 `node scripts/combined-rehearsal.mjs` runs the real cluster, monitor and load test on one local copy; only GitHub is a stand-in. 200 mixed sessions for 80 seconds, and after 20 seconds the results page was broken on purpose:
@@ -119,5 +145,5 @@ What is left is mostly the app rendering pages, so the next step up is more app 
 
 In production the monitor runs every 5 minutes, so an alert can take that much longer. The uptime service on `/api/health` is faster for a full outage.
 
-**What these numbers don't say.** They hold for this computer and this data. The live site has more app instances but a much smaller database (0.5 GB memory, shared processor), so its capacity is still unknown.
+**What these numbers don't say.** They hold for this computer and this data. The live site has more app instances and a shared database processor, so its own capacity is still unknown.
 Measure it on a staging project with the same Supabase size before promising a number. Never run the script against the live site.

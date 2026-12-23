@@ -1,25 +1,31 @@
-# A backup scheduler. It does nothing until the repository variable APP_URL and the secret CRON_SECRET are set.
-# GitHub may start it late and pauses it in quiet repositories, so scripts/supabase-scheduler.sql is the main one.
+# The spare scheduler. The main one runs inside the database (scripts/supabase-scheduler.sql); Vercel's daily cron is a second spare.
+# GitHub often starts a schedule hours late, so this one alone can't keep payments on time. Running a job twice does nothing twice.
+# No secret is needed: SchoolPay recognises this file on the main branch by GitHub's signature (src/lib/github-token.ts).
 name: Scheduled jobs
 on:
   schedule:
-    - cron: "*/5 * * * *"
-    - cron: "10 20 * * *"
-permissions: {}
+    - cron: "*/10 * * * *"
+    - cron: "40 20 * * *"
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Which jobs to start
+        type: choice
+        options: ["payments notifications", "payments notifications subscriptions"]
+permissions:
+  id-token: write
+  contents: read
 concurrency:
   group: scheduled-jobs
 jobs:
   call:
-    if: vars.APP_URL != ''
+    if: github.ref == 'refs/heads/main' && github.repository == 'zainkhan-bit/schoolpay-erp'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      APP_URL: ${{ vars.APP_URL }}
-      CRON_SECRET: ${{ secrets.CRON_SECRET }}
-      JOBS: ${{ github.event.schedule == '10 20 * * *' && 'subscriptions' || 'payments notifications' }}
+      APP_URL: ${{ vars.APP_URL || 'https://schoolpay-erp.vercel.app' }}
+      JOBS: ${{ inputs.jobs || (github.event.schedule == '40 20 * * *' && 'subscriptions' || 'payments notifications') }}
     steps:
-      - run: |
-          for job in $JOBS; do
-            curl --fail --silent --show-error --max-time 90 --output /dev/null --header "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/$job" || failed=1
-          done
-          exit "${failed:-0}"
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts, persist-credentials: false }
+      - run: node scripts/start-jobs.mjs $JOBS
