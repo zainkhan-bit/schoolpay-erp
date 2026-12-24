@@ -72,7 +72,20 @@ async function send(to: string, subject: string, text: string, html: string, rep
   }
 }
 
-/** Email copy of an in-app notification (fee voucher, absence, results, events and so on). */
+/** The email about an in-app notification: that there is something, and where. Amounts, marks and names stay behind the sign-in. */
+export function sendAlertEmail(to: string, v: { name: string; school: string; headline: string; link: string; settings: string }) {
+  const note = "The details are in your School Pay account. Sign in to read them.";
+  return send(
+    to,
+    `${v.headline} · ${v.school}`,
+    `Hi ${v.name},\n\n${v.headline}. ${note}\n\nOpen in School Pay: ${v.link}\n\nChange which alerts you get: ${v.settings}`,
+    layout(v.headline, `<p style="font-size:14px">Hi ${esc(v.name)},</p><p style="font-size:14px">${note}</p>
+<p style="margin:24px 0"><a href="${esc(v.link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">Open in School Pay</a></p>
+<p style="font-size:12px;color:#52646b">${esc(v.school)}</p>`, `You get this because email alerts are on for your account. <a href="${esc(v.settings)}" style="color:#0d5f59">Change your alert settings</a>.`),
+  );
+}
+
+/** A full message to someone without an account, such as an applicant: there is no portal page to send them to. */
 export function sendNotificationEmail(to: string, v: { name: string; school: string; title: string; body: string; link: string; settings: string }) {
   return send(
     to,
@@ -110,6 +123,28 @@ export function sendLinkEmail(to: string, name: string, kind: "reset" | "invite"
 <p style="margin:24px 0"><a href="${esc(link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">${button}</a></p>
 <p style="font-size:12px;color:#52646b;word-break:break-all">Or open this link: ${esc(link)}</p>`),
   );
+}
+
+/** The link that proves a mailbox. It only works for the account that asked, after signing in. */
+export function sendVerifyEmail(to: string, name: string, link: string, mailbox: boolean) {
+  const what = mailbox ? "school mailbox" : "personal email";
+  const intro = `confirm that this is your ${what} for School Pay. The link works for 24 hours, once, and asks you to be signed in to your own account.`;
+  const title = `Confirm your ${what}`;
+  return send(
+    to,
+    title,
+    `Hi ${name},\n\nPlease ${intro}\n\n${link}\n\nIf you did not ask for this, ignore this email. Nothing changes until the link is confirmed.`,
+    layout(title, `<p style="font-size:14px">Hi ${esc(name)}, please ${esc(intro)}</p>
+<p style="margin:24px 0"><a href="${esc(link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">Confirm this address</a></p>
+<p style="font-size:12px;color:#52646b;word-break:break-all">Or open this link: ${esc(link)}</p>`, "If you did not ask for this, ignore this email. Nothing changes until the link is confirmed."),
+  );
+}
+
+/** Someone entered an address that already belongs to an account. Only its owner is told, never the person who typed it. */
+export function sendAddressInUseEmail(to: string) {
+  const title = "This address is already in use";
+  const text = "Someone tried to add this email address to another School Pay account. It already belongs to an account, so nothing was changed. If it was you, sign in to the account that has it, or use a different address.";
+  return send(to, title, text, layout(title, `<p style="font-size:14px">${esc(text)}</p>`, "You do not need to do anything."));
 }
 
 export function sendSecurityEmail(to: string, name: string, what: string, detail: string) {

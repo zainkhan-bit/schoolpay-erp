@@ -33,7 +33,7 @@ type Tenant = z.infer<typeof tenantSchema>;
  */
 async function provisionTenant(tx: TransactionSql, t: Tenant) {
   await tx`select pg_advisory_xact_lock(hashtext(${t.admin_email}), 2048)`;
-  const [taken] = await tx`select 1 from users where email = ${t.admin_email}`;
+  const [{ taken }] = await tx<{ taken: boolean }[]>`select email_in_use(${t.admin_email}) as taken`;
   if (taken) return { error: "admin_email" as const };
   const [plan] = await tx<{ id: number; price_monthly: number; trial_days: number }[]>`select id, price_monthly::float, trial_days from subscription_plans where id = ${t.plan_id} and is_active`;
   if (!plan) return { error: "plan_id" as const };

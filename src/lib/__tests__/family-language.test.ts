@@ -4,7 +4,7 @@ import { FAMILY_UR, familyText } from "../family-language";
 import { translate } from "../i18n";
 
 const PAGES = [
-  ...["page", "child/page", "attendance/page", "results/page", "transport/page"].map((p) => `src/app/(app)/parent/${p}.tsx`),
+  ...["page", "child/page", "child/password/page", "attendance/page", "results/page", "transport/page"].map((p) => `src/app/(app)/parent/${p}.tsx`),
   ...["family-page", "family-results", "family-fees", "builder", "route-map", "payment-methods", "online-checkout"].map((c) => `src/components/features/${c}.tsx`),
 ];
 const known = (text: string) => Object.hasOwn(FAMILY_UR, text) || translate("ur", text) !== text;

@@ -149,6 +149,8 @@ const UR: Record<string, string> = {
   "Keyboard shortcuts": "کی بورڈ شارٹ کٹس", "Keyboard shortcuts (?)": "کی بورڈ شارٹ کٹس (؟)",
   "Back to results": "نتائج پر واپس جائیں", "↑ ↓ to move · Enter to open": "انتخاب کے لیے ↑ ↓، کھولنے کے لیے Enter",
   "Search students, staff, receipts…": "طلبہ، عملہ اور رسیدیں تلاش کریں…",
+  "Verify a personal email, so you can reset your password yourself if you forget it.": "اپنی ذاتی ای میل کی تصدیق کریں، تاکہ پاس ورڈ بھولنے پر آپ خود نیا پاس ورڈ بنا سکیں۔",
+  "Verify now": "ابھی تصدیق کریں", "Not now": "ابھی نہیں",
   "Choose a CSV file of up to 128 KB.": "زیادہ سے زیادہ ۱۲۸ کے بی کی سی ایس وی فائل منتخب کریں۔",
   "Remove duplicate reference and amount pairs.": "دہرائے گئے حوالہ اور رقم کے جوڑے ہٹا دیں۔",
   "Include 1 to 1,000 statement entries.": "اسٹیٹمنٹ میں ۱ سے ۱۰۰۰ اندراجات شامل کریں۔",

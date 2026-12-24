@@ -71,8 +71,9 @@ test("a payment sent ten times to all workers is posted once, at the counter and
 });
 
 test("the same jobs started on all workers at once do everything once", async () => {
-  await db`update guardians set email = ${s.parent.email} where id = ${s.guardianId}`;
-  const [job] = await db<{ id: number }[]>`insert into notification_jobs (school_id, channel, audience, title, body, status, scheduled_for) values (${s.id}, 'email', 'parents', 'Cluster notice', 'Hello', 'scheduled', now()) returning id`;
+  await db`insert into user_emails (user_id, kind, address, verified_at) values (${s.parent.id}, 'personal', ${`${s.run}-cluster@home.test`}, now())`;
+  await db`insert into notification_settings (user_id, email) values (${s.parent.id}, true)`;
+  const [job] = await db<{ id: number }[]>`insert into notification_jobs (school_id, channel, audience, title, body, status, scheduled_for) values (${s.id}, 'email', 'all_parents', 'Cluster notice', 'Hello', 'scheduled', now()) returning id`;
   const auth = { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } };
   const answers = await Promise.all(["notifications", "payments", "subscriptions"].flatMap((j) => Array.from({ length: 4 }, () => open(`/api/cron/${j}`, auth))));
   expect(answers.map((r) => r.status).filter((x) => x !== 200)).toEqual([]);

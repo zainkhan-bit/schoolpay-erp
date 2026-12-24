@@ -147,7 +147,7 @@ Applicants without an account get admission decisions by email.
 - Uploaded files are checked by their content, not only their name or type label.
 - Two-step verification with three methods: **authenticator app** (Google or Microsoft Authenticator, RFC 6238 codes, set up by QR code), **email code** (6 digits, 10 minutes), and **10 one-time backup codes**.
 - Each sign-in challenge allows 5 wrong codes; email codes can be resent once a minute and at most 6 times an hour.
-- Password reset links expire in 30 minutes and sign out every device; invites expire in 7 days.
+- Password reset links go only to a verified personal email, expire in 30 minutes and sign out every device; invites expire in 7 days. Without a verified email a guardian or the school office helps: [docs/ACCOUNT_RECOVERY.md](docs/ACCOUNT_RECOVERY.md).
 - My account shows signed-in devices, with "Sign out all other devices".
 - Without email set up, sign-in codes and reset links are shown on screen only for the public demo accounts (`DEMO_EMAIL_DOMAINS`: in development `cedar.edu.pk,beacon.edu.pk,schoolpay.pk`, in production none unless set). The demo sign-in buttons on /login follow `SHOW_DEMO_ACCOUNTS` the same way, and `npm run db:seed` refuses to wipe a non-local database unless `ALLOW_DEMO_SEED=yes`. Every other account needs real email, an authenticator app or a backup code.
 - Each school sets up its own bank, wallet and merchant accounts, with a default and backups. Transfers are confirmed by an accountant; a checkout payment is posted only after the server has confirmed it with the provider. The built-in demo page is for development.
@@ -160,7 +160,7 @@ Applicants without an account get admission decisions by email.
   promotions, re-admission or transfers between SchoolPay schools. Search works by name, admission number or this ID.
 * Every account gets an institutional sign-in address: `<ID>@students.<domain>`, `tch00012@staff.<domain>`,
   `parent00012@parents.<domain>` (domain set in **Settings → IDs & school email**, default `<slug>.schoolpay.pk`).
-  These are sign-in identities, not mailboxes.
+  These are sign-in identities, not mailboxes. A school that has real mailboxes on its own domain can connect them for alerts.
 * Sign in with personal email, school email or student ID. Student and parent accounts are created from the student profile
   (or a whole class at once with printable activation slips) and activated by the person choosing their own password.
 

@@ -1,4 +1,5 @@
 import { AuthShell } from "@/components/shell/auth-shell";
+import { RecoveryOptions } from "@/components/features/recovery-options";
 import { ButtonLink } from "@/components/ui/button";
 
 export default function ResetExpiredPage() {
@@ -9,6 +10,7 @@ export default function ResetExpiredPage() {
         <ButtonLink href="/forgot-password">Request a new link</ButtonLink>
         <ButtonLink href="/login" variant="secondary">Back to sign in</ButtonLink>
       </div>
+      <RecoveryOptions />
     </AuthShell>
   );
 }

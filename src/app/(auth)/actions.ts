@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import {
   audit,
@@ -19,7 +20,8 @@ import {
 import { asAuth, asPublic, sql, together } from "@/lib/db";
 import { resolveLogin } from "@/lib/identity";
 import { parseLoginIdentifier } from "@/lib/identity-core";
-import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/mailer";
+import { sendCodeEmail } from "@/lib/mailer";
+import { finishLink, openLink, resetShownOnScreen, sendReset } from "@/lib/recovery";
 import { normalizeBackupCode, verifyTotp } from "@/lib/totp";
 import { DEMO_COOKIE, MFA_COOKIE, pendingChallenge } from "@/lib/mfa";
 import { roleConfig, type Role } from "@/lib/roles";
@@ -118,8 +120,9 @@ async function issueEmailCode(userId: number, afterPassword = false): Promise<{ 
   // Right after a correct password a fresh code is always sent; the limits guard the resend button.
   if (!afterPassword && recent && recent.wait > 0) return { ok: false, error: `Please wait ${recent.wait} seconds before asking for another code.` };
   if (!afterPassword && recent && recent.sent_hour >= 6) return { ok: false, error: "Too many codes were sent in the last hour. Try again later or use another way to verify." };
-  const code = await createToken(userId, "otp", 10);
-  const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${userId}`;
+  const [u] = await sql<{ name: string; email: string | null }[]>`select name, contact_email(id) as email from users where id = ${userId}`;
+  if (!u.email) return { ok: false, error: "This account has no email address that can receive codes. Use your authenticator app or a backup code, or ask your school office for help." };
+  const code = await createToken(userId, "otp", 10, sql, { email: u.email });
   const result = await sendCodeEmail(u.email, u.name, code);
   const jar = await cookies();
   if (result === "demo") {
@@ -223,24 +226,15 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
 }
 async function requestResetStep(_: FormState, form: FormData): Promise<FormState> {
   const identifier = String(form.get("email") ?? "").trim().toLowerCase();
-  if (parseLoginIdentifier(identifier).kind === "invalid") return { fieldErrors: { email: ["Enter your email or SchoolPay student ID."] } };
+  if (parseLoginIdentifier(identifier).kind === "invalid") return { fieldErrors: { email: ["Enter your SchoolPay ID, school login or personal email."] } };
   if (!(await limitByIp("reset", 10, 3600))) return { error: "Too many reset requests from this network. Try again in an hour." };
   const userId = await resolveLogin(identifier);
-  // The link goes to the account's own contact email. Institutional addresses have no mailbox in SchoolPay,
-  // so those accounts are reset by the school office re-issuing an activation link.
-  const [user] = await sql<{ id: number; name: string; email: string; recent: boolean }[]>`
-    select id, name, email, exists (select 1 from auth_tokens t where t.user_id = users.id and t.kind = 'reset' and t.created_at > now() - interval '60 seconds') as recent
-    from users where id = ${userId ?? 0} and status not in ('disabled','suspended')
-      and not exists (select 1 from user_identities i where i.value = lower(users.email))`;
-  const email = user?.email ?? identifier;
-  const message = "If an account exists for that email, a reset link is on its way. It expires in 30 minutes.";
-  if (!user || user.recent) return { ok: message };
-  const token = await createToken(user.id, "reset", 30);
-  const link = `${await appUrl()}/reset-password?token=${token}`;
-  const sent = await sendLinkEmail(email, user.name, "reset", link);
-  await audit({ id: user.id, schoolId: null }, "auth.reset_requested", "user", user.id, { delivery: sent });
-  // Demo mode (no email provider configured): show the link so the flow can be completed.
-  return sent === "demo" && showCodesOnScreen(email) ? { ok: message, devLink: `/reset-password?token=${token}` } : { ok: message };
+  // Everyone gets the same answer: no account, no proved address, a request a moment ago or a mail server that is down. The work runs
+  // after the answer is out, so its time says nothing either.
+  const message = "If this account exists and has a verified personal email, a reset link is on its way to it. It expires in 30 minutes.";
+  if ((await resetShownOnScreen(userId ?? 0)) && userId) return { ok: message, ...(await sendReset(userId)) };
+  if (userId) after(() => sendReset(userId).catch((e) => console.error("[reset]", e instanceof Error ? e.message : "failed")));
+  return { ok: message };
 }
 
 const resetSchema = z
@@ -257,22 +251,10 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
 async function resetPasswordStep(_: FormState, form: FormData): Promise<FormState> {
   const parsed = resetSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  const res = await checkToken("reset", parsed.data.token);
-  if (!res.ok) redirect("/reset-password/expired");
-  const hash = await hashPassword(parsed.data.password);
-  // The link reached the account's mailbox, so the address is verified as well.
-  await together(async () => {
-    await consumeToken(res.tokenId);
-    await sql`update users set password_hash = ${hash}, status = case when status in ('locked','invited') then 'active' else status end,
-      activated_at = coalesce(activated_at, case when status = 'invited' then now() end), email_verified_at = coalesce(email_verified_at, now()), failed_logins = 0, locked_until = null
-      where id = ${res.userId}`;
-    await sql`delete from sessions where user_id = ${res.userId}`;
-    await forgetFailures(`login-fail:${res.userId}:`);
-    await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
-  });
-  const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
-  if (u) await sendSecurityEmail(u.email, u.name, "Your password was changed", "The password for your School Pay account was just reset, and every device was signed out.");
-  redirect("/login?reset=1");
+  const kind = form.get("kind") === "recover" ? "recover" : "reset", expired = kind === "recover" ? "/recover" : "/reset-password/expired";
+  if (!(await openLink(kind, parsed.data.token))) redirect(expired);
+  if (!(await finishLink(kind, parsed.data.token, await hashPassword(parsed.data.password)))) redirect(expired);
+  redirect(kind === "recover" ? "/recover?done=1" : "/login?reset=1");
 }
 
 // ── School registration (creates a signup request for Super Admin) ──

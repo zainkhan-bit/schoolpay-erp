@@ -33,6 +33,8 @@ export type SessionUser = {
   /** Effective subscription state (dates and grace period applied) and whether the school is read-only. */
   subscriptionState: SubscriptionState;
   readOnly: boolean;
+  /** A personal email was proved, so the person can reset a forgotten password without anyone's help. */
+  canRecover: boolean;
 };
 
 export async function hashPassword(pw: string) {
@@ -73,11 +75,12 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   if (!token) return null;
   const id = hashToken(token);
   const [row] = await asAuth(() => sql<
-    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; renews_on: string | null; grace_days: number | null; school_status: string | null; stale: boolean }[]
+    { id: number; name: string; email: string; role: Role; school_id: number | null; school_name: string | null; locale: string; subscription: string | null; renews_on: string | null; grace_days: number | null; school_status: string | null; stale: boolean; can_recover: boolean }[]
   >`
     select u.id, u.name, u.email, u.role, u.school_id, s.name as school_name, u.locale,
       sub.status as subscription, sub.renews_on::text as renews_on, sp.grace_days, s.status as school_status,
-      se.last_seen_at < now() - interval '1 minute' as stale
+      se.last_seen_at < now() - interval '1 minute' as stale,
+      exists (select 1 from user_emails e where e.user_id = u.id and e.kind = 'personal' and e.verified_at is not null) as can_recover
     from sessions se
     join users u on u.id = se.user_id
     left join schools s on s.id = u.school_id
@@ -101,6 +104,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
     sessionId: id,
     locale: row.locale,
     subscription: row.subscription,
+    canRecover: row.can_recover,
     ...(() => {
       const e = effectiveSubscription({ status: row.subscription, renewsOn: row.renews_on, graceDays: row.grace_days ?? 7, schoolStatus: row.school_status, today: todayISO() });
       return { subscriptionState: e.state, readOnly: row.school_id !== null && e.readOnly };
@@ -141,24 +145,27 @@ export async function destroySession() {
   jar.delete(SESSION_COOKIE);
 }
 
-export type TokenKind = "reset" | "verify" | "otp" | "mfa" | "activate";
+/** `verify` proves a personal email, `verify_mailbox` a school mailbox, `recover` is a new password with a guardian's or the school's help. */
+export type TokenKind = "reset" | "verify" | "verify_mailbox" | "otp" | "mfa" | "activate" | "recover";
+/** The address a link was sent to, and who asked for it on the account's behalf. */
+type TokenOrigin = { email?: string; issuedBy?: number; via?: "guardian" | "office" };
 
-export async function createToken(userId: number, kind: TokenKind, minutes: number, db: typeof sql | import("postgres").TransactionSql = sql) {
+export async function createToken(userId: number, kind: TokenKind, minutes: number, db: typeof sql | import("postgres").TransactionSql = sql, from: TokenOrigin = {}) {
   const token = kind === "otp" ? String(randomInt(100000, 999999)) : randomBytes(24).toString("hex");
   await db`update auth_tokens set used_at = now() where user_id = ${userId} and kind = ${kind} and used_at is null`;
   await db`
-    insert into auth_tokens (user_id, kind, token, expires_at)
-    values (${userId}, ${kind}, ${hashToken(token)}, now() + ${minutes + " minutes"}::interval)`;
+    insert into auth_tokens (user_id, kind, token, expires_at, email, issued_by, via)
+    values (${userId}, ${kind}, ${hashToken(token)}, now() + ${minutes + " minutes"}::interval, ${from.email ?? null}, ${from.issuedBy ?? null}, ${from.via ?? null})`;
   return token;
 }
 
-export type TokenCheck = { ok: true; userId: number; tokenId: number } | { ok: false; reason: "invalid" | "expired" | "used" | "too_many" };
+export type TokenCheck = { ok: true; userId: number; tokenId: number; email: string | null; issuedBy: number | null; via: "guardian" | "office" | null } | { ok: false; reason: "invalid" | "expired" | "used" | "too_many" };
 
 export const checkToken = (kind: TokenKind, token: string, userId?: number) => asAuth(() => findToken(kind, token, userId));
 
 async function findToken(kind: TokenKind, token: string, userId?: number): Promise<TokenCheck> {
-  const rows = await sql<{ id: number; user_id: number; expires_at: Date; used_at: Date | null; attempts: number }[]>`
-    select id, user_id, expires_at, used_at, attempts from auth_tokens
+  const rows = await sql<{ id: number; user_id: number; expires_at: Date; used_at: Date | null; attempts: number; email: string | null; issued_by: number | null; via: "guardian" | "office" | null }[]>`
+    select id, user_id, expires_at, used_at, attempts, email, issued_by, via from auth_tokens
     where kind = ${kind} and token = ${hashToken(token)} ${userId ? sql`and user_id = ${userId}` : sql``}
     order by id desc limit 1`;
   const t = rows[0];
@@ -175,11 +182,15 @@ async function findToken(kind: TokenKind, token: string, userId?: number): Promi
   if (t.used_at) return { ok: false, reason: "used" };
   if (t.expires_at < new Date()) return { ok: false, reason: "expired" };
   if (t.attempts >= 5) return { ok: false, reason: "too_many" };
-  return { ok: true, userId: t.user_id, tokenId: t.id };
+  return { ok: true, userId: t.user_id, tokenId: t.id, email: t.email, issuedBy: t.issued_by, via: t.via };
 }
 
 export async function consumeToken(tokenId: number) {
   await asAuth(() => sql`update auth_tokens set used_at = now() where id = ${tokenId}`);
+}
+/** Uses a link up and says whether this request was the one that did: of two at the same moment only one goes on. */
+export async function claimToken(tokenId: number) {
+  return (await asAuth(() => sql`update auth_tokens set used_at = now() where id = ${tokenId} and used_at is null and expires_at > now() returning id`)).length === 1;
 }
 
 /** Write an audit-log entry for the current user. */

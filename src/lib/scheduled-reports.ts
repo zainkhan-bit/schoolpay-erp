@@ -4,13 +4,13 @@ import { asWorker, sql, withSchool } from "./db";
 import { reportFor, type ReportDef } from "./reports";
 import { REPORT_DAYS, reportScheduleSchema, type ReportSchedule } from "./scheduled-report-core";
 
+/** Staff who may get the weekly reports, and whether an email would reach them. Everyone chosen gets them in the app. */
 export async function listReportRecipients(schoolId: number, query: typeof sql | TransactionSql = sql) {
-  return query<{ id: number; name: string; role: string; email: string }[]>`
-    select u.id, u.name, u.role, u.email
-    from users u left join notification_settings ns on ns.user_id = u.id
-    where u.school_id = ${schoolId} and u.status = 'active' and trim(u.email) <> ''
+  return query<{ id: number; name: string; role: string; by_email: boolean }[]>`
+    select u.id, u.name, u.role, u.id in (select email_reach(array(select id from users where school_id = ${schoolId} and status = 'active' and role::text not in ('parent','student')), 'reports')) as by_email
+    from users u
+    where u.school_id = ${schoolId} and u.status = 'active' and u.role::text not in ('parent','student')
       and (u.access_expires_on is null or u.access_expires_on >= current_date)
-      and coalesce(ns.email, true)
     order by u.name, u.id`;
 }
 
@@ -67,12 +67,9 @@ export async function queueScheduledReports() {
         on conflict (school_id, scheduled_for) do nothing returning id`;
       if (!run) return 0;
       if (!recipients.length) return 0;
-      await tx`insert into notification_deliveries ${tx(recipients.map((recipient) => ({
-        school_id: schoolId, user_id: recipient.id, report_run_id: run.id, channel: "email",
-        recipient: recipient.email, category: "reports", title: "Your weekly School Pay reports",
-        body: `Reports for ${occurrence.date_from} to ${occurrence.date_to} are ready. Sign in to view them.`,
-        link: `/reports/scheduled/${run.id}`,
-      })))}`;
+      const link = `/reports/scheduled/${run.id}`, title = "Your weekly School Pay reports", ids = recipients.map((recipient) => recipient.id);
+      await tx`insert into notifications ${tx(ids.map((id) => ({ user_id: id, title, body: `Reports for ${occurrence.date_from} to ${occurrence.date_to} are ready.`, link, category: "reports" })))}`;
+      await tx`select queue_emails(${ids}::int[], 'reports', ${title}, ${link}, null, ${run.id})`;
       return recipients.length;
     }));
     count += queued;
