@@ -6,6 +6,8 @@ import { translateNav, workspaceDirection } from "@/lib/i18n";
 import { roleConfig, type Role } from "@/lib/roles";
 import { redirect } from "next/navigation";
 import { CommandPalette } from "./command-palette";
+import { cookies } from "next/headers";
+import { EmailReminder } from "./email-reminder";
 import { ConnectionBanner } from "./connection-banner";
 import { WorkspaceFrame } from "./workspace-frame";
 
@@ -24,6 +26,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
       : "Your school’s subscription has an unpaid invoice.";
   const locale = user.locale === "ur" ? "ur" : "en";
   const direction = workspaceDirection(locale, localization?.direction ?? "auto", localization?.rtlForUrdu);
+  const later = (await cookies()).get("sp_email_later")?.value === String(user.id);
   const nav = translateNav(cfg.nav, locale);
 
   return (
@@ -43,6 +46,7 @@ export async function Workspace({ roles, children }: { roles: Role[]; children: 
               {user.role === "school_admin" ? <Link href="/admin/billing/expired" className="underline">Review renewal</Link> : "Please contact your school administrator."}
             </p>
           )}
+          {!user.canRecover && !later && <EmailReminder home={cfg.home} locale={locale} />}
           {children}
       </WorkspaceFrame>
     </>

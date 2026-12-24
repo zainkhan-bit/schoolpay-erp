@@ -19,7 +19,8 @@ import {
 import { asAuth, asPublic, sql, together } from "@/lib/db";
 import { resolveLogin } from "@/lib/identity";
 import { parseLoginIdentifier } from "@/lib/identity-core";
-import { appUrl, sendCodeEmail, sendLinkEmail, sendSecurityEmail } from "@/lib/mailer";
+import { appUrl, sendCodeEmail, sendLinkEmail } from "@/lib/mailer";
+import { tellOwner } from "@/lib/personal-email";
 import { normalizeBackupCode, verifyTotp } from "@/lib/totp";
 import { DEMO_COOKIE, MFA_COOKIE, pendingChallenge } from "@/lib/mfa";
 import { roleConfig, type Role } from "@/lib/roles";
@@ -118,8 +119,9 @@ async function issueEmailCode(userId: number, afterPassword = false): Promise<{ 
   // Right after a correct password a fresh code is always sent; the limits guard the resend button.
   if (!afterPassword && recent && recent.wait > 0) return { ok: false, error: `Please wait ${recent.wait} seconds before asking for another code.` };
   if (!afterPassword && recent && recent.sent_hour >= 6) return { ok: false, error: "Too many codes were sent in the last hour. Try again later or use another way to verify." };
-  const code = await createToken(userId, "otp", 10);
-  const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${userId}`;
+  const [u] = await sql<{ name: string; email: string | null }[]>`select name, contact_email(id) as email from users where id = ${userId}`;
+  if (!u.email) return { ok: false, error: "This account has no email address that can receive codes. Use your authenticator app or a backup code, or ask your school office for help." };
+  const code = await createToken(userId, "otp", 10, sql, { email: u.email });
   const result = await sendCodeEmail(u.email, u.name, code);
   const jar = await cookies();
   if (result === "demo") {
@@ -270,8 +272,8 @@ async function resetPasswordStep(_: FormState, form: FormData): Promise<FormStat
     await forgetFailures(`login-fail:${res.userId}:`);
     await audit({ id: res.userId, schoolId: null }, "auth.password_reset", "user", res.userId);
   });
-  const [u] = await sql<{ email: string; name: string }[]>`select email, name from users where id = ${res.userId}`;
-  if (u) await sendSecurityEmail(u.email, u.name, "Your password was changed", "The password for your School Pay account was just reset, and every device was signed out.");
+  const [u] = await sql<{ name: string }[]>`select name from users where id = ${res.userId}`;
+  if (u) await tellOwner(res.userId, u.name, "Your password was changed", "The password for your School Pay account was just reset, and every device was signed out.");
   redirect("/login?reset=1");
 }
 

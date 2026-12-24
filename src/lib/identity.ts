@@ -22,7 +22,7 @@ export async function ensureInstitutionalEmail(userId: number, tx: Tx = sql): Pr
   return r?.address ?? null;
 }
 
-/** Sign-in lookup: personal email, institutional email or SchoolPay student ID → user id. */
+/** Sign-in lookup: sign-in email, institutional email, proved personal email or SchoolPay student ID → user id. */
 export async function resolveLogin(identifier: string): Promise<number | null> {
   const id = parseLoginIdentifier(identifier);
   if (id.kind === "invalid") return null;
@@ -31,6 +31,8 @@ export async function resolveLogin(identifier: string): Promise<number | null> {
       select id from users where lower(email) = ${id.value}
       union all
       select user_id from user_identities where value = ${id.value} and status = 'active' and user_id is not null
+      union all
+      select user_id from user_emails where address = ${id.value} and kind = 'personal' and verified_at is not null
       limit 1`;
     return r?.id ?? null;
   }

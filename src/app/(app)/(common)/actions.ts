@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { sql, together } from "@/lib/db";
+import { contactEmail, tellOwner } from "@/lib/personal-email";
 import { getSetting } from "@/lib/settings";
 import { canMessage } from "@/lib/messaging";
 import { rateLimit } from "@/lib/rate-limit";
@@ -52,6 +53,7 @@ export async function changePassword(form: FormData) {
     await sql`delete from sessions where user_id = ${user.id} and id <> ${user.sessionId}`;
     await audit(user, "account.password_changed", "user", user.id, {}, "warning");
   });
+  await tellOwner(user.id, user.name, "Your password was changed", "The password for your School Pay account was changed from My account, and your other devices were signed out.");
   redirect("/account?saved=password#password");
 }
 
@@ -62,6 +64,8 @@ export async function toggleMfa(form: FormData) {
     const sec = await getSetting(user.schoolId, "security");
     if (sec.mfaRequiredRoles.includes(user.role)) redirect("/account?error=mfa_required#security");
   }
+  // A code nobody can receive would lock the person out.
+  if (on && !(await contactEmail(user.id))) redirect("/account?error=mfa_email#security");
   await sql`update users set mfa_enabled = ${on} where id = ${user.id}`;
   await audit(user, on ? "account.mfa_enabled" : "account.mfa_disabled", "user", user.id, {}, on ? "info" : "warning");
   redirect("/account?saved=mfa#security");

@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { audit, hashToken, requireUser, verifyPassword } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { sendSecurityEmail } from "@/lib/mailer";
+import { tellOwner } from "@/lib/personal-email";
 import { generateBackupCodes, generateTotpSecret, normalizeBackupCode, verifyTotp } from "@/lib/totp";
 
 export type CodesState = { error?: string; codes?: string[] } | undefined;
@@ -39,7 +39,7 @@ export async function confirmAuthenticator(_: CodesState, form: FormData): Promi
     where id = ${user.id}`;
   const codes = await storeBackupCodes(user.id);
   await audit(user, "account.authenticator_enabled", "user", user.id, {}, "warning");
-  await sendSecurityEmail(user.email, user.name, "Authenticator app turned on", "Sign-ins to your School Pay account now ask for a code from your authenticator app.");
+  await tellOwner(user.id, user.name, "Authenticator app turned on", "Sign-ins to your School Pay account now ask for a code from your authenticator app.");
   return { codes };
 }
 
@@ -49,7 +49,7 @@ export async function disableAuthenticator(_: CodesState, form: FormData): Promi
   await sql`update users set totp_secret = null, totp_pending_secret = null, totp_enabled_at = null where id = ${user.id}`;
   await sql`delete from backup_codes where user_id = ${user.id}`;
   await audit(user, "account.authenticator_disabled", "user", user.id, {}, "warning");
-  await sendSecurityEmail(user.email, user.name, "Authenticator app turned off", "Your authenticator app will no longer be asked for when you sign in.");
+  await tellOwner(user.id, user.name, "Authenticator app turned off", "Your authenticator app will no longer be asked for when you sign in.");
   redirect("/account?saved=mfa#security");
 }
 

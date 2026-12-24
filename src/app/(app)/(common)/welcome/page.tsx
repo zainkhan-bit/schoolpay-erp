@@ -15,6 +15,7 @@ export default async function Welcome() {
   const cfg = roleConfig[user.role];
   const modules = cfg.nav.flatMap((g) => g.items).filter((i) => i.href !== cfg.home).slice(0, 6);
   const steps = [
+    ...(user.canRecover ? [] : [{ title: "Verify a personal email", body: "Your school login is only for signing in. A personal email lets you reset a forgotten password yourself.", href: "/account#email", cta: "Add personal email" }]),
     { title: "Review your profile", body: "Check your name, phone and language, and set a strong password.", href: "/account", cta: "Open profile" },
     { title: "Explore your modules", body: `As ${cfg.label.toLowerCase()} you can open: ${modules.map((m) => m.label).join(", ")}.`, href: modules[0]?.href ?? cfg.home, cta: "Open first module" },
     { title: "Get help with your first task", body: "Read short answers or raise a support request if something doesn’t look right.", href: "/support", cta: "Open help" },
@@ -22,7 +23,7 @@ export default async function Welcome() {
   return (
     <>
       <PageHeader title={`Welcome, ${user.name.split(" ")[0]}`} subtitle="Complete the steps relevant to your role. You can come back to this page from Help & support." />
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {steps.map((s, i) => (
           <Card key={s.title} className="flex flex-col p-6">
             <span className="flex size-8 items-center justify-center rounded-full bg-mint text-[13px] font-bold text-brand">{i + 1}</span>

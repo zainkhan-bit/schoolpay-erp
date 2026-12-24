@@ -36,6 +36,7 @@ export const schoolBackupScope: Readonly<Record<string, string>> = {
   support_attachments: "exists (select 1 from support_tickets t where t.id=r.ticket_id and t.school_id=$1)",
   biometric_staff_links: "exists (select 1 from biometric_devices d where d.id=r.device_id and d.school_id=$1)",
   payment_webhook_events: "(r.school_id=$1 or (r.school_id is null and exists (select 1 from payment_intents i where i.id=r.intent_id and i.school_id=$1)))",
+  user_emails: "exists (select 1 from users u where u.id=r.user_id and u.school_id=$1)",
   notification_settings: "exists (select 1 from users u where u.id=r.user_id and u.school_id=$1)",
 };
 
