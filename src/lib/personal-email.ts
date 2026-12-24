@@ -48,7 +48,7 @@ export async function tellOwner(userId: number, name: string, what: string, deta
   if (address) after(() => sendSecurityEmail(address, name, what, detail));
 }
 
-export type EmailRequest = { ok: true; devLink?: string } | { ok: false; reason: "invalid" | "school_id" | "same" | "limit" | "wait" | "no_mail" | "nothing"; seconds?: number };
+export type EmailRequest = { ok: true; devLink?: string } | { ok: false; reason: "invalid" | "school_domain" | "school_id" | "same" | "limit" | "wait" | "no_mail" | "nothing"; seconds?: number };
 
 /** Keeps the address as waiting and mails its link. The address in use until now stays in use. */
 export async function requestEmail(user: SessionUser, kind: EmailKind, raw: string): Promise<EmailRequest> {
@@ -56,8 +56,15 @@ export async function requestEmail(user: SessionUser, kind: EmailKind, raw: stri
   if (!parsed.success || /\.(invalid|local)$/.test(parsed.data)) return { ok: false, reason: "invalid" };
   const address = parsed.data, now = await accountEmails(user.id);
   if (kind === "personal" && now.schoolAddresses.includes(address)) return { ok: false, reason: "school_id" };
+  if (kind === "mailbox" && !(await mailboxAllowed(user, address))) return { ok: false, reason: "school_domain" };
   if ((kind === "personal" ? now.personal : now.mailbox) === address) return { ok: false, reason: "same" };
   return send(user, kind, address, false);
+}
+
+/** A school mailbox has to be on the domain the school proved. */
+async function mailboxAllowed(user: SessionUser, address: string) {
+  const [r] = await sql<{ ok: boolean }[]>`select mailbox_allowed(${user.schoolId}, ${address}) as ok`;
+  return r.ok;
 }
 
 /** A new link for the address that is waiting; the earlier link stops working. */
@@ -105,6 +112,7 @@ class Stale extends Error {}
 /** The link was opened by its owner and confirmed: the waiting address takes the place of the old one. */
 export async function confirmEmail(user: SessionUser, kind: EmailKind, tokenId: number, address: string): Promise<Confirmed> {
   const before = await accountEmails(user.id), told = kind === "personal" ? await contactEmail(user.id) : before.mailbox;
+  if (kind === "mailbox" && !(await mailboxAllowed(user, address))) return { ok: false, reason: "taken" };
   try {
     // One transaction: a link is only used up when the address was really taken over.
     await asAuth(() => together(async () => {

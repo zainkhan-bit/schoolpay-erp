@@ -16,7 +16,7 @@ export default async function ScheduledReportPage({ params }: PageProps<"/report
     where r.id = ${id} and r.school_id = ${user.schoolId}
       and (${user.role === "school_admin"} or exists (
         select 1 from notification_deliveries d where d.report_run_id = r.id and d.user_id = ${user.id}
-      ))`;
+      ) or exists (select 1 from notifications n where n.user_id = ${user.id} and n.category = 'reports' and n.link = '/reports/scheduled/' || r.id))`;
   if (!run) notFound();
   const reports = resolveScheduledReports(run.report_keys).filter((report) => report.roles.includes(user.role));
   if (!reports.length) notFound();

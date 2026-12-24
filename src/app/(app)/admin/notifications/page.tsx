@@ -8,7 +8,7 @@ import { FormField, Input, Notice, Select, Textarea } from "@/components/ui/form
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { dateTime, num } from "@/lib/format";
-import { AUDIENCES, CHANNELS, deliverDueJobs, fill, recipients, type Audience, SENDABLE } from "@/lib/notify";
+import { AUDIENCES, CHANNELS, deliverDueJobs, fill, ofOneClass, reach, recipients, topicOf, type Audience, SENDABLE } from "@/lib/notify";
 import { saveSchoolChannels, sendQueuedNow } from "@/lib/actions/alerts";
 import { CATEGORIES, channelStatus, type Category } from "@/lib/delivery";
 import { getSetting } from "@/lib/settings";
@@ -17,24 +17,37 @@ import { cancelJob, saveTemplate, scheduleNotification, sendTest } from "./actio
 export const metadata: Metadata = { title: "Notifications · School Pay" };
 type T = { id: number; key: string; name: string; channel: keyof typeof CHANNELS; subject: string; body: string; enabled: boolean };
 const ERR: Record<string, string> = {
-  consent: "Confirm that recipients have opted in to messages on this channel.", empty: "No one matches this audience right now.", disabled: "This template is turned off. Enable it first.",
+  section_id: "Choose a class for this audience.", again: "This message was already sent or scheduled a moment ago, so it was not repeated.", empty: "No one with a School Pay account matches this audience right now.", disabled: "This template is turned off. Enable it first.",
   at: "Choose a future date and time.", template: "Choose a template.", body: "Template name and message (10–1000 characters) are required.", sms_length: "SMS templates must be 320 characters or fewer.",
 };
+
+/** A mail server's own words can repeat the address or number it refused. */
+const withoutAddresses = (error: string) => error.replace(/\S+@\S+/g, "the address").replace(/\+?\d[\d -]{7,}\d/g, "the number");
+const STATE: [string, string][] = [["sent", "sent"], ["demo", "demo"], ["queued", "waiting"], ["sending", "being sent"], ["failed", "failed"], ["skipped", "skipped"]];
+const totalsOf = (states: Record<string, number> | null) => STATE.filter(([k]) => states?.[k]).map(([k, label]) => `${num(states![k])} ${label}`).join(" · ");
 
 export default async function NotificationsPage({ searchParams }: PageProps<"/admin/notifications">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
   await deliverDueJobs(user.schoolId);
-  const [templates, jobs] = await Promise.all([
+  const [templates, jobs, sections] = await Promise.all([
     sql<T[]>`select id, key, name, channel, subject, body, enabled from notification_templates where school_id = ${user.schoolId} order by id`,
-    sql<{ id: number; title: string; channel: string; audience: string; scheduled_for: string; status: string; recipients: number; delivered: number }[]>`
-    select id, title, channel, audience, scheduled_for::text, status, recipients, delivered from notification_jobs where school_id = ${user.schoolId} order by scheduled_for desc limit 12`,
+    sql<{ id: number; title: string; channel: string; audience: string; class_label: string | null; scheduled_for: string; status: string; recipients: number; delivered: number; states: Record<string, number> | null }[]>`
+    select j.id, j.title, j.channel, j.audience, (select c.name || ' ' || se.name from sections se join classes c on c.id = se.class_id where se.id = j.section_id) as class_label,
+      j.scheduled_for::text, j.status, j.recipients, j.delivered,
+      (select jsonb_object_agg(status, n) from (select d.status, count(distinct d.user_id)::int as n from notification_deliveries d where d.job_id = j.id group by d.status) x) as states
+    from notification_jobs j where j.school_id = ${user.schoolId} order by j.scheduled_for desc limit 12`,
+    sql<{ id: number; label: string }[]>`select se.id, c.name || ' ' || se.name as label from sections se join classes c on c.id = se.class_id where c.school_id = ${user.schoolId} order by c.grade_level, se.name`,
   ]);
   const [channels, deliveries, totals] = await Promise.all([
     getSetting(user.schoolId, "notifications"),
-    sql<{ id: number; channel: string; recipient: string; category: string; title: string; status: string; error: string; created_at: string; name: string | null }[]>`
-      select d.id, d.channel, d.recipient, d.category, d.title, d.status, d.error, d.created_at::text, u.name
-      from notification_deliveries d left join users u on u.id = d.user_id where d.school_id = ${user.schoolId} order by d.id desc limit 15`,
+    // One line per message with its totals. Who got it at which address is nobody's business but theirs.
+    sql<{ id: number; channel: string; category: string; title: string; created_at: string; error: string | null; states: Record<string, number> }[]>`
+      select max(id) as id, channel, category, title, max(created_at)::text as created_at, max(error) as error, jsonb_object_agg(status, n) as states from (
+        select max(id) as id, channel, category, case when category = 'messages' then 'New message' else title end as title, date_trunc('minute', created_at) as at, max(created_at) as created_at,
+          max(nullif(error, '')) as error, status, count(*)::int as n
+        from notification_deliveries where school_id = ${user.schoolId} and created_at > now() - interval '30 days' group by 2, 3, 4, 5, status) x
+      group by channel, category, title, at order by 1 desc limit 15`,
     sql<{ channel: string; status: string; n: number }[]>`
       select channel, status, count(*)::int as n from notification_deliveries where school_id = ${user.schoolId} and created_at > now() - interval '7 days' group by 1, 2`,
   ]);
@@ -43,8 +56,9 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
   const tpl = templates.find((t) => t.id === Number(sp.template)) ?? templates[0];
   const channel = SENDABLE.find((c) => c === sp.channel) ?? SENDABLE.find((c) => c === tpl?.channel) ?? "push";
   const audience = (typeof sp.audience === "string" && sp.audience in AUDIENCES ? sp.audience : "outstanding") as Audience;
-  const list = await recipients(user.schoolId, audience);
-  const reachable = list.filter((r) => (channel === "email" ? r.email : channel === "push" ? r.user_id : r.phone)).length;
+  const section = sections.find((x) => x.id === Number(sp.section_id))?.id ?? null;
+  const list = await recipients(user.schoolId, audience, section);
+  const accounts = await reach(user.schoolId, list, "push", topicOf(audience)), reachable = await reach(user.schoolId, list, channel, topicOf(audience));
   const preview = tpl && list[0] ? fill(tpl.body, list[0].vars) : tpl?.body ?? "";
   const editing = templates.find((t) => t.id === Number(sp.edit));
   return (
@@ -61,14 +75,18 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
 
       <form>
         <BuilderLayout
-          summary={[["Recipients", num(list.length)], ["Reachable by " + CHANNELS[channel], num(reachable)], ["Characters", preview.length]]}
-          steps={[{ label: "Preview message", done: Boolean(preview) }, { label: "Consent check", done: false }, { label: "Test delivery", done: Boolean(sp.tested) }, { label: "Delivery history", done: jobs.length > 0 }]}
+          summary={[["People", num(list.length)], ["Get it in the app", num(accounts)], ...(channel === "push" ? [] : [[`Also by ${CHANNELS[channel]}`, num(reachable)] as [string, string]]), ["Characters", preview.length]]}
+          steps={[{ label: "Preview message", done: Boolean(preview) }, { label: "Choose audience", done: list.length > 0 }, { label: "Test delivery", done: Boolean(sp.tested) }, { label: "Delivery history", done: jobs.length > 0 }]}
           actions={<><Button formAction={sendTest} variant="secondary">Send test to me</Button><Button formAction={scheduleNotification}>Schedule notification</Button></>}
           preview={
             <Card className="p-6">
               <CardHeader title="Preview" subtitle={list[0] ? `As ${list[0].name} will receive it` : "No recipients in this audience"} />
               <p className="mt-4 whitespace-pre-wrap rounded-12 bg-canvas p-4 text-[13px] text-ink" data-testid="notif-preview">{preview}</p>
-              <label className="mt-4 flex items-start gap-2 text-[12px] text-muted"><input type="checkbox" name="consent" className="mt-[2px]" /> Recipients have opted in to {CHANNELS[channel]} messages. {list.length - reachable > 0 && `${list.length - reachable} without contact details will be skipped.`}</label>
+              <p className="mt-4 text-[12px] text-muted" data-testid="notif-reach">
+                Everyone with a School Pay account gets this in the app.{list.length > accounts && ` ${num(list.length - accounts)} without an active account will not get it.`}
+                {channel !== "push" && ` ${num(reachable)} also turned on ${CHANNELS[channel]} for this topic${channel === "email" ? " with a verified address" : ""}. The others get it in the app only.`}
+                {channel === "email" && " The email only says that there is a message, and links to it."}
+              </p>
             </Card>
           }
         >
@@ -80,6 +98,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
               <FormField label="Audience" name="audience"><Select id="audience" name="audience" defaultValue={audience}>{Object.entries(AUDIENCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></FormField>
               <FormField label="Schedule" name="schedule"><Select id="schedule" name="schedule" defaultValue="tomorrow"><option value="now">Send now</option><option value="tomorrow">Tomorrow 09:00</option><option value="custom">Pick date and time</option></Select></FormField>
               <FormField label="Date and time (if picked)" name="at"><Input id="at" name="at" type="datetime-local" /></FormField>
+              <FormField label="Class (for “One class”)" name="section_id"><Select id="section_id" name="section_id" defaultValue={section ?? ""}><option value="">Choose class</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select></FormField>
               <div className="flex items-end"><Button formMethod="get" formAction="/admin/notifications" variant="secondary">Update preview</Button></div>
             </div>
           </Card>
@@ -92,9 +111,9 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
           <ul className="mt-4 divide-y divide-line">
             {jobs.map((j) => (
               <li key={j.id} className="flex items-center justify-between gap-3 py-3 text-[12px]">
-                <div><p className="font-bold text-ink">{j.title}</p><p className="text-muted">{CHANNELS[j.channel as keyof typeof CHANNELS]} · {AUDIENCES[j.audience as Audience] ?? j.audience} · {dateTime(j.scheduled_for)}</p></div>
+                <div><p className="font-bold text-ink">{j.title}</p><p className="text-muted">{CHANNELS[j.channel as keyof typeof CHANNELS]} · {ofOneClass(j.audience) && j.class_label ? `${AUDIENCES[j.audience as Audience].replace("One class", j.class_label)}` : AUDIENCES[j.audience as Audience] ?? j.audience} · {dateTime(j.scheduled_for)}</p>{j.status === "sent" && <p className="text-muted">{num(j.delivered)} of {num(j.recipients)} in the app{j.channel === "email" || j.channel === "whatsapp" ? ` · ${CHANNELS[j.channel]}: ${totalsOf(j.states) || "nobody turned it on"}` : ""}</p>}</div>
                 <div className="flex items-center gap-2">
-                  <Badge tone={j.status === "sent" ? "mint" : j.status === "scheduled" ? "blue" : "gray"}>{j.status === "sent" ? `${j.channel === "push" || j.channel === "sms" ? `${num(j.delivered)}/${num(j.recipients)} in app` : "Processed · see delivery log"}` : j.status}</Badge>
+                  <Badge tone={j.status === "sent" ? "mint" : j.status === "scheduled" ? "blue" : "gray"}>{j.status}</Badge>
                   {j.status === "scheduled" && <form action={cancelJob.bind(null, j.id)}><Button size="sm" variant="secondary">Cancel</Button></form>}
                 </div>
               </li>
@@ -125,7 +144,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
         </Card>
       </div>
       <Card className="mt-6 p-6" id="alerts">
-        <CardHeader title="Email and WhatsApp alerts" subtitle="Every app notification about fees, attendance, results, events, leave, announcements and admissions is also sent by email and WhatsApp, as each person chooses in Alert settings" />
+        <CardHeader title="Email and WhatsApp alerts" subtitle="Every app notification about fees, attendance, results, events, leave, announcements and admissions also goes to a person’s verified email or WhatsApp, when they turned that on in Alert settings" />
         <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_2fr]">
           <form action={saveSchoolChannels} className="space-y-3 rounded-12 bg-canvas p-4">
             {(["email", "whatsapp"] as const).map((c) => (
@@ -142,8 +161,8 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/ad
             {deliveries.length === 0 && <li className="py-3 text-[12px] text-muted">No email or WhatsApp alerts yet.</li>}
             {deliveries.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-3 py-2 text-[12px]">
-                <div className="min-w-0"><p className="truncate font-bold text-ink">{d.title}</p><p className="truncate text-muted">{d.channel === "whatsapp" ? "WhatsApp" : "Email"} · {d.name ?? d.recipient} · {CATEGORIES[d.category as Category] ?? "General"} · {dateTime(d.created_at)}{d.error ? ` · ${d.error}` : ""}</p></div>
-                <Badge tone={d.status === "sent" ? "mint" : d.status === "demo" ? "blue" : d.status === "failed" ? "coral" : "amber"}>{d.status === "demo" ? "Demo" : d.status.charAt(0).toUpperCase() + d.status.slice(1)}</Badge>
+                <div className="min-w-0"><p className="truncate font-bold text-ink">{d.title}</p><p className="truncate text-muted">{d.channel === "whatsapp" ? "WhatsApp" : "Email"} · {CATEGORIES[d.category as Category] ?? "General"} · {dateTime(d.created_at)}{d.error ? ` · ${withoutAddresses(d.error)}` : ""}</p></div>
+                <Badge tone={d.states.failed ? "coral" : d.states.queued || d.states.sending ? "amber" : d.states.demo ? "blue" : d.states.sent ? "mint" : "gray"}>{totalsOf(d.states)}</Badge>
               </li>
             ))}
           </ul>

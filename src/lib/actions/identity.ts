@@ -9,7 +9,8 @@ import { keepLink } from "../flash-link";
 import { ensureInstitutionalEmail, issueActivation, unusablePassword } from "../identity";
 import { normalizeDomain, validAdmissionFormat } from "../identity-core";
 import { appUrl, sendLinkEmail } from "../mailer";
-import { forgetFailures } from "../rate-limit";
+import { forgetFailures, rateLimit } from "../rate-limit";
+import { hasDomainRecord, MAILBOX_PROVIDERS } from "../school-domain";
 import { saveSetting } from "../settings";
 
 const admin = () => requireSchoolUser(["school_admin"]);
@@ -150,9 +151,33 @@ export async function saveIdentitySettings(form: FormData) {
     if (taken) redirect("/admin/settings/identity?error=domain_taken");
   }
   // Changing the domain affects new addresses only; addresses already issued stay valid and reserved.
-  await sql`update schools set email_domain = ${domain}, email_domain_verified_at = case when lower(coalesce(email_domain, '')) = ${domain ?? ""} then email_domain_verified_at end where id = ${user.schoolId}`;
+  // A changed domain has to be proved again, with a new record.
+  await sql`update schools set domain_token = case when lower(coalesce(email_domain, '')) = ${domain ?? ""} then domain_token else replace(gen_random_uuid()::text, '-', '') end,
+    email_domain = ${domain}, email_domain_verified_at = case when lower(coalesce(email_domain, '')) = ${domain ?? ""} then email_domain_verified_at end where id = ${user.schoolId}`;
   await saveSetting(user.schoolId, "identity", { admissionFormat: format });
   await audit(user, "settings.identity_saved", "school", user.schoolId, { domain, format }, "warning");
   revalidatePath("/admin/settings/identity");
   redirect("/admin/settings/identity?saved=1");
+}
+
+/** Which provider runs the school's own mailboxes, or none. Signing in never depends on this. */
+export async function saveMailboxes(form: FormData) {
+  const user = await admin();
+  const raw = String(form.get("provider") ?? ""), provider = raw in MAILBOX_PROVIDERS ? raw : null;
+  await sql`update schools set mailbox_provider = ${provider} where id = ${user.schoolId}`;
+  await audit(user, "settings.mailboxes_saved", "school", user.schoolId, { provider }, "warning");
+  revalidatePath("/admin/settings/identity");
+  redirect("/admin/settings/identity?mailboxes=saved#mailboxes");
+}
+/** Looks for the school's record in the DNS of its domain. */
+export async function checkDomain() {
+  const user = await admin();
+  if (!(await rateLimit(`domain-check:${user.schoolId}`, 20, 3600))) redirect("/admin/settings/identity?mailboxes=limit#mailboxes");
+  const [s] = await sql<{ email_domain: string | null; domain_token: string }[]>`select email_domain, domain_token from schools where id = ${user.schoolId}`;
+  if (!s.email_domain) redirect("/admin/settings/identity?mailboxes=no_domain#mailboxes");
+  const found = await hasDomainRecord(s.email_domain, s.domain_token);
+  if (found === "yes") await sql`update schools set email_domain_verified_at = now() where id = ${user.schoolId} and email_domain = ${s.email_domain} and domain_token = ${s.domain_token}`;
+  await audit(user, "settings.domain_checked", "school", user.schoolId, { domain: s.email_domain, found }, "warning");
+  revalidatePath("/admin/settings/identity");
+  redirect(`/admin/settings/identity?mailboxes=${found}#mailboxes`);
 }

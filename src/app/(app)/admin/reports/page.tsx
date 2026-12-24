@@ -98,7 +98,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
               <fieldset className="max-h-44 overflow-auto text-xs">
                 <legend className="font-bold">Send to school accounts</legend>
                 {recipients.filter((recipient) => REPORTS.some((report) => report.roles.includes(recipient.role))).map((recipient) =>
-                  <label key={recipient.id} className="flex min-h-9 items-center gap-2"><input type="checkbox" name="recipients" value={recipient.id} defaultChecked={s.recipientIds.includes(recipient.id)} />{recipient.name} · {recipient.role.replaceAll("_", " ")}</label>
+                  <label key={recipient.id} className="flex min-h-9 items-center gap-2"><input type="checkbox" name="recipients" value={recipient.id} defaultChecked={s.recipientIds.includes(recipient.id)} />{recipient.name} · {recipient.role.replaceAll("_", " ")}{recipient.by_email ? "" : " · in the app only"}</label>
                 )}
               </fieldset>
               <SubmitButton className="w-full" pendingText="Saving…">Save schedule</SubmitButton>

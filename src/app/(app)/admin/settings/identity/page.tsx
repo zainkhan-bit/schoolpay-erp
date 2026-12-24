@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/shell/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
-import { FormField, Input, Notice } from "@/components/ui/form";
+import { Badge } from "@/components/ui/badge";
+import { domainRecord, MAILBOX_PROVIDERS } from "@/lib/school-domain";
+import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit";
-import { saveIdentitySettings } from "@/lib/actions/identity";
+import { checkDomain, saveIdentitySettings, saveMailboxes } from "@/lib/actions/identity";
 import { requireSchoolUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { defaultDomain, formatIdentity } from "@/lib/identity-core";
@@ -20,11 +22,17 @@ const ERR: Record<string, string> = {
   format: "Use letters, digits and - / _ . with exactly one {SEQ} (or {SEQ:5}); {YYYY} and {YY} are optional.",
 };
 
+const MAILBOX: Record<string, ["mint" | "amber" | "coral", string]> = {
+  saved: ["mint", "Saved."], yes: ["mint", "The record was found. Your domain is verified."],
+  no: ["amber", "The record is not there yet. Check the text, wait a little and try again."], unreachable: ["amber", "The domain’s name servers did not answer. Try again in a few minutes."],
+  no_domain: ["coral", "Enter your own domain first."], limit: ["coral", "Too many checks. Try again in an hour."],
+};
+
 export default async function IdentitySettingsPage({ searchParams }: PageProps<"/admin/settings/identity">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
   const [[school], [fmt], [stats], sections] = await Promise.all([
-    sql<{ slug: string; email_domain: string | null; verified: boolean }[]>`select slug, email_domain, email_domain_verified_at is not null as verified from schools where id = ${user.schoolId}`,
+    sql<{ slug: string; email_domain: string | null; verified: boolean; mailbox_provider: string | null; domain_token: string }[]>`select slug, email_domain, mailbox_provider, domain_token, email_domain_verified_at is not null as verified from schools where id = ${user.schoolId}`,
     sql<{ format: string | null; next: number }[]>`
       select (select value->>'admissionFormat' from school_settings where school_id = ${user.schoolId} and key = 'identity') as format,
         coalesce((select last_value from identity_counters where school_id = ${user.schoolId} and kind = 'admission'), 0) + 1 as next`,
@@ -72,6 +80,32 @@ export default async function IdentitySettingsPage({ searchParams }: PageProps<"
           </form>
         </Card>
       </div>
+      <Card className="mt-4 p-5" id="mailboxes">
+        <CardHeader title="School mailboxes (optional)" subtitle="Only for schools that already have email on their own domain. Accounts, IDs and sign-in work without this."
+          action={<Badge tone={!school.mailbox_provider ? "gray" : school.verified ? "mint" : "amber"}>{!school.mailbox_provider ? "Not used" : school.verified ? "Domain verified" : "Domain not verified"}</Badge>} />
+        {typeof sp.mailboxes === "string" && MAILBOX[sp.mailboxes] && <div className="mt-4"><Notice tone={MAILBOX[sp.mailboxes][0]}>{MAILBOX[sp.mailboxes][1]}</Notice></div>}
+        <div className="mt-4 grid gap-6 lg:grid-cols-2">
+          <div className="flex flex-col gap-3 text-[12px] text-ink">
+            <p>A <b>school login ID</b> such as <span className="font-mono">tch00012@staff.{domain}</span> is only a name to sign in with. Email sent to it goes nowhere.</p>
+            <p>A <b>school mailbox</b> is real email that your provider runs. When your domain is verified, each person can add their mailbox in Alert settings, confirm it with a link, and get alerts there. School Pay does not create mailboxes, read them, or pay for them.</p>
+            <form action={saveMailboxes} className="flex flex-wrap items-end gap-3">
+              <FormField label="Who runs your school’s email?" name="provider" className="min-w-52 flex-1"><Select id="provider" name="provider" defaultValue={school.mailbox_provider ?? ""}><option value="">No school mailboxes</option>{Object.entries(MAILBOX_PROVIDERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></FormField>
+              <SubmitButton variant="secondary">Save</SubmitButton>
+            </form>
+          </div>
+          {school.mailbox_provider && (
+            <div className="rounded-12 bg-canvas p-4 text-[12px] text-ink">
+              {!school.email_domain ? <p>First enter your own domain under Settings above, for example cedar.edu.pk.</p> : school.verified ? <p><b>{school.email_domain}</b> is verified. People can now add a mailbox on this domain.</p> : (
+                <div className="flex flex-col gap-3">
+                  <p>Add this TXT record to <b>{school.email_domain}</b> where you manage the domain, then check it. New records can take up to an hour to appear.</p>
+                  <p className="rounded-12 border border-line bg-paper p-3 font-mono break-all" data-testid="domain-record">{domainRecord(school.domain_token)}</p>
+                  <form action={checkDomain}><SubmitButton size="sm" pendingText="Checking…">Check the record</SubmitButton></form>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Card>
       <SectionSlips sections={sections} />
     </>
   );

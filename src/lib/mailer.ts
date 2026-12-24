@@ -72,7 +72,20 @@ async function send(to: string, subject: string, text: string, html: string, rep
   }
 }
 
-/** Email copy of an in-app notification (fee voucher, absence, results, events and so on). */
+/** The email about an in-app notification: that there is something, and where. Amounts, marks and names stay behind the sign-in. */
+export function sendAlertEmail(to: string, v: { name: string; school: string; headline: string; link: string; settings: string }) {
+  const note = "The details are in your School Pay account. Sign in to read them.";
+  return send(
+    to,
+    `${v.headline} · ${v.school}`,
+    `Hi ${v.name},\n\n${v.headline}. ${note}\n\nOpen in School Pay: ${v.link}\n\nChange which alerts you get: ${v.settings}`,
+    layout(v.headline, `<p style="font-size:14px">Hi ${esc(v.name)},</p><p style="font-size:14px">${note}</p>
+<p style="margin:24px 0"><a href="${esc(v.link)}" style="background:#0d5f59;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:12px;display:inline-block">Open in School Pay</a></p>
+<p style="font-size:12px;color:#52646b">${esc(v.school)}</p>`, `You get this because email alerts are on for your account. <a href="${esc(v.settings)}" style="color:#0d5f59">Change your alert settings</a>.`),
+  );
+}
+
+/** A full message to someone without an account, such as an applicant: there is no portal page to send them to. */
 export function sendNotificationEmail(to: string, v: { name: string; school: string; title: string; body: string; link: string; settings: string }) {
   return send(
     to,

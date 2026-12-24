@@ -13,6 +13,7 @@ const kindOf = (form: FormData): EmailKind => (form.get("kind") === "mailbox" ? 
 
 const SAY: Record<Exclude<EmailRequest, { ok: true }>["reason"], string> = {
   invalid: "Enter a full email address, like name@example.com.",
+  school_domain: "Enter a mailbox on your school’s own email domain.",
   school_id: "That is your school sign-in ID, not a mailbox. Enter an address where you read your email.",
   same: "This address is already verified for your account.",
   limit: "Too many links were sent. Try again in an hour.",
@@ -23,7 +24,7 @@ const SAY: Record<Exclude<EmailRequest, { ok: true }>["reason"], string> = {
 function answer(res: EmailRequest): EmailState {
   revalidatePath("/account", "layout");
   if (res.ok) return { ok: "We sent a link to that address. Open it within 24 hours while you are signed in. Your current address stays in use until then.", devLink: res.devLink };
-  return { error: res.reason === "wait" ? `A link was just sent. You can ask for another one in ${res.seconds} seconds.` : SAY[res.reason], field: ["invalid", "school_id", "same"].includes(res.reason) ? "address" : undefined };
+  return { error: res.reason === "wait" ? `A link was just sent. You can ask for another one in ${res.seconds} seconds.` : SAY[res.reason], field: ["invalid", "school_id", "school_domain", "same"].includes(res.reason) ? "address" : undefined };
 }
 
 /** Adds or changes an address. The password is asked every time, so an unlocked screen isn't enough to take an account over. */
