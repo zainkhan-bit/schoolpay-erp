@@ -11,14 +11,16 @@ import { studentEnrollments } from "@/lib/queries/promotions";
 import { issueParentAccount, issueStudentAccount, setAccountStatus } from "@/lib/actions/identity";
 import { readmitStudent } from "@/app/(app)/admin/students/actions";
 import { Select } from "@/components/ui/form";
+import { setGuardianRecovery } from "@/lib/actions/recovery";
+import { RecoveryForm, RecoveryResult } from "./recovery";
 
-type Account = { id: number; status: string; email: string; address: string | null; activated_at: string | null; last_login_at: string | null; status_reason: string };
+type Account = { id: number; status: string; email: string; address: string | null; activated_at: string | null; last_login_at: string | null; status_reason: string; can_recover: boolean };
 
 const EVENT: Record<string, string> = {
   admitted: "Admitted", readmitted: "Re-admitted", transferred_in: "Transferred in", section_changed: "Class or section changed", status_changed: "Status changed", promoted: "Moved to new class for the year",
 };
 const ERR: Record<string, string> = {
-  inactive: "Only active students can get a portal account.", already_active: "That account is already active. Use “Suspend” or ask them to reset their password.",
+  inactive: "Only active students can get a portal account.", already_active: "That account is already active. Use “New password link” if they can’t sign in.",
   no_guardian: "Add a guardian to this student first.", readmit_active: "This student is already active.", readmit_section: "Choose a section to re-admit into.",
   readmit_elsewhere: "This student is currently enrolled at another school.", plan_limit: "Your plan's student limit is reached. Upgrade in Billing first.", self: "You can’t change your own account here.", reason: "Give a short reason (3+ characters).", missing: "That account could not be changed.",
 };
@@ -26,7 +28,7 @@ const ERR: Record<string, string> = {
 async function account(userId: number | null): Promise<Account | null> {
   if (!userId) return null;
   const [a] = await sql<Account[]>`
-    select u.id, u.status, u.email, u.activated_at::text, u.last_login_at::text, u.status_reason,
+    select u.id, u.status, u.email, u.activated_at::text, u.last_login_at::text, u.status_reason, has_recovery_email(u.id) as can_recover,
       (select value from user_identities i where i.user_id = u.id and i.status = 'active' order by id limit 1) as address
     from users u where u.id = ${userId}`;
   return a ?? null;
@@ -42,9 +44,10 @@ function AccountRow({ label, acc, studentId, issue }: { label: string; acc: Acco
       </div>
       {acc && (
         <dl className="mt-2 grid gap-1 text-[12px]">
-          {acc.address && <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">School email</dt><dd className="break-all font-mono text-ink">{acc.address}</dd></div>}
-          {acc.email !== acc.address && <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Contact email</dt><dd className="break-all text-ink">{acc.email}</dd></div>}
+          {acc.address && <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">School login ID</dt><dd className="break-all font-mono text-ink">{acc.address}</dd></div>}
+          {acc.email !== acc.address && <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Sign-in email</dt><dd className="break-all text-ink">{acc.email}</dd></div>}
           <div className="flex justify-between gap-2"><dt className="text-muted">Last sign-in</dt><dd className="text-ink">{acc.last_login_at ? date(acc.last_login_at) : "Never"}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">Forgotten password</dt><dd className="text-right text-ink">{acc.can_recover ? "Can reset it with a verified email" : "Needs help: no verified email"}</dd></div>
           {acc.status_reason && <div className="flex justify-between gap-2"><dt className="text-muted">Reason</dt><dd className="text-ink">{acc.status_reason}</dd></div>}
         </dl>
       )}
@@ -61,6 +64,7 @@ function AccountRow({ label, acc, studentId, issue }: { label: string; acc: Acco
             <Button size="sm" variant="ghost" className="text-coral-ink">Suspend</Button>
           </form>
         )}
+        {acc && ["active", "locked"].includes(acc.status) && <RecoveryForm userId={acc.id} name={label.toLowerCase()} back={backTo} />}
         {acc && ["suspended", "disabled"].includes(acc.status) && (
           <form action={setAccountStatus.bind(null, acc.id, "active")}>
             <input type="hidden" name="back" value={backTo} />
@@ -74,8 +78,8 @@ function AccountRow({ label, acc, studentId, issue }: { label: string; acc: Acco
 
 /** Student profile: permanent SchoolPay ID, portal accounts for the student and family, and enrollment history. */
 export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: number; schoolId: number; sp: Record<string, string | string[] | undefined> }) {
-  const [s] = await sql<{ uid: string; admission_no: string; status: string; user_id: number | null; guardian_user_id: number | null; children: number }[]>`
-    select l.uid, s.admission_no, s.status, s.user_id, g.user_id as guardian_user_id,
+  const [s] = await sql<{ uid: string; admission_no: string; status: string; user_id: number | null; guardian_user_id: number | null; children: number; guardian_recovery: boolean }[]>`
+    select l.uid, s.admission_no, s.status, s.user_id, s.guardian_recovery, g.user_id as guardian_user_id,
       (select count(*) from students x where x.guardian_id = s.guardian_id and x.status = 'active')::int as children
     from students s join learners l on l.id = s.learner_id left join guardians g on g.id = s.guardian_id
     where s.id = ${studentId} and s.school_id = ${schoolId}`;
@@ -101,6 +105,8 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
           </Notice>
         </div>
       )}
+      <div className="mt-4 empty:hidden"><RecoveryResult back={`/admin/students/${studentId}`} sp={sp} name={Number(sp.recovery) === s.user_id ? "the student" : "the parent"} /></div>
+      {sp.guardian_recovery && <div className="mt-4"><Notice>{sp.guardian_recovery === "on" ? "The guardian can help with this student’s password." : "Only the school office can help with this student’s password now."}</Notice></div>}
       {typeof sp.account_error === "string" && <div className="mt-4"><Notice tone="coral">{ERR[sp.account_error] ?? "That didn’t work."}</Notice></div>}
       {typeof sp.account === "string" && <div className="mt-4"><Notice>Account {sp.account === "active" ? "reactivated" : sp.account}.</Notice></div>}
       {sp.readmitted && <div className="mt-4"><Notice>Student re-admitted with the same SchoolPay ID.</Notice></div>}
@@ -118,7 +124,11 @@ export async function IdentityPanel({ studentId, schoolId, sp }: { studentId: nu
         <div className="rounded-xl bg-surface p-4">
           <p className="text-[10px] font-bold uppercase text-muted">SchoolPay student ID</p>
           <p className="mt-1 font-mono text-[26px] font-bold tracking-wide text-ink" data-testid="student-uid">{s.uid}</p>
-          <p className="mt-2 text-[11px] text-muted">Admission no. {s.admission_no}. Students sign in with this ID or their school email.</p>
+          <p className="mt-2 text-[11px] text-muted">Admission no. {s.admission_no}. Students sign in with this ID or their school login ID.</p>
+          <form action={setGuardianRecovery.bind(null, studentId, !s.guardian_recovery)} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[11px] text-muted">
+            <span>{s.guardian_recovery ? "The guardian may help with a forgotten password" : "Password help only through the school office"}</span>
+            <Button size="sm" variant="ghost">{s.guardian_recovery ? "Stop this" : "Allow guardian"}</Button>
+          </form>
         </div>
         <AccountRow label="Student account" acc={studentAcc} studentId={studentId} issue={issueStudentAccount} />
         <AccountRow label={`Parent account${s.children > 1 ? ` · ${s.children} children` : ""}`} acc={parentAcc} studentId={studentId} issue={issueParentAccount} />

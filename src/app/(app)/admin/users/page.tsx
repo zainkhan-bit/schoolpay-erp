@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Notice } from "@/components/ui/form";
+import { RecoveryForm, RecoveryResult } from "@/components/features/recovery";
 import { StatCard, StatGrid } from "@/components/ui/stat";
 import { DataTable } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
@@ -16,14 +17,14 @@ import { roleConfig, type Role } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Users & invitations · School Pay" };
 
-type Row = { id: number; name: string; email: string; role: Role; status: string; campus: string | null; last_login_at: string | null; access_expires_on: string | null };
+type Row = { id: number; name: string; email: string; role: Role; status: string; campus: string | null; last_login_at: string | null; access_expires_on: string | null; can_recover: boolean };
 
 export default async function UsersPage({ searchParams }: PageProps<"/admin/users">) {
   const user = await requireSchoolUser(["school_admin"]);
   const sp = await searchParams;
   const filter = ["invited", "active", "disabled", "locked"].includes(String(sp.status ?? "")) && !sp.invited ? String(sp.status) : "all";
   const rows = await sql<Row[]>`
-    select u.id, u.name, u.email, u.role, u.status, c.name as campus, u.last_login_at::text, u.access_expires_on::text
+    select u.id, u.name, u.email, u.role, u.status, c.name as campus, u.last_login_at::text, u.access_expires_on::text, has_recovery_email(u.id) as can_recover
     from users u left join campuses c on c.id = u.campus_id
     where u.school_id = ${user.schoolId} and u.role not in ('parent','student') ${filter === "all" ? sql`` : sql`and u.status = ${filter}`}
     order by (u.status = 'invited') desc, u.name`;
@@ -51,6 +52,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
         <StatCard label="Locked" value={k.locked} tone={k.locked ? "coral" : "brand"} note="After 5 failed sign-ins" />
         <StatCard label="Disabled" value={k.disabled} tone="amber" />
       </StatGrid>
+      <div className="mt-6 empty:hidden" id="accounts"><RecoveryResult back="/admin/users" sp={sp} name={rows.find((r) => r.id === Number(sp.recovery))?.name} /></div>
       <Card className="mt-6 p-6">
         <CardHeader title="Staff accounts" subtitle="Parents and students get accounts through admissions" action={<Tabs current={filter} items={[{ label: "All", value: "all", href: "/admin/users" }, { label: "Invited", value: "invited", href: "/admin/users?status=invited" }, { label: "Active", value: "active", href: "/admin/users?status=active" }, { label: "Locked", value: "locked", href: "/admin/users?status=locked" }, { label: "Disabled", value: "disabled", href: "/admin/users?status=disabled" }]} />} />
         <div className="mt-4">
@@ -59,11 +61,12 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
             { key: "r", header: "Role", cell: (r) => roleConfig[r.role]?.label ?? r.role },
             { key: "c", header: "Campus", cell: (r) => r.campus ?? "All campuses" },
             { key: "l", header: "Last sign-in", cell: (r) => (r.last_login_at ? ago(r.last_login_at) : "Never") },
+            { key: "p", header: "Forgotten password", cell: (r) => (r.status === "invited" ? "—" : r.can_recover ? "Own email" : <span className="text-muted">No verified email</span>) },
             { key: "e", header: "Access until", cell: (r) => (r.access_expires_on ? date(r.access_expires_on) : "No expiry") },
             { key: "s", header: "Status", cell: (r) => <StatusBadge status={r.status === "invited" ? "pending" : r.status === "disabled" ? "inactive" : r.status === "locked" ? "suspended" : "active"} label={r.status} /> },
             { key: "a", header: "", align: "right", cell: (r) => r.id === user.id ? <span className="text-[11px] text-muted">You</span> : r.status === "invited"
               ? <form action={resendInvite.bind(null, r.id)}><Button size="sm" variant="secondary">Resend invitation</Button></form>
-              : <form action={setUserStatus.bind(null, r.id, r.status === "disabled" || r.status === "locked" ? "active" : "disabled")}><Button size="sm" variant={r.status === "active" ? "ghost" : "secondary"}>{r.status === "active" ? "Disable" : r.status === "locked" ? "Unlock" : "Enable"}</Button></form> },
+              : <div className="flex flex-col items-end gap-2"><form action={setUserStatus.bind(null, r.id, r.status === "disabled" || r.status === "locked" ? "active" : "disabled")}><Button size="sm" variant={r.status === "active" ? "ghost" : "secondary"}>{r.status === "active" ? "Disable" : r.status === "locked" ? "Unlock" : "Enable"}</Button></form>{r.status !== "disabled" && <details><summary className="text-[11px] font-bold text-brand">Forgot password</summary><div className="mt-2"><RecoveryForm userId={r.id} name={r.name} back="/admin/users" /></div></details>}</div> },
           ]} />
         </div>
       </Card>

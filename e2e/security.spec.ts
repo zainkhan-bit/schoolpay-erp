@@ -103,6 +103,7 @@ test("five wrong passwords lock out the network they come from, not the owner, a
   const email = `lock${Date.now()}@cedar.edu.pk`;
   const [{ id }] = await sql<{ id: number }[]>`insert into users (school_id, name, email, role, password_hash, status, onboarded_at)
     select 1, 'Lock Test', ${email}, 'teacher', password_hash, 'active', now() from users where email = 'teacher@cedar.edu.pk' returning id`;
+  await sql`insert into user_emails (user_id, kind, address, verified_at) values (${id}, 'personal', ${email}, now())`;
   try {
     for (let i = 0; i < 5; i++) {
       await page.goto("/login");
@@ -153,6 +154,7 @@ test("reset links are never shown on screen for real (non-demo) accounts", async
   const email = `real${Date.now()}@example.org`;
   const [{ id }] = await sql<{ id: number }[]>`insert into users (school_id, name, email, role, password_hash, status)
     select 1, 'Real Person', ${email}, 'teacher', password_hash, 'active' from users where email = 'teacher@cedar.edu.pk' returning id`;
+  await sql`insert into user_emails (user_id, kind, address, verified_at) values (${id}, 'personal', ${email}, now())`;
   try {
     await page.goto("/forgot-password");
     await page.fill("#email", email);

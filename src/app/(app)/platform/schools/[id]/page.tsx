@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { FormField, Input, Notice, Select } from "@/components/ui/form";
 import { RecordList, RecordRow } from "@/components/ui/list";
+import { RecoveryForm, RecoveryResult } from "@/components/features/recovery";
 import { StatCard } from "@/components/ui/stat";
 import { SubmitButton } from "@/components/ui/submit";
 import { extendLicense, setSchoolStatus } from "@/lib/actions/platform";
@@ -95,6 +96,13 @@ export default async function SchoolDetail({ params, searchParams }: PageProps<"
                 </form>
               </details>
             )}
+          </Card>
+          <Card className="p-6" id="accounts">
+            <CardHeader title="Administrator lost access" subtitle="Only when nobody at the school can help. Check who is asking first." />
+            <div className="mt-3 empty:hidden"><RecoveryResult back={`/platform/schools/${id}`} sp={sp} name={admins.find((a) => a.id === Number(sp.recovery))?.name} /></div>
+            <ul className="mt-3 divide-y divide-line text-[12px]">
+              {admins.filter((a) => ["active", "locked"].includes(a.status)).map((a) => <li key={a.id} className="flex flex-col gap-2 py-3"><span className="font-bold text-ink">{a.name}</span><RecoveryForm userId={a.id} name={a.name} back={`/platform/schools/${id}`} /></li>)}
+            </ul>
           </Card>
           <Card className="p-6">
             <CardHeader title="Tenant safeguards" />

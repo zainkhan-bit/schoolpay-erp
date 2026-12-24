@@ -80,6 +80,7 @@ export default async function ChildOverview({ searchParams }: PageProps<"/parent
               <Field label={t("Transport")} value={info.route ? `${info.route} · ${info.stop ?? ""}` : t("Not using school transport")} />
             </FieldGrid></div>
             {info.teacher_user && <p className="mt-4"><ArrowLink href={`/inbox?with=${info.teacher_user}`}>{t("Message {name}", { name: info.teacher?.split(" ")[0] ?? "" })}</ArrowLink></p>}
+            <p className="mt-4 border-t border-line pt-4 text-[12px] text-muted">{t("Forgot the password of this child’s login?")} <ArrowLink href={`/parent/child/password?child=${child.id}`}>{t("Help reset password")}</ArrowLink></p>
           </Card>
           <Card className="p-6">
             <CardHeader title={t("Documents")} subtitle={t("Issued and verifiable")} />
