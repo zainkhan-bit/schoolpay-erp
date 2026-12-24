@@ -13,12 +13,12 @@ export const RESET_MINUTES = 30;
 export const RECOVER_MINUTES = { guardian: 15, office: 24 * 60 } as const;
 const PER_HOUR = 6;
 
-/** Mails a reset link to the account's proved personal email. Says nothing about whether it did; the audit log has the delivery. */
+/** Mails a reset link to the account's proved personal email. Invitations are links of the same kind without an address, and don't count as requests. Says nothing about whether it did; the audit log has the delivery. */
 export async function sendReset(userId: number): Promise<{ devLink?: string }> {
   return asAuth(async () => {
     const [u] = await sql<{ name: string; school_id: number | null; email: string; recent: boolean }[]>`
       select u.name, u.school_id, e.address as email,
-        (select coalesce(max(t.created_at) > now() - interval '60 seconds', false) or count(*) >= ${PER_HOUR} from auth_tokens t where t.user_id = u.id and t.kind = 'reset' and t.created_at > now() - interval '1 hour') as recent
+        (select coalesce(max(t.created_at) > now() - interval '60 seconds', false) or count(*) >= ${PER_HOUR} from auth_tokens t where t.user_id = u.id and t.kind = 'reset' and t.email is not null and t.created_at > now() - interval '1 hour') as recent
       from users u join user_emails e on e.user_id = u.id and e.kind = 'personal' and e.verified_at is not null left join schools s on s.id = u.school_id
       where u.id = ${userId} and u.status in ('active','locked') and (u.access_expires_on is null or u.access_expires_on >= current_date) and coalesce(s.status, 'active') <> 'suspended'`;
     if (!u || u.recent) return {};

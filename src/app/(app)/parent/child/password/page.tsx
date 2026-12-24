@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { RecoveryHelp } from "@/components/features/recovery-help";
 import { PageHeader } from "@/components/shell/page-header";
 import { ButtonLink } from "@/components/ui/button";
@@ -15,7 +16,9 @@ export const metadata: Metadata = { title: "Help reset password · School Pay" }
 export default async function HelpResetPage({ searchParams }: PageProps<"/parent/child/password">) {
   const user = await requireSchoolUser(["parent"]);
   const { t } = familyText(user.locale);
-  const { child } = await resolveChild(user, (await searchParams).child);
+  const asked = (await searchParams).child, { child } = await resolveChild(user, asked);
+  // Other family pages fall back to the first child. A password link must never be about another child than the one asked for.
+  if (asked !== undefined && String(child.id) !== asked) redirect("/parent/child");
   const [s] = await sql<{ allowed: boolean; permitted: boolean; status: string | null; uid: string }[]>`
     select s.guardian_recovery as permitted, u.status, l.uid, coalesce(recovery_allowed('guardian', ${user.id}, s.user_id), false) as allowed
     from students s join learners l on l.id = s.learner_id left join users u on u.id = s.user_id where s.id = ${child.id}`;
