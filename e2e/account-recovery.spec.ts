@@ -191,9 +191,10 @@ test("a guardian helps one child, who chooses the password without anyone being 
 
 test("a guardian can't help another family's child, a child of another school, or one the office keeps to itself", async () => {
   await signInAt(page, site.base, guardian.email, PASSWORD);
-  // The page itself falls back to an own child.
+  // The page never swaps in another child: it goes back to the family's own overview.
   for (const c of [cousin, foreign]) {
     await page.goto(`${site.base}/parent/child/password?child=${c.studentId}`);
+    await page.waitForURL(`${site.base}/parent/child`);
     await expect(page.locator("main")).not.toContainText(c.name);
   }
   // Nor when the form is sent with another child's number, or straight in the database.

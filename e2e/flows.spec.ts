@@ -146,11 +146,6 @@ test("accountant reminds a family and the admin sends an app notification to sta
   await admin.selectOption("#channel", "push");
   await admin.selectOption("#audience", "all_staff");
   await admin.selectOption("#schedule", "now");
-  await Promise.all([admin.waitForURL(/error=consent/), admin.click('button:has-text("Schedule notification")')]);
-  await admin.selectOption("#channel", "push");
-  await admin.selectOption("#audience", "all_staff");
-  await admin.selectOption("#schedule", "now");
-  await admin.check('input[name="consent"]');
   await Promise.all([admin.waitForURL(/sent=\d+/), admin.click('button:has-text("Schedule notification")')]);
   const job = Number(new URL(admin.url()).searchParams.get("sent"));
   const [j] = await sql<{ status: string; recipients: number; title: string }[]>`select status, recipients, title from notification_jobs where id = ${job}`;

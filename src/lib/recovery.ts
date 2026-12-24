@@ -37,7 +37,7 @@ export async function resetShownOnScreen(userId: number) {
 type Open = Extract<TokenCheck, { ok: true }>;
 /**
  * A link that may still set a password. A reset link stops when the address it went to is no longer the account's; a link without an
- * address is an invitation and only opens an account that was never used. A guardian's or the school's link asks again whether they may.
+ * address is an invitation and only opens an account that nobody signed in to yet (a new school's first administrator is active from the start). A guardian's or the school's link asks again whether they may.
  */
 export async function openLink(kind: "reset" | "recover", token: string): Promise<Open | null> {
   const res = token ? await checkToken(kind, token) : null;
@@ -47,7 +47,7 @@ const stillAllowed = (kind: "reset" | "recover", t: Open) => asAuth(async () => 
   const [r] = kind === "recover"
     ? await sql<{ ok: boolean }[]>`select recovery_allowed(${t.via}, ${t.issuedBy}, ${t.userId}) as ok`
     : t.email ? await sql<{ ok: boolean }[]>`select exists (select 1 from user_emails where user_id = ${t.userId} and kind = 'personal' and address = ${t.email} and verified_at is not null) as ok`
-    : await sql<{ ok: boolean }[]>`select status = 'invited' as ok from users where id = ${t.userId}`;
+    : await sql<{ ok: boolean }[]>`select status = 'invited' or (status = 'active' and last_login_at is null) as ok from users where id = ${t.userId}`;
   return Boolean(r?.ok);
 });
 
